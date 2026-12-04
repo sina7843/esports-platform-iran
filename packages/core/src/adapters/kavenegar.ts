@@ -9,7 +9,10 @@ import type { SmsAdapter, SmsSendInput } from './types.js';
  *
  * Failure contract (callers: identity/auth.ts issueChallenge, notifications dispatch; both treat a throw and
  * `status: 'failed'` as a failed delivery, notifications retry with backoff):
- * - per-message/permanent provider errors (bad receptor, template missing, no credit, invalid key...) -> `failed`;
+ * - per-message errors (bad receptor, template missing, message too long...) -> `failed`;
+ * - account-wide errors (401 account disabled, 403 invalid key, 407 no access to the sender line, 418 no credit)
+ *   -> PROVIDER_UNAVAILABLE: every later send would fail the same way, so the breaker opens, health reports it and
+ *   queued notifications are retried once the account is fixed;
  * - transient ones (409 server error, 402 operation failed, 5xx, network, timeout) -> PROVIDER_UNAVAILABLE, which
  *   also trips the circuit breaker in integrations/providers.ts;
  * - 451 too many requests -> RATE_LIMITED (retried by the outbox, does not trip the breaker).
@@ -25,6 +28,8 @@ export interface KavenegarOptions {
 }
 
 const RETRYABLE = new Set([402, 409]);
+/** Errors that hold for the whole account, not this message. */
+const ACCOUNT = new Set([401, 403, 407, 418]);
 /** Kavenegar message status codes: 10 delivered; 6/11/13/14/100 final failures; everything else in flight. */
 export function kavenegarDelivery(status: number): 'delivered' | 'failed' | 'unknown' {
   if (status === 10) return 'delivered';
@@ -101,7 +106,7 @@ export class KavenegarSmsAdapter implements SmsAdapter {
     if (code === 200) return env.entries;
     const msg = this.redact(`kavenegar ${path} returned ${code}: ${String(env.return?.message ?? res.statusText ?? '').slice(0, 200)}`);
     if (code === 451) throw new DomainError('RATE_LIMITED', msg);
-    if (RETRYABLE.has(code) || code >= 500) throw new DomainError('PROVIDER_UNAVAILABLE', msg);
+    if (RETRYABLE.has(code) || ACCOUNT.has(code) || code >= 500) throw new DomainError('PROVIDER_UNAVAILABLE', msg);
     throw new KavenegarError(code, msg);
   }
 

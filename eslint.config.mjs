@@ -31,4 +31,9 @@ export default tseslint.config(
     files: ['packages/ui/**/*.vue'],
     rules: { 'vue/require-default-prop': 'off' },
   },
+  {
+    // tests mount several throwaway defineComponent() harnesses per file; the rule targets SFCs
+    files: ['**/*.test.ts'],
+    rules: { 'vue/one-component-per-file': 'off' },
+  },
 );

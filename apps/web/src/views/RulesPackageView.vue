@@ -12,7 +12,7 @@ import { stateLabel, t, type MessageKey } from '../i18n';
 import { session } from '../session';
 import { useDataState } from '../useDataState';
 import { clean, cleanOrNull, compact, contractErrors, textError } from '../validators';
-import { AmendmentSchema } from '@esp/contracts';
+import { AmendmentSchema, ValidateSettingsBodySchema } from '@esp/contracts';
 
 /** RULE-003/004/006/011: versioned package with cited clauses; acceptance records version, hash and time. */
 const route = useRoute();
@@ -87,11 +87,15 @@ async function conflict() {
 }
 const am = reactive({ newVersion: '', reason: '', impact: '', reaccept: true, clauses: '' });
 function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {
-  try {
-    return { ok: true, value: JSON.parse(text) };
-  } catch {
-    return { ok: false };
+  // numbers typed with Persian digits are not JSON; retry with Latin digits (strings keep theirs when the first parse works)
+  for (const v of [text, clean(text)]) {
+    try {
+      return { ok: true, value: JSON.parse(v) };
+    } catch {
+      /* next */
+    }
   }
+  return { ok: false };
 }
 const amParsed = () => parseJson(am.clauses.trim() || JSON.stringify(p.value?.clauses ?? []));
 const amPayload = (clauses: unknown) => ({ newVersion: clean(am.newVersion), reason: am.reason.trim(), impactAssessment: am.impact.trim(), reacceptRequired: am.reaccept, clauses });
@@ -117,7 +121,8 @@ const settingsResult = ref<{ ok: boolean; violations: { key: string; reason: str
 const setErr = computed(() => {
   if (!tried.validate) return undefined;
   const j = parseJson(settingsText.value.trim() || '{}');
-  return !j.ok ? t('fv.json') : j.value === null || typeof j.value !== 'object' || Array.isArray(j.value) ? t('fv.format') : undefined;
+  // ValidateSettingsBodySchema: an object of string / number / boolean / array-of-scalar values
+  return !j.ok ? t('fv.json') : j.value === null || typeof j.value !== 'object' || Array.isArray(j.value) || Object.keys(contractErrors(ValidateSettingsBodySchema, { settings: j.value })).length ? t('fv.format') : undefined;
 });
 async function validate() {
   tried.validate = true;

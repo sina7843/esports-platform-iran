@@ -5,6 +5,7 @@ export const fa = {
   'rg.regs': "ثبت‌نام‌ها",
   'rg.pass': "کارت حضور",
   'rg.cancel': "انصراف",
+  'rg.subMatch': "شناسهٔ مسابقه (تعویض بین نقشه‌ها)",
 } satisfies Record<string, string>;
 
 export const en: Record<keyof typeof fa, string> = {
@@ -13,4 +14,5 @@ export const en: Record<keyof typeof fa, string> = {
   'rg.regs': "Registrations",
   'rg.pass': "Attendance pass",
   'rg.cancel': "Cancel",
+  'rg.subMatch': "Match ID (between-map swap)",
 };

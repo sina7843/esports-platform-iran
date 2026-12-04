@@ -4,7 +4,7 @@ import { QAlert, QBadge, QButton, QCard, QContainer, QDataState, QDataTable, QEm
 import type { ApiClientError } from '../api/client';
 import { esp05 as esp05Api, type CaseView } from '../api/esp05';
 import { toClientError } from '../errors';
-import { t } from '../i18n';
+import { num, t } from '../i18n';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
 import { clean, textError } from '../validators';
@@ -22,6 +22,10 @@ const tried = ref(false);
 const busy = ref(false);
 const eventErr = computed(() => (tried.value ? textError(eventId.value, 1, 64) : undefined));
 const noteErr = (id: string) => (note.value[id]?.trim() ? textError(note.value[id], 3, 2000) : undefined);
+// closing needs a documented outcome of >= 5 characters (IntegrityService.step); the note doubles as that outcome
+const closeErr = ref<Record<string, string>>({});
+/** IntegrityService.step transitions: only the step the report's state allows is offered */
+const STEPS_FROM: Record<string, string[]> = { received: ['triage', 'close'], triaged: ['investigate', 'close'], investigating: ['close'], referred: ['close'] };
 async function loadEvent() {
   tried.value = true;
   if (busy.value || textError(eventId.value, 1, 64)) return;
@@ -39,11 +43,14 @@ async function loadEvent() {
   }
 }
 async function step(id: string, action: string) {
-  if (busy.value || noteErr(id)) return;
+  const text = note.value[id]?.trim() ?? '';
+  closeErr.value = { ...closeErr.value, [id]: action === 'close' && text.length < 5 ? t('fv.minLen', { n: num(5) }) : '' };
+  if (busy.value || noteErr(id) || closeErr.value[id]) return;
   busy.value = true;
   failure.value = null;
   try {
-    await esp05.integrityStep(id, { action, note: note.value[id]?.trim() || action });
+    await esp05.integrityStep(id, { action, note: text || action, ...(action === 'close' ? { outcome: text } : {}) });
+    note.value = { ...note.value, [id]: '' };
     busy.value = false;
     await loadEvent();
   } catch (e) {
@@ -102,8 +109,8 @@ const filed = (c: CaseView) => (c as unknown as { createdAt: string }).createdAt
               <div class="p-ref-head"><strong>{{ t(`intg.cat.${String(r['category'])}` as never) }}</strong><QStatusBadge :state="String(r['state'])" /></div>
               <p class="p-ref-muted" dir="auto">{{ r['description'] }}</p>
               <div class="p-ref-form">
-                <QTextField :id="`n-${String(r['_id'])}`" v-model="note[String(r['_id'])]" :label="t('ref.note')" :max-length="2000" :error="noteErr(String(r['_id']))" />
-                <span class="k-row"><QButton v-for="a in ['triage', 'investigate', 'close']" :key="a" size="sm" variant="secondary" :disabled="busy" @click="step(String(r['_id']), a)">{{ t(`intg.step.${a}` as never) }}</QButton></span>
+                <QTextField :id="`n-${String(r['_id'])}`" v-model="note[String(r['_id'])]" :label="t('ref.note')" :max-length="2000" :error="noteErr(String(r['_id'])) || closeErr[String(r['_id'])] || undefined" />
+                <span class="k-row"><QButton v-for="a in STEPS_FROM[String(r['state'])] ?? []" :key="a" size="sm" variant="secondary" :disabled="busy" @click="step(String(r['_id']), a)">{{ t(`intg.step.${a}` as never) }}</QButton></span>
               </div>
             </div>
           </QCard>

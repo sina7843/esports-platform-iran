@@ -5,6 +5,10 @@ import BroadcastAdminView from './views/BroadcastAdminView.vue';
 import CaseView from './views/CaseView.vue';
 import MatchRoomView from './views/MatchRoomView.vue';
 import MessagesView from './views/MessagesView.vue';
+import RefereeView from './views/RefereeView.vue';
+import ResultsAdminView from './views/ResultsAdminView.vue';
+import NewsroomView from './views/NewsroomView.vue';
+import ArticleView from './views/ArticleView.vue';
 import { createAppRouter } from './router';
 import { resetSession, setMe } from './session';
 
@@ -64,6 +68,10 @@ describe('CaseView defence', () => {
     const posts = mutating(fetchMock);
     expect(posts).toHaveLength(1);
     expect(bodyOf(posts[0]!)).toEqual({ text: 'this is my full defence', fileIds: [] });
+    // the sent text is cleared, so a second click cannot resend the same defence
+    expect((w.get('#cs-def').element as HTMLTextAreaElement).value).toBe('');
+    await w.get('#cs-def').element.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await flushPromises();
+    expect(mutating(fetchMock)).toHaveLength(1);
   });
 });
 
@@ -121,5 +129,101 @@ describe('MatchRoomView result entry', () => {
     const posts = mutating(fetchMock).filter((c) => String(c[0]).endsWith('/matches/m1/results'));
     expect(posts).toHaveLength(1);
     expect(bodyOf(posts[0]!)).toEqual({ outcome: { kind: 'win', winnerSide: 0, maps: [2, 1] }, evidenceFileIds: [] });
+  });
+  it('refuses a winner that contradicts the maps and a best-of-3 score the winner cannot have', async () => {
+    const { w, fetchMock } = await mountRoom();
+    const form = () => w.get('#res-a').element.closest('form')!;
+    await w.get('#res-w').setValue('1');
+    await w.get('#res-a').setValue('2');
+    await w.get('#res-b').setValue('0');
+    form().dispatchEvent(new Event('submit', { cancelable: true })); await flushPromises();
+    expect(mutating(fetchMock)).toHaveLength(0);
+    expect(w.get('#res-w').attributes('aria-invalid')).toBe('true');
+    await w.get('#res-w').setValue('0');
+    await w.get('#res-a').setValue('1');
+    form().dispatchEvent(new Event('submit', { cancelable: true })); await flushPromises();
+    expect(mutating(fetchMock)).toHaveLength(0); // BO3: the winner needs exactly 2 maps
+    expect(w.get('#res-w').attributes('aria-invalid')).toBe('true');
+  });
+});
+
+describe('RefereeView integrity step', () => {
+  it('closing a report needs a documented outcome (>= 5 chars) and sends it once', async () => {
+    const fetchMock = server([['/integrity-reports/ir1/steps', { ok: true }], ['/integrity-reports', { items: [{ _id: 'ir1', category: 'cheating', state: 'investigating', description: 'aimbot' }] }]]);
+    vi.stubGlobal('fetch', fetchMock);
+    const w = await at('/referee', RefereeView);
+    await w.get('#ref-ev').setValue(' e1 ');
+    await w.get('#ref-ev').element.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await flushPromises();
+    const close = () => w.get('#n-ir1').element.closest('.p-ref-form')!.querySelector('button')!;
+    expect(w.get('#n-ir1').element.closest('.p-ref-form')!.querySelectorAll('button')).toHaveLength(1); // only "close" from investigating
+    close().click(); await flushPromises();
+    expect(mutating(fetchMock)).toHaveLength(0);
+    expect(w.get('#n-ir1').attributes('aria-invalid')).toBe('true');
+    await w.get('#n-ir1').setValue('  no evidence found  ');
+    close().click(); close().click(); await flushPromises();
+    const posts = mutating(fetchMock);
+    expect(posts).toHaveLength(1);
+    expect(bodyOf(posts[0]!)).toEqual({ action: 'close', note: 'no evidence found', outcome: 'no evidence found' });
+  });
+});
+
+describe('ResultsAdminView sanctions', () => {
+  it('a temporary suspension without an end is refused before any request', async () => {
+    const blockers = { unfinishedStages: [], openMatches: [], openCases: [], corrections: [], openObligationsRial: 0, canFinish: false, canClose: false };
+    const fetchMock = server([['/events/e1/manage', { event: { version: 2 } }], ['/close-blockers', blockers], ['/sanctions', { ok: true }]]);
+    vi.stubGlobal('fetch', fetchMock);
+    const w = await at('/events/e1/live', ResultsAdminView);
+    await w.findAll('[role="tab"]').find((b) => b.attributes('data-key') === 'sanctions')!.trigger('click');
+    await w.get('#snc-r').setValue('part_1');
+    await w.get('#snc-c').setValue('conduct.1');
+    await w.get('#snc-re').setValue('repeated abuse in chat');
+    await w.get('#snc-t').setValue('suspension_temporary');
+    await w.get('#snc-r').element.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await flushPromises();
+    expect(mutating(fetchMock)).toHaveLength(0);
+    await w.get('#snc-t').setValue('warning');
+    await w.get('#snc-r').element.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    await w.get('#snc-r').element.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await flushPromises();
+    const posts = mutating(fetchMock);
+    expect(posts).toHaveLength(1);
+    expect(bodyOf(posts[0]!)).toMatchObject({ subject: { kind: 'participation', ref: 'part_1', displayName: 'part_1' }, type: 'warning', until: null, clauseKey: 'conduct.1', reason: 'repeated abuse in chat' });
+  });
+});
+
+describe('NewsroomView post editing', () => {
+  const draftPost = { _id: 'p1', title: 'Final day', body: 'original body', state: 'draft', version: 3, kind: 'text', spoiler: false, source: 'reporter', visibility: [], internalNotes: [], reviewNote: null };
+  const published = { ...draftPost, _id: 'p2', body: 'live body', state: 'published' };
+  it('loads the ?event deep link, seeds the edit box from the post, and a published correction needs a reason', async () => {
+    const fetchMock = server([['/news/p', { ok: true }], ['/queue', { items: [draftPost, published] }]]);
+    vi.stubGlobal('fetch', fetchMock);
+    const w = await at('/teams?event=e1', NewsroomView);
+    expect((w.get('#eb-p1').element as HTMLTextAreaElement).value).toBe('original body');
+    const save = (id: string) => w.get(`#eb-${id}`).element.closest('.k-stack')!.querySelector('.k-row button') as HTMLButtonElement;
+    save('p2').click(); await flushPromises();
+    expect(mutating(fetchMock)).toHaveLength(0);
+    expect(w.get('#er-p2').attributes('aria-invalid')).toBe('true');
+    save('p1').click(); save('p1').click(); await flushPromises();
+    const patches = mutating(fetchMock);
+    expect(patches).toHaveLength(1);
+    expect(String(patches[0]![0])).toContain('/news/p1');
+    expect(bodyOf(patches[0]!)).toEqual({ body: 'original body', reason: '', expectedVersion: 3 });
+  });
+});
+
+describe('ArticleView comments', () => {
+  it('a blank comment is refused; a real one is posted trimmed once', async () => {
+    const post = { id: 'n1', slug: 'final', title: 'Final', body: 'b', media: [], format: 'article', category: 'news', tags: [], publishedAt: '2026-11-01T00:00:00Z' };
+    const fetchMock = server([['/news/final/meta', { title: 'Final', description: '', canonical: 'https://x.ir/news/final', image: '', jsonLd: '{}' }], ['/news/final', post], ['/news/n1/comments', { items: [] }]]);
+    vi.stubGlobal('fetch', fetchMock);
+    const w = await at('/news/final', ArticleView);
+    const box = w.find('textarea').exists() ? w.get('textarea') : w.get('form input');
+    await box.setValue('   ');
+    box.element.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await flushPromises();
+    expect(mutating(fetchMock)).toHaveLength(0);
+    expect(box.attributes('aria-invalid')).toBe('true');
+    await box.setValue('  great match  ');
+    box.element.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    box.element.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await flushPromises();
+    expect(mutating(fetchMock)).toHaveLength(1);
+    expect(bodyOf(mutating(fetchMock)[0]!)).toEqual({ text: 'great match' });
   });
 });

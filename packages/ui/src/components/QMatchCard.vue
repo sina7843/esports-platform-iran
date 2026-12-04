@@ -11,7 +11,7 @@ export interface QMatchCardTeam { name?: string; initial?: string; logo?: string
 export interface QMatchCardProps {
   home: QMatchCardTeam;
   away: QMatchCardTeam;
-  state: MatchCardState;
+  state?: MatchCardState;
   stateLabel?: (string) | undefined;
   /** «۱۸:۳۰»; green while upcoming. */
   time?: (string) | undefined;

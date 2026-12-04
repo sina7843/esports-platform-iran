@@ -2,7 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { QAlert, QBadge, QButton, QCard, QCheckbox, QCode, QContainer, QDataState, QDataTable, QDateField, QFacts, QFileUpload, QIcon, QMoney, QPageHeader, QSelect, QStatusBadge, QTabs, QTextField, fa, toman, useToast, type QDataTableColumn } from '@esp/ui';
-import { DisciplineCreateSchema, EventDuplicateSchema, EventUpdateSchema, QualificationSlotCreateSchema, SeasonCreateSchema, StageCreateSchema, eventEditableFields, isEventStructureEditable, type EventField } from '@esp/contracts';
+import { DisciplineCreateSchema, DisciplineUpdateSchema, EventDuplicateSchema, EventUpdateSchema, QualificationSlotCreateSchema, SeasonCreateSchema, StageCreateSchema, eventEditableFields, isEventStructureEditable, type EventField } from '@esp/contracts';
 import type { ApiClientError } from '../api/client';
 import { esp03, type ManageView, type Registration } from '../api/esp03';
 import { toClientError } from '../errors';
@@ -129,27 +129,88 @@ async function duplicate() {
 }
 
 // ---- disciplines and stages
-const dsc = reactive({ name: '', gameId: '', gameVersion: '', platform: 'pc', mode: '', rulesPackageId: '', participantKind: 'team', capacity: 16, minParticipants: 2, feeRial: 0, opens: '', closes: '', withdrawal: '', autoApprove: false, checkinPolicy: 'captain', checkinOpens: 60, checkinCloses: 10, grace: 5 });
-const dscPayload = () => ({
-  name: dsc.name.trim(), gameId: dsc.gameId.trim(), gameVersion: dsc.gameVersion.trim(), platform: dsc.platform.trim(), mode: dsc.mode.trim(), rulesPackageId: dsc.rulesPackageId.trim() || null, participantKind: dsc.participantKind,
-  capacity: dsc.capacity, minParticipants: dsc.minParticipants, feeRial: dsc.feeRial, registrationOpensAt: tz(dsc.opens), registrationClosesAt: tz(dsc.closes), withdrawalDeadline: tz(dsc.withdrawal), autoApprove: dsc.autoApprove,
-  checkin: { opensMinutesBefore: dsc.checkinOpens, closesMinutesBefore: dsc.checkinCloses, graceMinutes: dsc.grace, policy: dsc.checkinPolicy, minMembers: null },
+type DscForm = {
+  name: string; gameId: string; gameVersion: string; platform: string; mode: string; rulesPackageId: string; participantKind: string;
+  capacity: number | null; minParticipants: number | null; feeRial: number | null; opens: string; closes: string; withdrawal: string; autoApprove: boolean;
+  checkinPolicy: string; checkinOpens: number | null; checkinCloses: number | null; grace: number | null; minMembers: number | null;
+};
+const blankDsc = (): DscForm => ({ name: '', gameId: '', gameVersion: '', platform: 'pc', mode: '', rulesPackageId: '', participantKind: 'team', capacity: 16, minParticipants: 2, feeRial: 0, opens: '', closes: '', withdrawal: '', autoApprove: false, checkinPolicy: 'captain', checkinOpens: 60, checkinCloses: 10, grace: 5, minMembers: null });
+const dscPayloadOf = (f: DscForm) => ({
+  name: f.name.trim(), gameId: f.gameId.trim(), gameVersion: f.gameVersion.trim(), platform: f.platform.trim(), mode: f.mode.trim(), rulesPackageId: f.rulesPackageId.trim() || null, participantKind: f.participantKind,
+  capacity: f.capacity, minParticipants: f.minParticipants, feeRial: f.feeRial, registrationOpensAt: tz(f.opens), registrationClosesAt: tz(f.closes), withdrawalDeadline: tz(f.withdrawal), autoApprove: f.autoApprove,
+  checkin: { opensMinutesBefore: f.checkinOpens, closesMinutesBefore: f.checkinCloses, graceMinutes: f.grace, policy: f.checkinPolicy, minMembers: f.checkinPolicy === 'min_members' ? f.minMembers : null },
 });
-const dscTried = ref(false);
 /** Contract checks plus the event-level rule the server also enforces: registration and withdrawal end by the event start. */
-const dscErrs = computed(() => {
-  const p = dscPayload();
-  const out = formErrors(DisciplineCreateSchema, p, dscTried.value);
+function dscErrsOf(p: ReturnType<typeof dscPayloadOf>, schema: Parameters<typeof formErrors>[0], payload: unknown, tried: boolean) {
+  const out = formErrors(schema, payload, tried);
   const start = ev.value?.startsAt ? Date.parse(ev.value.startsAt) : NaN;
   if (p.registrationClosesAt && Date.parse(p.registrationClosesAt) > start) out.registrationClosesAt ??= t('evv.closeBeforeStart');
   if (p.withdrawalDeadline && Date.parse(p.withdrawalDeadline) > start) out.withdrawalDeadline ??= t('evv.withdrawBeforeStart');
-  if (dscTried.value && !p.registrationClosesAt) out.registrationClosesAt ??= t('fv.required');
+  if (tried && !p.registrationClosesAt) out.registrationClosesAt ??= t('fv.required');
   return out;
-});
+}
+const dsc = reactive<DscForm>(blankDsc());
+const dscPayload = () => dscPayloadOf(dsc);
+const dscTried = ref(false);
+const dscErrs = computed(() => dscErrsOf(dscPayload(), DisciplineCreateSchema, dscPayload(), dscTried.value));
 function addDiscipline() {
   dscTried.value = true;
   if (Object.keys(dscErrs.value).length) return;
   return act(() => esp03.addDiscipline(id.value, dscPayload())).then(() => { if (!failure.value) dscTried.value = false; });
+}
+
+// editing an existing discipline (EVT-002): only before publication; the game itself is fixed, only changed fields are sent
+type Disc = ManageView['disciplines'][number];
+const dscFromDoc = (d: Disc): DscForm => {
+  const c = d.config as Obj;
+  const ci = c.checkin as { opensMinutesBefore: number; closesMinutesBefore: number; graceMinutes: number; policy: string; minMembers: number | null } | null;
+  const date = (k: string) => (c[k] as string | null | undefined) ?? '';
+  return {
+    name: d.name, gameId: d.gameId, gameVersion: d.gameVersion, platform: d.platform, mode: d.mode, rulesPackageId: String(c.rulesPackageId ?? ''), participantKind: String(c.participantKind),
+    capacity: Number(c.capacity), minParticipants: Number(c.minParticipants ?? 0), feeRial: Number(c.feeRial ?? 0), opens: date('registrationOpensAt'), closes: date('registrationClosesAt'), withdrawal: date('withdrawalDeadline'), autoApprove: !!c.autoApprove,
+    checkinPolicy: ci?.policy ?? 'captain', checkinOpens: ci?.opensMinutesBefore ?? 60, checkinCloses: ci?.closesMinutesBefore ?? 10, grace: ci?.graceMinutes ?? 5, minMembers: ci?.minMembers ?? null,
+  };
+};
+const dscEditing = ref<Disc | null>(null);
+const dscEdit = reactive<DscForm>(blankDsc());
+const dscEditTried = ref(false);
+const dscEditFailure = ref('');
+const editPayload = () => {
+  const { gameId: _fixed, ...rest } = dscPayloadOf(dscEdit);
+  return rest;
+};
+const dscEditErrs = computed(() => dscErrsOf(dscPayloadOf(dscEdit), DisciplineUpdateSchema, { ...editPayload(), expectedVersion: dscEditing.value?.version ?? 0 }, dscEditTried.value));
+/** Only fields that differ from the stored discipline go into the PATCH. */
+const dscEditPatch = computed(() => {
+  if (!dscEditing.value) return {};
+  const now = editPayload() as Record<string, unknown>;
+  const before = dscPayloadOf(dscFromDoc(dscEditing.value)) as Record<string, unknown>;
+  return Object.fromEntries(Object.keys(now).filter((k) => JSON.stringify(now[k]) !== JSON.stringify(before[k])).map((k) => [k, now[k]]));
+});
+function startEditDiscipline(d: Disc) {
+  raws.delete(dscEdit); // drop raw text left over from a previously edited discipline
+  Object.assign(dscEdit, dscFromDoc(d));
+  dscEditTried.value = false;
+  dscEditFailure.value = '';
+  dscEditing.value = d;
+}
+function cancelEditDiscipline() {
+  dscEditing.value = null;
+  dscEditFailure.value = '';
+}
+async function saveDiscipline() {
+  const d = dscEditing.value;
+  if (!d) return;
+  dscEditTried.value = true;
+  dscEditFailure.value = '';
+  if (Object.keys(dscEditErrs.value).length) return;
+  if (!Object.keys(dscEditPatch.value).length) {
+    notice.value = t('evv.noChanges');
+    return;
+  }
+  await act(() => esp03.updateDiscipline(d.id, { ...dscEditPatch.value, expectedVersion: d.version }), t('evm.disciplineSaved'));
+  if (failure.value) dscEditFailure.value = blockedMessage(failure.value.details) ?? failure.value.message;
+  else dscEditing.value = null;
 }
 // STG-001..004: stages with presence, dependency and one incoming link (origin, slots, points carry/reset/factor)
 const stg = reactive<Record<string, { name: string; order: number; format: string; presence: string; from: string; kind: string; slots: number; points: string; factor: number }>>({});
@@ -450,7 +511,37 @@ const toolLinks = computed(() => (ev.value ? [
                 <div class="p-oe-head">
                   <h2 class="h4 p-oe-p"><bdi>{{ d.name }}</bdi></h2>
                   <code class="q-mono q-ltr p-oe-muted">{{ d.platform }} / {{ d.mode }} / {{ d.gameVersion }}</code>
+                  <QButton v-if="structureEditable && dscEditing?.id !== d.id" :id="`dc-edit-${d.id}`" size="sm" variant="secondary" icon="edit" @click="startEditDiscipline(d)">{{ t('evm.editDiscipline') }}</QButton>
                 </div>
+
+                <form v-if="structureEditable && dscEditing?.id === d.id" class="k-stack" novalidate @submit.prevent="saveDiscipline">
+                  <h3 class="p-oe-h3">{{ t('evm.editDiscipline') }}</h3>
+                  <p class="p-oe-muted">{{ t('evm.gameId') }}: <code class="q-mono q-ltr">{{ d.gameId }}</code> — {{ t('evm.gameFixed') }}</p>
+                  <div class="p-oe-grid">
+                    <QTextField id="de-n" v-model="dscEdit.name" :label="t('events.name')" :error="dscEditErrs.name" :max-length="120" required />
+                    <QTextField id="de-gv" v-model="dscEdit.gameVersion" :label="t('evm.gameVersion')" :error="dscEditErrs.gameVersion" :max-length="40" required ltr />
+                    <QTextField id="de-p" v-model="dscEdit.platform" :label="t('evm.platform')" :error="dscEditErrs.platform" :max-length="40" required ltr />
+                    <QTextField id="de-m" v-model="dscEdit.mode" :label="t('evm.mode')" :error="dscEditErrs.mode" :max-length="40" required ltr />
+                    <QTextField id="de-r" v-model="dscEdit.rulesPackageId" :label="t('evm.rulesPackage')" :hint="t('evm.rulesPackageHint')" ltr />
+                    <QSelect id="de-k" v-model="dscEdit.participantKind" :label="t('reg.kind')" :options="opts(['team', 'player'], (k) => t(`reg.kind.${k}` as never))" />
+                    <QTextField id="de-c" v-bind="n(dscEdit, 'capacity')" :label="t('reg.capacity')" :error="dscEditErrs.capacity" input-mode="numeric" required ltr />
+                    <QTextField id="de-mn" v-bind="n(dscEdit, 'minParticipants')" :label="t('evm.minParticipants')" :error="dscEditErrs.minParticipants" input-mode="numeric" ltr />
+                    <QTextField id="de-f" v-bind="n(dscEdit, 'feeRial')" :label="t('evm.feeRial')" :error="dscEditErrs.feeRial ? t('fv.rial') : undefined" input-mode="numeric" ltr :hint="dscEdit.feeRial && !dscEditErrs.feeRial ? toman(dscEdit.feeRial) : undefined" />
+                    <QDateField id="de-o" v-model="dscEdit.opens" :label="t('reg.opens')" :error="dscEditErrs.registrationOpensAt" with-time />
+                    <QDateField id="de-cl" v-model="dscEdit.closes" :label="t('reg.closes')" :error="dscEditErrs.registrationClosesAt" :max="ev.startsAt ?? undefined" with-time required />
+                    <QDateField id="de-w" v-model="dscEdit.withdrawal" :label="t('reg.withdrawBy')" :error="dscEditErrs.withdrawalDeadline" :max="ev.startsAt ?? undefined" with-time />
+                    <QSelect id="de-cp" v-model="dscEdit.checkinPolicy" :label="t('evm.checkinPolicy')" :options="opts(['captain', 'all_members', 'min_members'], (p) => t(`evm.ci.${p}` as never))" />
+                    <QTextField v-if="dscEdit.checkinPolicy === 'min_members'" id="de-mm" v-bind="n(dscEdit, 'minMembers')" :label="t('evm.minMembers')" :error="dscEditErrs['checkin.minMembers']" input-mode="numeric" ltr />
+                    <QTextField id="de-co" v-bind="n(dscEdit, 'checkinOpens')" :label="t('evm.checkinOpens')" :error="dscEditErrs['checkin.opensMinutesBefore']" input-mode="numeric" ltr />
+                    <QTextField id="de-cc" v-bind="n(dscEdit, 'checkinCloses')" :label="t('evm.checkinCloses')" :error="dscEditErrs['checkin.closesMinutesBefore']" input-mode="numeric" ltr />
+                  </div>
+                  <QCheckbox v-bind="b(dscEdit, 'autoApprove')" :label="t('evm.autoApprove')" />
+                  <QAlert v-if="dscEditFailure" tone="danger">{{ dscEditFailure }}</QAlert>
+                  <div class="k-row">
+                    <QButton type="submit" variant="primary" icon="check">{{ t('evm.saveDiscipline') }}</QButton>
+                    <QButton variant="ghost" @click="cancelEditDiscipline">{{ t('common.cancel') }}</QButton>
+                  </div>
+                </form>
                 <p class="p-oe-muted">{{ t('reg.kind') }}: {{ t(`reg.kind.${d.config.participantKind}` as never) }} · {{ t('reg.capacity') }}: {{ fa(d.config.capacity) }} · {{ t('reg.fee') }}: <QMoney :rial="d.config.feeRial" kind="fee" size="sm" /> · <QBadge :tone="d.rulesFrozen ? 'green' : 'neutral'">{{ d.rulesFrozen ? t('evm.rulesFrozen') : t('evm.rulesNotFrozen') }}</QBadge></p>
 
                 <ul class="p-oe-rows">
@@ -552,7 +643,8 @@ const toolLinks = computed(() => (ev.value ? [
                   <QDateField id="dc-o" v-model="dsc.opens" :label="t('reg.opens')" :error="dscErrs.registrationOpensAt" with-time />
                   <QDateField id="dc-cl" v-model="dsc.closes" :label="t('reg.closes')" :error="dscErrs.registrationClosesAt" :max="ev.startsAt ?? undefined" with-time required />
                   <QDateField id="dc-w" v-model="dsc.withdrawal" :label="t('reg.withdrawBy')" :error="dscErrs.withdrawalDeadline" :max="ev.startsAt ?? undefined" with-time />
-                  <QSelect id="dc-cp" v-model="dsc.checkinPolicy" :label="t('evm.checkinPolicy')" :options="opts(['captain', 'all_members'], (p) => t(`evm.ci.${p}` as never))" />
+                  <QSelect id="dc-cp" v-model="dsc.checkinPolicy" :label="t('evm.checkinPolicy')" :options="opts(['captain', 'all_members', 'min_members'], (p) => t(`evm.ci.${p}` as never))" />
+                  <QTextField v-if="dsc.checkinPolicy === 'min_members'" id="dc-mm" v-bind="n(dsc, 'minMembers')" :label="t('evm.minMembers')" :error="dscErrs['checkin.minMembers']" input-mode="numeric" ltr />
                   <QTextField id="dc-co" v-bind="n(dsc, 'checkinOpens')" :label="t('evm.checkinOpens')" :error="dscErrs['checkin.opensMinutesBefore']" input-mode="numeric" ltr />
                   <QTextField id="dc-cc" v-bind="n(dsc, 'checkinCloses')" :label="t('evm.checkinCloses')" :error="dscErrs['checkin.closesMinutesBefore']" input-mode="numeric" ltr />
                 </div>

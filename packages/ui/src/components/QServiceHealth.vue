@@ -14,7 +14,7 @@ export interface QServiceHealthProps {
   kind?: (string) | undefined;
   /** Default 'server'. */
   icon?: (IconName) | undefined;
-  status: Health;
+  status?: Health;
   statusLabels?: (Partial<Record<Health, string>>) | undefined;
   detail?: (string) | undefined;
   checkedAt?: (string) | undefined;

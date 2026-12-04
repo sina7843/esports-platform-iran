@@ -85,6 +85,7 @@ export const esp03 = {
   manage: (id: string) => request<ManageView>('GET', `/events/${enc(id)}/manage`),
   updateEvent: (id: string, b: Obj) => request<Obj>('PATCH', `/events/${enc(id)}`, { body: b }),
   addDiscipline: (eventId: string, b: Obj) => request<Obj>('POST', `/events/${enc(eventId)}/disciplines`, { body: b }),
+  updateDiscipline: (disciplineId: string, b: Obj) => request<Obj>('PATCH', `/disciplines/${enc(disciplineId)}`, { body: b }),
   addStage: (disciplineId: string, b: Obj) => request<Obj>('POST', `/disciplines/${enc(disciplineId)}/stages`, { body: b }),
   claimAffiliation: (eventId: string, b: Obj) => request<Obj>('POST', `/events/${enc(eventId)}/affiliation`, { body: b }),
   decideAffiliation: (eventId: string, decision: 'verify' | 'reject', note: string) => request<Obj>('POST', `/events/${enc(eventId)}/affiliation/decision`, { body: { decision, note } }),

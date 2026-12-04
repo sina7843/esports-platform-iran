@@ -59,15 +59,17 @@ async function load() {
 }
 watch(teamId, () => void load(), { immediate: true });
 const busy = ref(false);
-async function act(fn: () => Promise<unknown>, ok: string) {
-  if (busy.value) return;
+async function act(fn: () => Promise<unknown>, ok: string): Promise<boolean> {
+  if (busy.value) return false;
   busy.value = true;
   try {
     await fn();
     push({ tone: 'success', message: ok, duration: 4000 });
     await load();
+    return true;
   } catch (e) {
     push({ tone: 'danger', message: toClientError(e).message });
+    return false;
   } finally {
     busy.value = false;
   }
@@ -124,16 +126,17 @@ async function sendInvite() {
 // calendar entry (CalendarEventSchema: title 1-120, note <= 1000, startsAt < endsAt)
 const calOpen = ref(false);
 const entry = reactive({ kind: 'practice', title: '', startsAt: null as string | null, endsAt: null as string | null, note: '', tried: false });
-const entryError = computed(() => (entry.startsAt && entry.endsAt && Date.parse(entry.endsAt) <= Date.parse(entry.startsAt) ? t('tp.endAfterStart') : ''));
+const entryError = computed(() => { const a = toInstant(entry.startsAt), b = toInstant(entry.endsAt); return a && b && Date.parse(b) <= Date.parse(a) ? t('tp.endAfterStart') : ''; });
 const entryErrs = computed(() => (entry.tried ? compact({
-  title: textError(entry.title, 2, 120), note: textError(entry.note, 0, 1000),
+  title: textError(entry.title, 1, 120), note: textError(entry.note, 0, 1000),
   startsAt: !entry.startsAt ? t('fv.required') : toInstant(entry.startsAt) ? undefined : t('fv.date'),
   endsAt: !entry.endsAt ? t('fv.required') : !toInstant(entry.endsAt) ? t('fv.date') : entryError.value || undefined,
 }) : {}));
 async function addEntry() {
   entry.tried = true;
   if (busy.value || Object.keys(entryErrs.value).length) return;
-  await act(() => esp02.addCalendar(teamId.value, { kind: entry.kind, title: entry.title.trim(), startsAt: toInstant(entry.startsAt)!, endsAt: toInstant(entry.endsAt)!, note: cleanOrNull(entry.note) }), t('tp.calAdded'));
+  // the dialog (and what was typed) stays open when the server refuses the entry
+  if (!(await act(() => esp02.addCalendar(teamId.value, { kind: entry.kind, title: entry.title.trim(), startsAt: toInstant(entry.startsAt)!, endsAt: toInstant(entry.endsAt)!, note: cleanOrNull(entry.note) }), t('tp.calAdded')))) return;
   calOpen.value = false;
   entry.tried = false;
 }
@@ -239,13 +242,13 @@ const me = computed(() => session.me?.principal.id ?? '');
                 </template>
                 <template v-else>
                   <p class="p-tp-muted">{{ t('tp.noAd') }}</p>
-                  <div><QButton size="sm" variant="secondary" icon="plus" href="/recruitment">{{ t('tp.newAd') }}</QButton></div>
+                  <div><QButton size="sm" variant="secondary" icon="plus" :href="team ? `/teams/${team.id}#team-manage` : undefined">{{ t('tp.newAd') }}</QButton></div>
                 </template>
               </div>
             </QCard>
             <QCard>
               <div class="k-stack">
-                <div class="p-tp-head"><h2 class="h4 p-tp-p">{{ t('tp.scrims') }}</h2><QButton size="sm" variant="ghost" icon="plus" href="/recruitment">{{ t('tp.newScrim') }}</QButton></div>
+                <div class="p-tp-head"><h2 class="h4 p-tp-p">{{ t('tp.scrims') }}</h2><QButton size="sm" variant="ghost" icon="plus" :href="team ? `/teams/${team.id}#team-manage` : undefined">{{ t('tp.newScrim') }}</QButton></div>
                 <p v-if="!scrims.length" class="p-tp-muted">{{ t('tp.noScrims') }}</p>
                 <div v-for="s in scrims" :key="s.id" class="p-tp-req">
                   <div class="p-tp-head"><bdi>{{ s.requester.name }}</bdi><QStatusBadge :state="s.state" /></div>

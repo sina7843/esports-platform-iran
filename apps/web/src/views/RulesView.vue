@@ -36,7 +36,12 @@ function build(): { body: Record<string, unknown>; jsonBad: boolean } {
   try {
     clauses = JSON.parse(n.clauses.trim() || '[]');
   } catch {
-    jsonBad = true;
+    // numbers typed with Persian digits are not JSON; retry with Latin digits (strings keep theirs when the first parse works)
+    try {
+      clauses = JSON.parse(clean(n.clauses) || '[]');
+    } catch {
+      jsonBad = true;
+    }
   }
   const gameId = clean(n.gameId);
   return { jsonBad, body: { gameId, scope: { kind: n.scopeKind, ref: clean(n.scopeRef) || gameId }, title: n.title.trim(), version: clean(n.version), sourceUrl: cleanOrNull(n.sourceUrl), applicability: n.applicability.trim(), clauses, testOnly: !!n.testOnly } };
@@ -48,7 +53,8 @@ const errs = computed(() => {
   const first = (k: string) => c[k] ?? Object.entries(c).find(([p]) => p.startsWith(`${k}.`))?.[1];
   return compact({
     gameId: first('gameId'), scopeRef: first('scope.ref'), title: first('title'), version: first('version'),
-    sourceUrl: n.sourceUrl.trim() && !isHttpsUrl(n.sourceUrl) ? t('fv.https') : first('sourceUrl'),
+    // the API needs a source URL or source text (RULE-001); this form has no source-text field, so the URL is required
+    sourceUrl: !n.sourceUrl.trim() ? t('fv.required') : !isHttpsUrl(n.sourceUrl) ? t('fv.https') : first('sourceUrl'),
     applicability: !n.applicability.trim() ? t('fv.required') : first('applicability'),
     clauses: jsonBad ? t('fv.json') : first('clauses'),
   });

@@ -33,13 +33,13 @@ export interface QBracketProps {
   title?: (string) | undefined;
   layout?: ('auto' | 'full' | 'stepped') | undefined;
   breakpoint?: (number) | undefined;
-  'aria-label'?: (string) | undefined;
+  ariaLabel?: (string) | undefined;
 }
 const p = withDefaults(defineProps<QBracketProps>(), { layout: 'auto', breakpoint: 720 });
 const emit = defineEmits<{ open: [match: QBracketMatch] }>();
 const inst = getCurrentInstance();
-/** Vue normalises the declared 'aria-label' prop key to ariaLabel. */
-const ariaLabel = computed(() => (p as { ariaLabel?: string }).ariaLabel);
+/** Passed as aria-label="…" in templates; Vue maps it to this prop. */
+const ariaLabel = computed(() => p.ariaLabel);
 const uid = useId();
 
 const root = ref<HTMLElement | null>(null);

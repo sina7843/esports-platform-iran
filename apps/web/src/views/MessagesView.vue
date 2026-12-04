@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { QAlert, QAvatar, QButton, QCard, QContainer, QDataState, QEmptyState, QIcon, QPageHeader, QTextField, formatJalali } from '@esp/ui';
+import { QAlert, QAvatar, QButton, QCard, QContainer, QDataState, QEmptyState, QIcon, QPageHeader, QTextField, formatJalali, useToast } from '@esp/ui';
 import type { ApiClientError } from '../api/client';
 import { esp06 as esp06Api } from '../api/esp06';
 import { toClientError } from '../errors';
@@ -52,12 +52,14 @@ async function send() {
     busy.value = false;
   }
 }
+const { push: toast } = useToast();
 const reporting = ref(false);
 async function report(id: string) {
   if (reporting.value) return;
   reporting.value = true;
   try {
     await esp06.report('chat', id, 'reported from messages');
+    toast({ tone: 'success', message: t('fv.reported') });
   } catch (e) {
     failure.value = toClientError(e);
   } finally {

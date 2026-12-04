@@ -158,6 +158,7 @@ async function reportChat(mid: string) {
   reporting.value = true;
   try {
     await esp06.report('chat', mid, 'reported from live chat');
+    push({ tone: 'success', message: t('fv.reported') });
   } catch (e) {
     failure.value = toClientError(e);
   } finally {

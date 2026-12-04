@@ -9,7 +9,7 @@ import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
-import { cleanOrNull, compact, textError } from '../validators';
+import { clean, cleanOrNull, compact, textError } from '../validators';
 
 /** ADM-007 tasks with owner, deadline, internal notes and shift handover; platform-wide or for one event (?event=ID). */
 const esp07: typeof esp07Api = esp07Api;
@@ -119,7 +119,7 @@ const prioTone = (p: string) => (p === 'urgent' ? 'danger' : p === 'high' ? 'war
             <div class="p-tasks-inline p-tasks-inline--3">
               <QTextField v-model="handTo(k._id).id" :label="t('a7.tasks.to')" hide-label :placeholder="t('a7.tasks.to')" ltr />
               <QTextField v-model="handTo(k._id).note" :label="t('a7.tasks.handNote')" hide-label :placeholder="t('a7.tasks.handNote')" :error="handErr(k._id)" />
-              <QButton size="sm" variant="green" :disabled="busy || !handTo(k._id).id.trim() || handTo(k._id).note.trim().length < 5 || !!handErr(k._id)" @click="act(() => esp07.handover(k._id, handTo(k._id).id.trim(), handTo(k._id).note.trim()))">{{ t('a7.tasks.handover') }}</QButton>
+              <QButton size="sm" variant="green" :disabled="busy || !handTo(k._id).id.trim() || handTo(k._id).note.trim().length < 5 || !!handErr(k._id)" @click="act(async () => { await esp07.handover(k._id, clean(handTo(k._id).id), handTo(k._id).note.trim()); to[k._id] = { id: '', note: '' }; })">{{ t('a7.tasks.handover') }}</QButton>
             </div>
           </div>
         </QCard>

@@ -7,7 +7,7 @@ import { esp03 } from '../api/esp03';
 import { esp06 as esp06Api, type ProjectedMatch } from '../api/esp06';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
-import { clean, cleanOrNull, compact, fileProblem, isHttpsUrl, textError } from '../validators';
+import { clean, cleanOrNull, compact, fileProblem, isHttpsUrl, textError, toInstant } from '../validators';
 /**
  * EDIT-001..007 newsroom: event schedule/data next to the editor, quick templates with engine-written result text,
  * mobile upload (original private, display variant public with rights and consent), draft → review → scheduled or
@@ -56,7 +56,7 @@ const tagList = () => draft.tags.split(/[,،]/).map((x) => x.trim()).filter(Bool
 const vDraft: Build = () => ({
   title: draft.kind === 'result' ? textError(draft.title, 0, 200) : textError(draft.title, 3, 200),
   body: textError(draft.body, 0, 20000),
-  matchId: textError(draft.matchId, 0, 64),
+  matchId: textError(draft.matchId, draft.kind === 'result' ? 1 : 0, 64), // a result post is linked to a match (NewsService.create)
   quoteText: draft.kind === 'quote' ? textError(draft.quoteText, 1, 1000) : undefined,
   quoteSpeaker: draft.kind === 'quote' ? textError(draft.quoteSpeaker, 1, 120) : undefined,
   linkUrl: draft.kind === 'link' ? (!draft.linkUrl.trim() ? t('fv.required') : isHttpsUrl(draft.linkUrl) ? undefined : t('fv.https')) : undefined,
@@ -71,18 +71,22 @@ const vMedia = (id: string): Build => () => {
   const fp = m.file ? fileProblem(m.file, MEDIA_TYPES, MEDIA_MAX) : null;
   return { file: !m.file ? t('fv.required') : fp === 'type' ? t('fv.fileType') : fp === 'size' ? t('fv.fileSize') : undefined, credit: textError(m.credit, 2, 120), caption: textError(m.caption, 0, 300) };
 };
-const vEdit = (id: string): Build => () => ({ body: textError(editOf(id).body, 0, 20000), reason: textError(editOf(id).reason, 0, 500) });
+// NewsService.edit: a draft is edited freely, a published/scheduled post is a correction that needs a visible reason (>= 5)
+const vEdit = (id: string): Build => () => ({ body: textError(editOf(id).body, 0, 20000), reason: textError(editOf(id).reason, ['draft', 'in_review'].includes(postOf(id)?.state ?? '') ? 0 : 5, 500) });
 const vWithdraw = (id: string): Build => () => ({ reason: textError(editOf(id).reason, 5, 500) });
 const vNote = (id: string): Build => () => ({ note: textError(editOf(id).note, 1, 2000) });
-const vReturn = (id: string): Build => () => ({ note: textError(editOf(id).note, 0, 1000) });
+// PostReturnSchema note 3-1000; an empty note falls back to the default wording
+const vReturn = (id: string): Build => () => ({ note: editOf(id).note.trim() ? textError(editOf(id).note, 3, 1000) : undefined });
 const vSchedule = (id: string): Build => () => {
   const w = editOf(id).when;
-  const ms = w ? Date.parse(w) : NaN;
-  return { when: Number.isNaN(ms) ? t('fv.date') : undefined };
+  const ms = Date.parse(toInstant(w) ?? '');
+  // NewsService.schedule: the publication time must lie in the future
+  return { when: !w ? t('fv.required') : Number.isNaN(ms) || ms <= Date.now() ? t('fv.date') : undefined };
 };
 const vAssign: Build = () => ({ principalId: textError(asg.principalId, 1, 64), note: textError(asg.note, 0, 1000) });
 const vHand = (id: string): Build => () => ({ to: textError(handOf(id).to, 1, 64), note: textError(handOf(id).note, 5, 2000) });
 async function loadAll() {
+  eventId.value = clean(eventId.value);
   if (!eventId.value) return;
   void router.replace({ query: { event: eventId.value } });
   try {
@@ -138,7 +142,9 @@ async function attach(postId: string) {
   }, t('nr.mediaAdded'));
 }
 const edit = reactive<Record<string, { body: string; reason: string; when: string | null; note: string }>>({});
-const editOf = (id: string, body = '') => (edit[id] ??= { body, reason: '', when: null, note: '' });
+const postOf = (id: string) => queue.value.find((p) => p._id === id);
+// seeded from the post itself: the first caller may be the schedule field, and an empty seed would save an empty body
+const editOf = (id: string) => (edit[id] ??= { body: String(postOf(id)?.['body'] ?? ''), reason: '', when: null, note: '' });
 const asg = reactive({ principalId: '', role: 'reporter', matchId: '', note: '' });
 const hand = reactive<Record<string, { to: string; note: string }>>({});
 const handOf = (id: string) => (hand[id] ??= { to: '', note: '' });
@@ -157,7 +163,9 @@ const pick = (id: string) => { draft.matchId = id; void loadTemplates(); };
 const bool = (get: () => boolean, set: (v: boolean) => void) => computed({ get, set: (v: boolean | null) => set(!!v) });
 const spoiler = bool(() => draft.spoiler, (v) => { draft.spoiler = v; });
 const official = bool(() => draft.official, (v) => { draft.official = v; });
-const schedule = (id: string, version: number) => guard(`sched-${id}`, vSchedule(id), () => esp06.schedulePost(id, new Date(editOf(id).when!).toISOString(), version));
+// a deep link (?event=…) opens that event's desk straight away instead of an empty queue
+if (eventId.value) void loadAll();
+const schedule = (id: string, version: number) => guard(`sched-${id}`, vSchedule(id), () => esp06.schedulePost(id, toInstant(editOf(id).when)!, version));
 </script>
 
 <template>
@@ -244,7 +252,7 @@ const schedule = (id: string, version: number) => guard(`sched-${id}`, vSchedule
               <details class="p-nr-more">
                 <summary>{{ t('nr.more') }}</summary>
                 <div class="k-stack">
-                  <QTextField :id="`eb-${p._id}`" v-model="editOf(p._id, String(p['body'] ?? '')).body" :label="t('nr.body')" multiline :rows="3" :max-length="20000" :error="shown(`edit-${p._id}`, vEdit(p._id)).body" />
+                  <QTextField :id="`eb-${p._id}`" v-model="editOf(p._id).body" :label="t('nr.body')" multiline :rows="3" :max-length="20000" :error="shown(`edit-${p._id}`, vEdit(p._id)).body" />
                   <QTextField :id="`er-${p._id}`" v-model="editOf(p._id).reason" :label="t('nr.reason')" :hint="t('nr.reasonHint')" :max-length="500" :error="shown(`edit-${p._id}`, vEdit(p._id)).reason ?? shown(`wd-${p._id}`, vWithdraw(p._id)).reason" />
                   <div class="k-row">
                     <QButton size="sm" variant="secondary" :loading="busy" @click="guard(`edit-${p._id}`, vEdit(p._id), () => esp06.editPost(p._id, { body: editOf(p._id).body.trim(), reason: editOf(p._id).reason.trim(), expectedVersion: p.version }))">{{ t('nr.saveEdit') }}</QButton>

@@ -7,7 +7,7 @@ import {
 import type { ApiClientError } from '../api/client';
 import { esp03, type Order, type Registration } from '../api/esp03';
 import { toClientError } from '../errors';
-import { t } from '../i18n';
+import { num, t } from '../i18n';
 import { startPayment } from '../payment';
 import { session } from '../session';
 import { useDataState } from '../useDataState';
@@ -63,7 +63,7 @@ const editPayload = (r: Registration) =>
   Object.fromEntries(Object.entries(editOf(r)).map(([k, v]) => {
     const orig = r.formAnswers[k];
     if (typeof orig === 'number') { const n = clean(v) === '' ? NaN : Number(clean(v)); return [k, Number.isFinite(n) ? n : v]; }
-    return [k, typeof orig === 'boolean' ? v === 'true' : v.trim()];
+    return [k, typeof orig === 'boolean' ? clean(v) === 'true' : v.trim()];
   }));
 // client-side mirrors of PATCH /registrations/:id (RegistrationUpdateSchema), POST substitutions (SubstitutionSchema), POST /subscriptions (SubscriptionCreateSchema)
 const tried = reactive<Record<string, boolean>>({});
@@ -71,7 +71,11 @@ const editErrs = (r: Registration): Record<string, string> => {
   if (!tried[`e${r.id}`]) return {};
   const body = { formAnswers: editPayload(r), expectedVersion: r.version };
   const out = contractErrors(RegistrationUpdateSchema, body);
-  for (const [k, orig] of Object.entries(r.formAnswers ?? {})) if (typeof orig === 'number' && typeof body.formAnswers[k] !== 'number') out[`formAnswers.${k}`] = t('fv.format');
+  for (const [k, orig] of Object.entries(r.formAnswers ?? {})) {
+    if (typeof orig === 'number' && typeof body.formAnswers[k] !== 'number') out[`formAnswers.${k}`] = t('fv.format');
+    // a yes/no answer is edited as text: only true/false may go back, anything else would silently become false
+    if (typeof orig === 'boolean' && !['true', 'false'].includes(clean(editOf(r)[k]))) out[`formAnswers.${k}`] = t('fv.format');
+  }
   return out;
 };
 function submitEdit(r: Registration) {
@@ -80,10 +84,19 @@ function submitEdit(r: Registration) {
   return act(() => call.editRegistration(r.id, { formAnswers: editPayload(r), expectedVersion: r.version }));
 }
 const plan = reactive({ plan: 'player_pro', holderRef: '' });
-const subs = reactive<Record<string, { kind: string; out: string; in: string; reason: string }>>({});
-const subOf = (r: Registration) => (subs[r.id] ??= { kind: 'regular', out: '', in: '', reason: '' });
-const subBody = (r: Registration) => ({ kind: subOf(r).kind, outPrincipalId: subOf(r).out, inPrincipalId: clean(subOf(r).in), matchId: null, reason: cleanOrNull(subOf(r).reason), approvalId: null });
-const subErrs = (r: Registration) => (tried[`s${r.id}`] ? contractErrors(SubstitutionSchema, subBody(r)) : {});
+const subs = reactive<Record<string, { kind: string; out: string; in: string; matchId: string; reason: string }>>({});
+const subOf = (r: Registration) => (subs[r.id] ??= { kind: 'regular', out: '', in: '', matchId: '', reason: '' });
+const subBody = (r: Registration) => ({ kind: subOf(r).kind, outPrincipalId: subOf(r).out, inPrincipalId: clean(subOf(r).in), matchId: subOf(r).kind === 'between_maps' ? cleanOrNull(subOf(r).matchId) : null, reason: cleanOrNull(subOf(r).reason), approvalId: null });
+const subErrs = (r: Registration): Record<string, string> => {
+  if (!tried[`s${r.id}`]) return {};
+  const out = contractErrors(SubstitutionSchema, subBody(r));
+  const b = subBody(r);
+  // server rules (RosterService.substitute): someone else must come in, between-map swaps name their match, emergencies give a reason (>= 5)
+  if (!out['inPrincipalId'] && b.inPrincipalId === b.outPrincipalId) out['inPrincipalId'] = t('fv.format');
+  if (b.kind === 'between_maps' && !b.matchId) out['matchId'] = t('fv.required');
+  if (b.kind === 'emergency' && !out['reason'] && (b.reason ?? '').length < 5) out['reason'] = t('fv.minLen', { n: num(5) });
+  return out;
+};
 function submitSub(r: Registration) {
   tried[`s${r.id}`] = true;
   if (busy.value || Object.keys(subErrs(r)).length) return;
@@ -168,6 +181,7 @@ const buy = () => {
                     <QSelect :id="`sb-k-${r.id}`" v-model="subOf(r).kind" :label="t('mgmt.kind')" :options="SUB_KINDS.map((k) => ({ value: k, label: t(`reg.sub.${k}` as never) }))" />
                     <QSelect :id="`sb-o-${r.id}`" v-model="subOf(r).out" :label="t('reg.subOut')" :error="subErrs(r).outPrincipalId" :options="r.roster.filter((x) => x.status === 'confirmed').map((m) => ({ value: m.principalId, label: m.displayName }))" />
                     <QTextField :id="`sb-i-${r.id}`" v-model="subOf(r).in" :label="t('reg.subIn')" ltr :error="subErrs(r).inPrincipalId" />
+                    <QTextField v-if="subOf(r).kind === 'between_maps'" :id="`sb-m-${r.id}`" v-model="subOf(r).matchId" :label="t('rg.subMatch')" ltr :error="subErrs(r).matchId" />
                     <QTextField :id="`sb-r-${r.id}`" v-model="subOf(r).reason" :label="t('evm.reason')" :error="subErrs(r).reason" />
                     <QButton type="submit" variant="secondary" size="sm" :loading="busy">{{ t('reg.substitute') }}</QButton>
                   </form>

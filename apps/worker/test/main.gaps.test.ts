@@ -9,8 +9,7 @@ import { createContainer, runMigrations, type Container } from '@esp/core';
 /**
  * Black-box tests of the worker process (src/main.ts): `--once` drain, the long-running outbox loop, the health
  * endpoint and fail-closed startup. Each run uses its own database on the MONGO_URL replica set.
- * Not wired into `pnpm test` (apps/worker has no test script); run with:
- *   pnpm --filter @esp/core exec vitest run --root ../../apps/worker
+ * Runs with `pnpm --filter @esp/worker test` (part of `pnpm test`).
  */
 const workerDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const base = process.env['MONGO_URL'] ?? 'mongodb://127.0.0.1:27018/esports?directConnection=true';

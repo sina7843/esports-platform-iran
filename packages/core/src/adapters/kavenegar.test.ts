@@ -59,10 +59,14 @@ describe('KavenegarSmsAdapter', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('maps permanent provider errors to failed and transient ones to typed throws', async () => {
+  it('maps per-message errors to failed, account-wide and transient ones to typed throws', async () => {
     const input = { to: '09121234567', text: 'x', kind: 'transactional' as const, idempotencyKey: 'k' };
-    for (const code of [403, 411, 418, 424]) {
+    for (const code of [411, 413, 424]) {
       expect(await adapter(() => err(code)).a.send(input)).toEqual({ status: 'failed', providerRef: null });
+    }
+    // bad key, disabled account, sender line not allowed, no credit: the whole account is unusable
+    for (const code of [401, 403, 407, 418]) {
+      await expect(adapter(() => err(code)).a.send(input)).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
     }
     await expect(adapter(() => err(451)).a.send(input)).rejects.toMatchObject({ code: 'RATE_LIMITED' });
     await expect(adapter(() => err(409)).a.send(input)).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });

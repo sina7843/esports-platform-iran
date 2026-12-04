@@ -6,7 +6,7 @@ import { esp07 as esp07Api } from '../api/esp07';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useLoad } from '../useLoad';
-import { textError } from '../validators';
+import { clean, intError, textError, toInt } from '../validators';
 
 /** ADM-001 platform settings (versioned, with reason) and ADM-013 / OPS-006 service health with alerts. */
 const esp07: typeof esp07Api = esp07Api;
@@ -18,22 +18,33 @@ const draft = reactive<Record<string, string>>({});
 const why = reactive<Record<string, string>>({});
 const current = (key: string) => settings.data.value?.items.find((s) => s._id === key);
 const busy = ref(false);
-// mirror of PUT /admin/settings/:key (reason 5–500; the value is validated per key by the server)
+// mirror of PUT /admin/settings/:key (reason 5–500). The API stores any JSON value, so the type each known key is read as
+// (SettingsService.KEYS) is checked here: counts are positive integers (Persian digits accepted), low-data is true/false.
+const INT_KEYS = ['support.sla_hours', 'registration.default_payment_window_minutes', 'community.chat_per_minute'];
+function parsed(k: string): { value: unknown; err?: string | undefined } {
+  const raw = (draft[k] ?? '').trim();
+  if (!raw) return { value: undefined, err: t('fv.required') };
+  if (INT_KEYS.includes(k)) return { value: toInt(raw, 1), err: intError(raw, 1) };
+  if (k === 'live.default_low_data') {
+    const v = clean(raw).toLowerCase();
+    return v === 'true' || v === 'false' ? { value: v === 'true' } : { value: undefined, err: t('fv.bool') };
+  }
+  try {
+    return { value: JSON.parse(raw) };
+  } catch {
+    return { value: raw }; // plain text value
+  }
+}
+const valueErr = (k: string) => ((draft[k] ?? '').trim() ? parsed(k).err : undefined);
 const whyErr = (k: string) => ((why[k] ?? '').trim() ? textError(why[k], 5, 500) : undefined);
-const saveBlocked = (k: string) => busy.value || !(draft[k] ?? '').trim() || !(why[k] ?? '').trim() || !!textError(why[k], 5, 500);
+const saveBlocked = (k: string) => busy.value || !!parsed(k).err || !(why[k] ?? '').trim() || !!textError(why[k], 5, 500);
 async function save(key: string) {
   if (saveBlocked(key)) return;
   busy.value = true;
   failure.value = null;
   notice.value = '';
   try {
-    let value: unknown = draft[key];
-    try {
-      value = JSON.parse(draft[key] ?? '');
-    } catch {
-      /* plain text value */
-    }
-    await esp07.setSetting(key, value, (why[key] ?? '').trim());
+    await esp07.setSetting(key, parsed(key).value, (why[key] ?? '').trim());
     notice.value = t('a7.saved');
     draft[key] = '';
     why[key] = '';
@@ -126,7 +137,7 @@ const healthStatus = (s: string) => (['healthy', 'ok', 'configured', 'available'
               <div class="p-aset-head"><code class="q-mono q-ltr p-aset-key">{{ k }}</code><span v-if="current(k)" class="p-aset-muted">v{{ fa(current(k)!.version) }} · {{ formatJalali(current(k)!.updatedAt) }}</span></div>
               <p class="p-aset-muted">{{ t('a7.settings.current') }}: <bdi class="q-ltr">{{ current(k) ? JSON.stringify(current(k)!.value) : t('a7.settings.default') }}</bdi></p>
               <div class="p-aset-form">
-                <QTextField v-model="draft[k]" :label="t('a7.settings.newValue')" ltr />
+                <QTextField v-model="draft[k]" :label="t('a7.settings.newValue')" ltr :error="valueErr(k)" />
                 <QTextField v-model="why[k]" :label="t('a7.reason')" :error="whyErr(k)" />
                 <QButton size="sm" variant="secondary" :loading="busy" :disabled="saveBlocked(k)" @click="save(k)">{{ t('a7.save') }}</QButton>
               </div>

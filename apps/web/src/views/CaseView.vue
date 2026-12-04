@@ -43,7 +43,16 @@ function submit(key: string, build: Build, fn: () => Promise<unknown>, ok?: stri
   tried[key] = true;
   if (busy.value || Object.keys(compact(build())).length) return;
   tried[key] = false;
-  return act(fn, ok);
+  return act(fn, ok).then(() => { if (!failure.value) resetForm(key); });
+}
+/** After a successful send the text is cleared, so a second click cannot submit the same defence/appeal/report again. */
+function resetForm(key: string) {
+  if (key === 'def') f.defense = '';
+  else if (key === 'appeal') f.appeal = '';
+  else if (key === 'assign') f.assignee = '';
+  else if (key === 'req') Object.assign(f, { reqTo: '', reqText: '' });
+  else if (key === 'report') f.report = '';
+  else if (key.startsWith('ans-')) delete f.answer[key.slice(4)];
 }
 const vDef: Build = () => ({ defense: textError(f.defense, 10, 5000) });
 const vAns = (rid: string): Build => () => ({ answer: textError(f.answer[rid] ?? '', 10, 5000) });

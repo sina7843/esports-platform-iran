@@ -176,19 +176,19 @@ describe('organizer create-event form', () => {
 });
 
 describe('organizer event edit form (EVT-001/005)', () => {
-  const manage = (state: string) => ({
+  const manage = (state: string, disciplines: unknown[] = []) => ({
     event: { id: 'evt_1', name: 'جام', slug: 'cup', state, visibility: 'public', timeZone: 'Asia/Tehran', startsAt: '2026-12-20T14:30:00.000Z', endsAt: '2026-12-21T14:30:00.000Z', organizerOrgId: 'org_a', version: 3,
       config: { linkToken: null, prizes: [], posterFileId: null, presence: 'online', description: 'قدیم', contact: null, cancellationTerms: 'لغو', disputeTerms: 'اعتراض' } },
-    disciplines: [], stages: [], publishCheck: { ok: false, problems: [] },
+    disciplines, stages: [], publishCheck: { ok: false, problems: [] },
   });
-  async function mountEdit(state: string, patch: () => Response = () => json(200, {})) {
+  async function mountEdit(state: string, patch: () => Response = () => json(200, {}), disciplines: unknown[] = []) {
     const calls: Call[] = [];
     vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: RequestInit) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       if (method === 'PATCH') return patch();
-      if (url.includes('/events/evt_1/manage')) return json(200, manage(state));
+      if (url.includes('/events/evt_1/manage')) return json(200, manage(state, disciplines));
       return json(200, { items: [] });
     }));
     setMe(me([grant('organizer', { type: 'organization', id: 'org_a' })]) as never);
@@ -267,6 +267,53 @@ describe('organizer event edit form (EVT-001/005)', () => {
     form.dispatchEvent(new Event('submit', { cancelable: true }));
     await flushPromises();
     expect(patches()[0]!.body).toEqual({ name: 'جام تازه', endsAt: '2026-12-22T14:30:00.000Z', expectedVersion: 3 });
+    w.unmount();
+  });
+
+  const discipline = {
+    id: 'dsc_1', name: 'تیمی', gameId: 'game_x', gameVersion: '1.0', platform: 'pc', mode: '5v5', rulesFrozen: false, version: 2,
+    config: { participantKind: 'team', capacity: 16, minParticipants: 2, feeRial: 0, rulesPackageId: null, registrationOpensAt: '2026-12-10T08:00:00.000Z', registrationClosesAt: '2026-12-19T08:00:00.000Z', withdrawalDeadline: null, autoApprove: false,
+      checkin: { opensMinutesBefore: 60, closesMinutesBefore: 10, graceMinutes: 5, policy: 'captain', minMembers: null }, quotas: [], formFields: [] },
+  };
+
+  it('discipline edit: draft opens a prefilled form, blocks invalid values and PATCHes only what changed', async () => {
+    const { w, date, patches } = await mountEdit('draft', () => json(200, {}), [discipline]);
+    await w.get('[role=tab][data-key=disciplines]').trigger('click');
+    await w.get('#dc-edit-dsc_1').trigger('click');
+    expect((w.get('#de-n').element as HTMLInputElement).value).toBe('تیمی');
+    expect((w.get('#de-c').element as HTMLInputElement).value).toBe('16');
+    expect(w.text()).toContain('game_x');
+    const form = w.get('#de-n').element.closest('form')!;
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    await flushPromises();
+    expect(patches()).toHaveLength(0);
+    await flushPromises();
+    await w.get('#de-mn').setValue('40');
+    date('de-cl').vm.$emit('update:modelValue', '2026-12-21T18:00:00+03:30');
+    await flushPromises();
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    await flushPromises();
+    expect(patches()).toHaveLength(0);
+    expect(w.get('#de-mn').attributes('aria-invalid')).toBe('true');
+    expect(w.text()).toContain('ثبت‌نام باید پیش از شروع رویداد بسته شود.');
+    await w.get('#de-mn').setValue('۴');
+    await w.get('#de-c').setValue('۳۲');
+    date('de-cl').vm.$emit('update:modelValue', '2026-12-19T11:30:00+03:30');
+    await flushPromises();
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    await flushPromises();
+    expect(patches()).toHaveLength(1);
+    expect(patches()[0]!.url).toContain('/disciplines/dsc_1');
+    expect(patches()[0]!.body).toEqual({ capacity: 32, minParticipants: 4, expectedVersion: 2 });
+    w.unmount();
+  });
+
+  it('discipline edit: published shows no edit button', async () => {
+    const { w } = await mountEdit('published', () => json(200, {}), [discipline]);
+    await w.get('[role=tab][data-key=disciplines]').trigger('click');
+    expect(w.text()).toContain('تیمی');
+    expect(w.find('#dc-edit-dsc_1').exists()).toBe(false);
+    expect(w.find('#de-n').exists()).toBe(false);
     w.unmount();
   });
 });

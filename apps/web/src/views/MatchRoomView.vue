@@ -93,8 +93,15 @@ const EVIDENCE_TYPES = ['image/png', 'image/jpeg', 'application/pdf', 'video/mp4
 const EVIDENCE_MAX = 25 * 1024 * 1024; // UPLOAD_MAX_BYTES_PRIVATE
 const vResult: Build = () => {
   const fp = evidence.value ? fileProblem(evidence.value, EVIDENCE_TYPES, EVIDENCE_MAX) : null;
+  // ResultsService.validate: the winner has the higher map count, and in a best-of-N exactly ceil(N/2) maps
+  const a = toInt(result.a, 0, 1000), b = toInt(result.b, 0, 1000);
+  const bestOf = pub.value?.config?.bestOf ?? priv.value?.config.bestOf ?? null;
+  const need = bestOf ? Math.ceil(bestOf / 2) : null;
+  const consistency = a == null || b == null ? undefined
+    : a === b || (a > b ? 0 : 1) !== Number(result.winnerSide) ? t('room.winnerMismatch')
+    : need != null && Math.max(a, b) !== need ? t('room.bestOfMaps', { n: fa(need) }) : undefined;
   return {
-    winnerSide: result.winnerSide === '0' || result.winnerSide === '1' ? undefined : t('fv.choose'),
+    winnerSide: result.winnerSide === '0' || result.winnerSide === '1' ? consistency : t('fv.choose'),
     a: intError(result.a, 0, 1000), b: intError(result.b, 0, 1000),
     evidence: fp === 'type' ? t('fv.fileType') : fp === 'size' ? t('fv.fileSize') : undefined,
   };

@@ -57,17 +57,19 @@ function guard(key: string, build: Build, fn: () => Promise<unknown>, ok?: strin
   tried[key] = false;
   return act(fn, ok);
 }
-const vOfc: Build = () => ({ principalId: textError(ofc.principalId, 1, 64), override: textError(ofc.override, 0, 500) });
+// an override reason only counts with >= 5 characters (OfficialsService.assign), so a shorter one is refused here
+const vOfc: Build = () => ({ principalId: textError(ofc.principalId, 1, 64), override: ofc.override.trim() ? textError(ofc.override, 5, 500) : undefined });
 const vPreview: Build = () => ({ matchId: cor.matchId ? undefined : t('fv.choose') });
 const vCorrect: Build = () => ({ ...vPreview(), reason: textError(cor.reason, 5, 2000), approvalId: textError(cor.approvalId, 1, 64) });
 const vApproval: Build = () => ({ ...vPreview(), reason: textError(cor.reason, 5, 2000) });
 const vSnc: Build = () => {
   const pen = snc.type === 'point_penalty';
-  const until = snc.until ? Date.parse(snc.until) : NaN;
+  const until = Date.parse(toInstant(snc.until) ?? '');
   return {
     subjectRef: textError(snc.subjectRef, 1, 64), displayName: textError(snc.displayName, 0, 120),
     points: pen ? intError(snc.points, 1, 1000) : undefined, stageId: pen ? textError(snc.stageId, 1, 64) : undefined,
-    until: snc.type === 'suspension_temporary' && snc.until && (Number.isNaN(until) || until <= Date.now()) ? t('fv.date') : undefined,
+    // a temporary suspension needs a future end (SanctionService.issue)
+    until: snc.type !== 'suspension_temporary' ? undefined : !snc.until ? t('fv.required') : Number.isNaN(until) || until <= Date.now() ? t('fv.date') : undefined,
     clauseKey: textError(snc.clauseKey, 1, 120), reason: textError(snc.reason, 5, 2000),
   };
 };

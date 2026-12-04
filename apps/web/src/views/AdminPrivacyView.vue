@@ -46,7 +46,12 @@ const docErrs = computed(() => (docTried.value ? compact({ title: textError(doc.
 async function publishDoc() {
   docTried.value = true;
   if (busy.value || Object.keys(docErrs.value).length) return;
-  await act(() => esp07.publishLegal({ kind: doc.kind, title: doc.title.trim(), body: doc.body.trim(), requiresAcceptance: doc.requiresAcceptance, effectiveAt: null }), [() => showHistory(doc.kind)]);
+  // the history reload fetches directly: showHistory goes through act(), which is still busy here and would return at once
+  await act(async () => {
+    await esp07.publishLegal({ kind: doc.kind, title: doc.title.trim(), body: doc.body.trim(), requiresAcceptance: doc.requiresAcceptance, effectiveAt: null });
+    Object.assign(doc, { title: '', body: '' });
+    docTried.value = false;
+  }, [async () => { history.value = (await esp07.legalHistory(doc.kind)).items; }]);
 }
 const holdTried = ref(false);
 const holdErrs = computed(() => (holdTried.value ? compact({ id: textError(hold.id, 1, 64), reason: textError(hold.reason, 5, 500) }) : {}));

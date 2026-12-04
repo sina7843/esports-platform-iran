@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { QAlert, QBadge, QBreadcrumb, QButton, QCard, QContainer, QDataState, QIcon, QSection, QTextField, formatJalali, isRtl } from '@esp/ui';
+import { QAlert, QBadge, QBreadcrumb, QButton, QCard, QContainer, QDataState, QIcon, QSection, QTextField, formatJalali, isRtl, useToast } from '@esp/ui';
 import type { ApiClientError } from '../api/client';
 import { esp06 as esp06Api } from '../api/esp06';
 import { toClientError } from '../errors';
@@ -76,12 +76,14 @@ const sent = ref('');
 watch(failure, (f) => { sent.value = f ? f.message : ''; });
 const images = computed(() => (data.value?.post.media ?? []).filter((m) => m.kind === 'image' && m.url));
 const fmtLabel = (f: string) => t(`news.fmt.${f}` as MessageKey);
+const { push: toast } = useToast();
 const reporting = ref(false);
 async function report(id: string) {
   if (reporting.value) return;
   reporting.value = true;
   try {
     await esp06.report('comment', id, 'reported by reader');
+    toast({ tone: 'success', message: t('fv.reported') });
   } catch (e) {
     failure.value = toClientError(e);
   } finally {

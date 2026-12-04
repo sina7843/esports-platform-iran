@@ -22,7 +22,7 @@ export interface QRegistrationCardProps {
   discipline?: (string) | undefined;
   team?: (string) | undefined;
   kind?: ('team' | 'player') | undefined;
-  state: QRegistrationCardState;
+  state?: QRegistrationCardState;
   stateLabel?: (string) | undefined;
   trackingCode?: (string) | undefined;
   /** Entry fee in rial; 0 → «رایگان». */

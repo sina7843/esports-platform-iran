@@ -52,7 +52,8 @@ const p = reactive({ id: '', category: 'sms', name: '', origins: '', iranian: tr
 const words = (v: string, sep = /[\s,]+/) => clean(v).split(sep).filter(Boolean);
 const capList = () => p.capabilities.split(/[,،]+/).map((x) => x.trim()).filter(Boolean);
 const isHttps = (o: string) => { try { return new URL(o).protocol === 'https:'; } catch { return false; } };
-const isUrl = (o: string) => { try { return !!new URL(o).origin; } catch { return false; } };
+// only http(s): any other scheme parses as a URL but has the opaque origin "null"
+const isUrl = (o: string) => { try { return ['http:', 'https:'].includes(new URL(o).protocol); } catch { return false; } };
 // client-side mirror of PUT /admin/providers (+ origin and env-name rules of the provider service)
 const pTried = ref(false);
 const pErrs = computed(() => {
@@ -96,6 +97,7 @@ async function createPartner() {
   await act(async () => {
     const r = await esp07.createPartner({ name: c.name.trim(), scopes: c.scopes, eventIds: words(c.eventIds), quotaPerMinute: c.quota });
     secret.value = { keyId: r.keyId, secret: r.secret };
+    c.name = '';
     cTried.value = false;
   }, [partners.load]);
 }

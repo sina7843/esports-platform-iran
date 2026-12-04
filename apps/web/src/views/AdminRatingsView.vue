@@ -141,7 +141,7 @@ const N = { initialRating: nf('initialRating'), initialRd: nf('initialRd'), vol:
                   <QTextField id="rs-src" v-model="f.source" :label="t('rsys.source')" :error="errs.source" />
                 </template>
                 <QTextField id="rs-in" v-model="N.inactivityDays.value" :label="t('rsys.inactivity')" input-mode="numeric" ltr :error="errs.inactivityDays" />
-                <QTextField id="rs-w" v-model="N.weight.value" :label="t('rsys.weight')" input-mode="numeric" ltr :error="errs.weight" />
+                <QTextField id="rs-w" v-model="N.weight.value" :label="t('rsys.weight')" input-mode="decimal" ltr :error="errs.weight" />
                 <QTextField id="rs-rb" v-model="f.regionBasis" :label="t('rsys.regionBasis')" :error="errs.regionBasis" />
                 <QTextField id="rs-el" v-model="f.eligibility" :label="t('rank.eligibility')" :error="errs.eligibility" />
               </div>

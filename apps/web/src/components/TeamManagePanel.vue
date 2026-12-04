@@ -126,7 +126,7 @@ const APP_ACTIONS = ['invite_tryout', 'start_review', 'accept', 'reject'] as con
 </script>
 
 <template>
-  <QCard as="section" class="p-mg" aria-labelledby="mg-h">
+  <QCard id="team-manage" as="section" class="p-mg" aria-labelledby="mg-h">
     <div class="k-stack">
       <div class="p-mg-head">
         <h2 id="mg-h" class="h4 p-mg-title"><QIcon name="settings" :size="20" /> {{ t('mg.title') }}</h2>

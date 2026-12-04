@@ -58,7 +58,7 @@ const payload = computed(() => {
       bio: f.bio?.trim() || null,
       province: f.province?.trim() || null,
       city: f.city?.trim() || null,
-      games: rows.map(({ g }) => ({ gameId: g.gameId.trim(), roles: g.roles.map((r) => r.trim()).filter(Boolean), declaredLevel: g.declaredLevel?.trim() || null, equipment: g.equipment?.trim() || null, activityHours: g.activityHours?.trim() || null })),
+      games: rows.map(({ g }) => ({ gameId: clean(g.gameId), roles: g.roles.map((r) => r.trim()).filter(Boolean), declaredLevel: g.declaredLevel?.trim() || null, equipment: g.equipment?.trim() || null, activityHours: g.activityHours?.trim() || null })),
       privacy: f.privacy,
       messagePolicy: f.messagePolicy,
       lookingForTeam: { active: f.lookingForTeam.active, resume: f.lookingForTeam.resume?.trim() || null, gameIds: f.lookingForTeam.gameIds },
@@ -98,7 +98,7 @@ const gidFailure = ref<ApiClientError | null>(null);
 const lastDisputed = ref(false);
 const gidTried = ref(false);
 const gidBusy = ref(false);
-const gidBody = computed(() => ({ gameId: gid.value.gameId.trim(), platform: clean(gid.value.platform), value: gid.value.value.trim(), visibility: gid.value.visibility }));
+const gidBody = computed(() => ({ gameId: clean(gid.value.gameId), platform: clean(gid.value.platform), value: clean(gid.value.value), visibility: gid.value.visibility }));
 const gidErrs = computed(() => (gidTried.value ? contractErrors(GameIdentityCreateSchema, gidBody.value) : {}));
 async function addIdentity() {
   gidTried.value = true;
@@ -175,6 +175,8 @@ const gidState = (s: string) => (['verified', 'pending', 'unverified', 'rejected
             </div>
           </QCard>
         </QSection>
+        <!-- some contract paths (games list size, privacy) have no input of their own: never leave a refused save unexplained -->
+        <QAlert v-if="tried && Object.keys(errs).length" tone="warning" role="alert">{{ t('fv.fix') }}<template v-if="errs.games"> ({{ t('profile.games') }}: {{ errs.games }})</template></QAlert>
         <QAlert v-if="failure" tone="danger">{{ failure.message }}</QAlert>
         <div><QButton type="submit" variant="primary" icon="check" :loading="saving">{{ t('profile.save') }}</QButton></div>
       </form>
