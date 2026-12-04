@@ -35,6 +35,7 @@ import { integrityRoutes } from './routes/integrity.js';
 import { liveRoutes } from './routes/live.js';
 import { adminRoutes } from './routes/admin.js';
 import { partnerRoutes } from './routes/partner.js';
+import { smsWebhookRoutes } from './routes/sms-webhooks.js';
 import { registerAdmissionControl } from './plugins/microcache.js';
 import { registerMetrics } from './plugins/metrics.js';
 
@@ -105,6 +106,8 @@ export async function buildApp(container: Container): Promise<FastifyInstance> {
       integrityRoutes(api, container);
       liveRoutes(api, container);
       adminRoutes(api, container);
+      // encapsulated: its form-urlencoded parser must not widen the other /api/v1 routes
+      void api.register(async (s) => smsWebhookRoutes(s, container));
     },
     { prefix: '/api/v1' },
   );

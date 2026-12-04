@@ -23,7 +23,7 @@ Imageها چندمرحله‌ای، non-root (`esp` / nginx-unprivileged)، فق
 | میزبانی/پردازش/پایگاه | زیرساخت ایرانی تحت کنترل محصول (VM/Kubernetes)؛ Arvan صرفاً نامزد ارزیابی | **تصمیم مالک پس از ارزیابی (INTG-001)** |
 | ذخیره فایل | adapter `local` روی volume پشتیبان‌گیری‌شده؛ object storage داخلی در ارزیابی | پیاده‌شده (local) |
 | CDN/DNS/لبه/TLS | ارائه‌دهنده داخلی؛ TLS در لبه؛ `TRUST_PROXY=true` | تصمیم مالک |
-| پیامک/OTP | adapter با interface `SmsAdapter` + double توسعه | تأمین‌کننده انتخاب نشده |
+| پیامک/OTP | `SmsAdapter`: dev / `kavenegar` (کاوه‌نگار، REST) | adapter کاوه‌نگار پیاده‌شده و با fetch شبیه‌سازی‌شده آزموده شده؛ آزمون زنده با حساب مالک انجام نشده |
 | پرداخت | `PaymentAdapter` (create/verify/refund با idempotency) + double | تأمین‌کننده/قرارداد انتخاب نشده |
 | ایمیل | `EmailAdapter` + double | انتخاب نشده (سرور تحت کنترل محصول گزینه است) |
 | نقشه | `MapAdapter`؛ آدرس متنی همیشه نمایش داده می‌شود | انتخاب نشده |
@@ -34,6 +34,14 @@ Imageها چندمرحله‌ای، non-root (`esp` / nginx-unprivileged)، فق
 | ناشر بازی | استثنای هر عنوان، پیش‌فرض `none` | فقط با مجوز و امکان واقعی (13.2) |
 
 هر adapter `health()` با `mode: development_double|production`, `capabilities` و `status` برمی‌گرداند و در `GET /health` و `GET /ops/providers` دیده می‌شود (INTG-002, OPS-007).
+
+## پیامک با کاوه‌نگار (Kavenegar)
+1. `SMS_ADAPTER=kavenegar` و `KAVENEGAR_API_KEY` (از پنل کاوه‌نگار ← تنظیمات حساب ← API Key). در production نبود کلید، راه‌اندازی را متوقف می‌کند. کلید در مسیر URL ارسال می‌شود و در لاگ/خطا با `***` جایگزین می‌شود.
+2. **خط ارسال:** شمارهٔ خط اختصاصی را در `KAVENEGAR_SENDER` بگذارید (خالی = خط پیش‌فرض حساب). خطای 407/412 یعنی خط متعلق به حساب نیست.
+3. **قالب OTP:** در پنل ← اعتبارسنجی (Verify) ← قالب جدید، متنی مثل `کد ورود شما: %token` بسازید و پس از تأیید کاوه‌نگار نام آن را در `KAVENEGAR_OTP_TEMPLATE` بگذارید. با قالب، OTP از `verify/lookup.json` (token = کد) و بدون آن از `sms/send.json` ارسال می‌شود. سایر پیامک‌ها همیشه `sms/send.json` با `localid` قطعی (ضد ارسال تکراری).
+4. **گزارش تحویل:** یک رشتهٔ تصادفی ≥۲۴ نویسه در `KAVENEGAR_CALLBACK_TOKEN` و در پنل ← تنظیمات ← آدرس URL گزارش تحویل: `{PUBLIC_API_ORIGIN}/api/v1/sms/kavenegar/delivery/{token}`. وضعیت 10 کانال پیامک اعلان را `delivered` و 6/11/13/14/100 را `failed` می‌کند؛ گزارش پیامک‌هایی که ردیابی نمی‌شوند (OTP) در audit log (`sms.delivery_report`) ثبت می‌شود. بدون توکن، مسیر 404 است.
+5. **سلامت:** `health()` از `account/info.json` اعتبار باقی‌مانده و تاریخ انقضا را گزارش می‌کند (اعتبار صفر = degraded).
+نگاشت خطا: 409/402/5xx/timeout ← `PROVIDER_UNAVAILABLE` (قطع‌کنندهٔ مدار)، 451 ← `RATE_LIMITED`، سایر کدها (403، 411، 418، 424، …) ← ارسال `failed`.
 
 ## راه‌اندازی بدون credential واقعی
 `README.md` → نصب، `docker compose up`, `pnpm db:migrate`, `pnpm db:seed`. هیچ حساب سرویس، پرداخت واقعی یا ارسال پیامک واقعی در این مرحله انجام نمی‌شود. مقادیر محلی را مالک با `06-CREATE-LOCAL-ENV.cmd` می‌سازد.

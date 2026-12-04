@@ -142,7 +142,7 @@ export class AuthService {
   }
 
   private sms(to: string, text: (code: string) => string) {
-    return (code: string, challengeId: string) => this.ct.adapters.sms.send({ to, text: text(code), kind: 'otp', idempotencyKey: challengeId });
+    return (code: string, challengeId: string) => this.ct.adapters.sms.send({ to, text: text(code), kind: 'otp', idempotencyKey: challengeId, template: { tokens: [code] } });
   }
 
   // ------------------------------------------------------------------ mobile OTP login / signup (USR-001/002)

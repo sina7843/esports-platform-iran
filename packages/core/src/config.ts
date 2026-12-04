@@ -50,7 +50,14 @@ const EnvSchema = z.object({
 
   /** Provider adapters. Values are adapter names; '' or absent means unconfigured. */
   PAYMENT_ADAPTER: z.enum(['dev', 'none']).default('dev'),
-  SMS_ADAPTER: z.enum(['dev', 'none']).default('dev'),
+  SMS_ADAPTER: z.enum(['dev', 'kavenegar', 'none']).default('dev'),
+  /** Kavenegar (Iranian SMS provider). The API key travels in the request path and is never logged. */
+  KAVENEGAR_API_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(8).optional()),
+  KAVENEGAR_SENDER: z.preprocess((v) => (v === '' ? undefined : v), z.string().regex(/^\d{4,20}$/).optional()),
+  KAVENEGAR_OTP_TEMPLATE: z.preprocess((v) => (v === '' ? undefined : v), z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional()),
+  KAVENEGAR_BASE_URL: z.string().url().default('https://api.kavenegar.com/v1'),
+  /** Shared secret in the delivery-callback URL path; the webhook is disabled (404) while unset. */
+  KAVENEGAR_CALLBACK_TOKEN: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(24).optional()),
   EMAIL_ADAPTER: z.enum(['dev', 'none']).default('dev'),
   STORAGE_ADAPTER: z.enum(['local', 'none']).default('local'),
   VIDEO_ADAPTER: z.enum(['dev', 'none']).default('dev'),
@@ -97,6 +104,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (c.AUTH_DEV_LOGIN_ENABLED) problems.push('AUTH_DEV_LOGIN_ENABLED must be false');
     if (c.PAYMENT_ADAPTER === 'dev') problems.push('PAYMENT_ADAPTER=dev (test double) is forbidden');
     if (c.SMS_ADAPTER === 'dev') problems.push('SMS_ADAPTER=dev (test double) is forbidden');
+    if (c.SMS_ADAPTER === 'kavenegar' && !c.KAVENEGAR_API_KEY) problems.push('SMS_ADAPTER=kavenegar requires KAVENEGAR_API_KEY');
+    if (c.SMS_ADAPTER === 'kavenegar' && !c.KAVENEGAR_BASE_URL.startsWith('https://')) problems.push('KAVENEGAR_BASE_URL must use https (the API key travels in the path)');
     if (c.EMAIL_ADAPTER === 'dev') problems.push('EMAIL_ADAPTER=dev (test double) is forbidden');
     if (c.VIDEO_ADAPTER === 'dev') problems.push('VIDEO_ADAPTER=dev (test double) is forbidden');
     if (c.MAP_ADAPTER === 'dev') problems.push('MAP_ADAPTER=dev (test double) is forbidden');

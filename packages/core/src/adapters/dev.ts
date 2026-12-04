@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile, unlink, appendFile } from 'node:fs/promises
 import { existsSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { DomainError, type ProviderHealth } from '@esp/contracts';
-import type { EmailAdapter, MapAdapter, PublisherAdapter, ScannerAdapter, SmsAdapter, StorageAdapter, VideoAdapter } from './types.js';
+import type { EmailAdapter, MapAdapter, PublisherAdapter, ScannerAdapter, SmsAdapter, SmsSendInput, StorageAdapter, VideoAdapter } from './types.js';
 
 /**
  * Deterministic development doubles. They never contact a network, write their "outbound" messages to a
@@ -43,7 +43,7 @@ export class DevSmsAdapter implements SmsAdapter {
   async health() {
     return health('sms', this.name, [...this.capabilities], 'test double: messages written to DATA_DIR/dev-inbox/sms.jsonl');
   }
-  async send(input: { to: string; text: string; kind: 'otp' | 'transactional' | 'promotional'; idempotencyKey: string }) {
+  async send(input: SmsSendInput) {
     await appendInbox(this.dataDir, 'sms.jsonl', { ...input });
     return { status: 'sent' as const, providerRef: `sms_${input.idempotencyKey}` };
   }

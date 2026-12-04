@@ -77,3 +77,6 @@ docs/redesign/
 # local port helper files
 apps/web/.port.py
 apps/web/.p-*
+
+# ---- browser e2e (Playwright) runtime data
+e2e/.tmp/

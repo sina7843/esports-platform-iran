@@ -34,8 +34,18 @@ export interface PaymentAdapter extends AdapterBase {
   refund(input: { providerRef: string; amount: Money; reason: string; idempotencyKey: string }): Promise<{ status: 'accepted' | 'rejected' | 'unknown'; refundRef: string | null }>;
 }
 
+export interface SmsSendInput {
+  to: string;
+  /** Full message text; always present so adapters without template support (and the dev double) can send it. */
+  text: string;
+  kind: 'otp' | 'transactional' | 'promotional';
+  idempotencyKey: string;
+  /** Optional provider template (e.g. Kavenegar verify/lookup); `name` defaults to the adapter's configured OTP template. */
+  template?: { name?: string; tokens: string[] };
+}
+
 export interface SmsAdapter extends AdapterBase {
-  send(input: { to: string; text: string; kind: 'otp' | 'transactional' | 'promotional'; idempotencyKey: string }): Promise<{ status: 'queued' | 'sent' | 'failed'; providerRef: string | null }>;
+  send(input: SmsSendInput): Promise<{ status: 'queued' | 'sent' | 'failed'; providerRef: string | null }>;
   deliveryStatus?(providerRef: string): Promise<'delivered' | 'failed' | 'unknown'>;
 }
 
