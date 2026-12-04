@@ -14,6 +14,7 @@ import { appendOlder, applyEvents, createFeed, reveal, type FeedState } from '..
 import { session } from '../session';
 import { setLowData, settings } from '../settings';
 import { useDataState } from '../useDataState';
+import { textError } from '../validators';
 
 /**
  * LIVE-001..006, CAST-002/005, AUD-002..004 live centre. The default view follows the broadcast (server-side delay);
@@ -131,21 +132,36 @@ const chat = reactive({ open: false, items: [] as Array<{ _id: string; nickname:
 async function loadChat() {
   chat.items = (await esp06.spectatorChat(id.value)).items;
 }
+// client-side mirror of the spectator chat contract (text 1–1000)
+const chatTried = ref(false);
+const chatBusy = ref(false);
+const chatErr = computed(() => (chatTried.value ? textError(chat.text, 1, 1000) : undefined));
 async function sendChat() {
+  chatTried.value = true;
+  if (chatBusy.value || textError(chat.text, 1, 1000)) return;
+  chatBusy.value = true;
   failure.value = null;
   try {
-    await esp06.spectatorSend(id.value, chat.text);
+    await esp06.spectatorSend(id.value, chat.text.trim());
     chat.text = '';
+    chatTried.value = false;
     await loadChat();
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    chatBusy.value = false;
   }
 }
+const reporting = ref(false);
 async function reportChat(mid: string) {
+  if (reporting.value) return;
+  reporting.value = true;
   try {
     await esp06.report('chat', mid, 'reported from live chat');
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    reporting.value = false;
   }
 }
 const videoError = ref<Record<string, string>>({});
@@ -322,12 +338,12 @@ const slotKey = (m: ProjectedMatch) => m.slot?.key ?? '—';
           <ul class="p-live-chatlist">
             <li v-for="m in chat.items" :key="m._id">
               <strong><bdi>{{ m.nickname ?? '—' }}</bdi></strong>: <span v-if="m.removed" class="p-live-sub">{{ t('live.removed') }}</span><span v-else dir="auto">{{ m.text }}</span>
-              <QButton v-if="session.me && !m.removed" variant="ghost" size="sm" icon="flag" @click="reportChat(m._id)">{{ t('live.report') }}</QButton>
+              <QButton v-if="session.me && !m.removed" variant="ghost" size="sm" icon="flag" :disabled="reporting" @click="reportChat(m._id)">{{ t('live.report') }}</QButton>
             </li>
           </ul>
           <form v-if="session.me" class="p-live-chatform" novalidate @submit.prevent="sendChat">
-            <QTextField id="lc-chat" v-model="chat.text" :label="t('live.chat')" hide-label :max-length="1000" />
-            <QButton type="submit" variant="green" icon="send" :disabled="!chat.text.trim()">{{ t('live.send') }}</QButton>
+            <QTextField id="lc-chat" v-model="chat.text" :label="t('live.chat')" hide-label :max-length="1000" :error="chatErr" />
+            <QButton type="submit" variant="green" icon="send" :loading="chatBusy">{{ t('live.send') }}</QButton>
           </form>
           <p v-else class="p-live-sub"><RouterLink :to="`/login?redirect=${encodeURIComponent(route.fullPath)}`">{{ t('live.loginToChat') }}</RouterLink></p>
         </details>

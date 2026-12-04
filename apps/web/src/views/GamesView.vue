@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue';
-import { CompetitionFamilies } from '@esp/contracts';
+import { CompetitionFamilies, GameCreateSchema } from '@esp/contracts';
+import { clean, compact, contractErrors } from '../validators';
 import { QAlert, QButton, QCard, QContainer, QDataState, QEmptyState, QFilterBar, QGameCard, QPageHeader, QSection, QSelect, QTextField, fa, useToast } from '@esp/ui';
 import { esp02 } from '../api/esp02';
 import { toClientError } from '../errors';
@@ -23,16 +24,32 @@ const shown = computed(() => (games.data.value?.items ?? []).filter((g) => (!val
 const g = reactive({ slug: '', title: '', publisher: '', platforms: '', modes: '', family: 'team', moduleId: 'team' });
 const failure = ref('');
 const list = (v: string) => v.split(/[,،]/).map((x) => x.trim()).filter(Boolean);
+// mirror of POST /games (GameCreateSchema): slug a-z0-9-, title/publisher ≤120, ≥1 platform and mode ≤40 chars each
+const tried = ref(false);
+const busy = ref(false);
+const payload = () => ({ slug: clean(g.slug), title: g.title.trim(), publisher: g.publisher.trim(), platforms: list(g.platforms), modes: list(g.modes), family: g.family, moduleId: g.moduleId });
+const errs = computed(() => {
+  if (!tried.value) return {} as Record<string, string>;
+  const c = contractErrors(GameCreateSchema, payload());
+  const first = (k: string) => c[k] ?? Object.entries(c).find(([p]) => p.startsWith(`${k}.`))?.[1];
+  return compact({ slug: first('slug'), title: first('title'), publisher: first('publisher'), platforms: first('platforms'), modes: first('modes'), moduleId: first('moduleId'), family: first('family') });
+});
 async function create() {
+  tried.value = true;
+  if (busy.value || Object.keys(errs.value).length) return;
+  busy.value = true;
   failure.value = '';
   try {
     // GAME-001/006: new titles start as `proposed` with every capability `unknown` (server default)
-    await esp02.createGame({ slug: g.slug.trim(), title: g.title.trim(), publisher: g.publisher.trim(), platforms: list(g.platforms), modes: list(g.modes), family: g.family, moduleId: g.moduleId });
+    await esp02.createGame(payload());
+    tried.value = false;
     Object.assign(g, { slug: '', title: '', publisher: '', platforms: '', modes: '' });
     push({ tone: 'success', message: t('gm.created'), duration: 4000 });
     await games.load();
   } catch (e) {
     failure.value = toClientError(e).message;
+  } finally {
+    busy.value = false;
   }
 }
 </script>
@@ -55,16 +72,16 @@ async function create() {
         <QCard>
           <form class="k-stack" novalidate @submit.prevent="create">
             <div class="p-games-form">
-              <QTextField id="ng-slug" v-model="g.slug" :label="t('adm.slug')" ltr />
-              <QTextField id="ng-title" v-model="g.title" :label="t('adm.title')" />
-              <QTextField id="ng-pub" v-model="g.publisher" :label="t('adm.publisher')" />
-              <QTextField id="ng-plat" v-model="g.platforms" :label="t('games.platforms')" :hint="t('adm.list')" ltr />
-              <QTextField id="ng-modes" v-model="g.modes" :label="t('games.modes')" :hint="t('adm.list')" ltr />
-              <QSelect id="ng-fam" v-model="g.family" :label="t('games.family')" :options="CompetitionFamilies.map((f) => ({ value: f, label: f }))" />
-              <QSelect id="ng-mod" v-model="g.moduleId" :label="t('adm.moduleId')" :options="(modules.data.value?.items ?? []).map((m) => ({ value: m.id, label: m.label }))" />
+              <QTextField id="ng-slug" v-model="g.slug" :label="t('adm.slug')" ltr :error="errs.slug" />
+              <QTextField id="ng-title" v-model="g.title" :label="t('adm.title')" :error="errs.title" />
+              <QTextField id="ng-pub" v-model="g.publisher" :label="t('adm.publisher')" :error="errs.publisher" />
+              <QTextField id="ng-plat" v-model="g.platforms" :label="t('games.platforms')" :hint="t('adm.list')" ltr :error="errs.platforms" />
+              <QTextField id="ng-modes" v-model="g.modes" :label="t('games.modes')" :hint="t('adm.list')" ltr :error="errs.modes" />
+              <QSelect id="ng-fam" v-model="g.family" :label="t('games.family')" :options="CompetitionFamilies.map((f) => ({ value: f, label: f }))" :error="errs.family" />
+              <QSelect id="ng-mod" v-model="g.moduleId" :label="t('adm.moduleId')" :options="(modules.data.value?.items ?? []).map((m) => ({ value: m.id, label: m.label }))" :error="errs.moduleId" />
             </div>
             <QAlert v-if="failure" tone="danger">{{ failure }}</QAlert>
-            <div><QButton type="submit" variant="green" icon="plus" :disabled="!g.slug || !g.title || !g.publisher || !g.platforms || !g.modes">{{ t('adm.newGame') }}</QButton></div>
+            <div><QButton type="submit" variant="green" icon="plus" :loading="busy">{{ t('adm.newGame') }}</QButton></div>
           </form>
         </QCard>
       </QSection>

@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { DomainError, type ErrorCode } from '@esp/contracts';
 import { PartnerService, WEBHOOK_TYPES, type Container, type PartnerClientDoc } from '@esp/core';
 
@@ -9,6 +10,7 @@ declare module 'fastify' {
   }
 }
 
+const Id = z.object({ id: z.string() });
 const EventQuery = z.object({ view: z.string().max(80).optional() });
 const HookBody = z.object({ url: z.string().url().max(500), events: z.array(z.enum(WEBHOOK_TYPES)).min(1).max(10) });
 
@@ -18,6 +20,7 @@ const HookBody = z.object({ url: z.string().url().max(500), events: z.array(z.en
  * and a single-use nonce. The raw body is kept for the signature, so the signed bytes are the received bytes.
  */
 export function partnerRoutes(app: FastifyInstance, ct: Container): void {
+  const r = app.withTypeProvider<ZodTypeProvider>();
   const svc = new PartnerService(ct);
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (req: FastifyRequest, body: string, done) => {
     req.rawBody = body;
@@ -34,13 +37,13 @@ export function partnerRoutes(app: FastifyInstance, ct: Container): void {
   });
 
   app.get('/events', async (req) => svc.events(await auth(req)));
-  app.get<{ Params: { id: string }; Querystring: { view?: string } }>('/events/:id/results', async (req) => {
-    const q = EventQuery.parse(req.query);
-    return svc.results(await auth(req), req.params.id, q.view === 'latest' ? undefined : q.view); // partners never get the un-delayed "latest" view
+  r.get('/events/:id/results', { schema: { params: Id, querystring: EventQuery } }, async (req) => {
+    const { view } = req.query;
+    return svc.results(await auth(req), req.params.id, view === 'latest' ? undefined : view); // partners never get the un-delayed "latest" view
   });
   app.get<{ Params: { id: string } }>('/events/:id/news', async (req) => svc.news(await auth(req), req.params.id));
   app.get('/webhooks', async (req) => ({ items: await svc.listWebhooks(await auth(req)) }));
-  app.post('/webhooks', async (req) => svc.createWebhook(await auth(req), HookBody.parse(req.body)));
+  r.post('/webhooks', { schema: { body: HookBody } }, async (req) => svc.createWebhook(await auth(req), req.body));
   app.delete<{ Params: { id: string } }>('/webhooks/:id', async (req) => {
     await svc.deleteWebhook(await auth(req), req.params.id);
     return { ok: true };

@@ -62,9 +62,7 @@ describe('identity schemas', () => {
     expect(ok(EmailSchema, 'not-an-email')).toBe(false);
   });
 
-  // BUG: EmailSchema trims in its transform, but z.email() validates first, so a pasted address with surrounding
-  // whitespace is rejected instead of being trimmed. Expected: '  User@Example.COM ' -> 'user@example.com'. Actual: validation error.
-  it.skip('email with surrounding whitespace is trimmed (transform intent)', () => {
+  it('email with surrounding whitespace is trimmed (transform intent)', () => {
     expect(EmailSchema.parse('  User@Example.COM ')).toBe('user@example.com');
   });
 
@@ -143,9 +141,7 @@ describe('time edge cases (DATA-004)', () => {
     expect(ok(UtcInstantSchema, '2026-10-18T09:30:00Z')).toBe(true);
   });
 
-  // BUG: UtcInstantSchema's "invalid instant" refine relies on Date.parse, which rolls 2026-02-30 over to 2026-03-02,
-  // so impossible calendar dates are accepted and stored verbatim. Expected: rejected. Actual: accepted.
-  it.skip('UtcInstantSchema rejects impossible calendar dates', () => {
+  it('UtcInstantSchema rejects impossible calendar dates', () => {
     expect(ok(UtcInstantSchema, '2026-02-30T00:00:00Z')).toBe(false);
     expect(ok(UtcInstantSchema, '2026-04-31T00:00:00Z')).toBe(false);
   });

@@ -130,8 +130,10 @@ describe('publication gate details (EVT-005/007, FIN-006, ADM-004)', () => {
   it('reports prize, refund, registration window and organizer limit problems', async () => {
     const { e } = await draft(
       { prizes: [{ key: 'p1', title: 'جایزه', kind: 'cash', amountRial: 0, description: null, responsible: null, responsibleName: null }] },
-      { feeRial: 500_000, capacity: 20_000, registrationClosesAt: hour(5) },
+      { feeRial: 500_000, capacity: 20_000, registrationClosesAt: hour(2) },
     );
+    // adding a discipline that closes after the start is refused, so the window breaks by moving the start earlier
+    await ev.update(e._id, { startsAt: hour(1), expectedVersion: e.version }, seedIds.organizer, rid());
     const chk = await ev.publishCheck(e._id);
     expect(chk.ok).toBe(false);
     const codes = chk.problems.map((p) => p.code);
@@ -262,5 +264,29 @@ describe('entry codes and cancellation (REG-005, 15.5)', () => {
     expect(msg!.payload).toMatchObject({ refundPercent: 100, reason: 'venue lost' });
     // the approval is single-use
     await expect(ev.cancel(e._id, appr._id, 'again', seedIds.organizer, rid())).rejects.toBeTruthy();
+  });
+});
+
+describe('date order and frozen fields (EVT-001/005)', () => {
+  it('end before start is refused on create and on update against the stored start/end', async () => {
+    await expect(ev.create(eventInput({ startsAt: hour(5), endsAt: hour(4) }), seedIds.organizer, rid())).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    const e = await ev.create(eventInput({ startsAt: hour(3), endsAt: hour(6) }), seedIds.organizer, rid());
+    await expect(ev.update(e._id, { endsAt: hour(2), expectedVersion: 0 }, seedIds.organizer, rid())).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    await expect(ev.update(e._id, { startsAt: hour(7), expectedVersion: 0 }, seedIds.organizer, rid())).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    const ok = await ev.update(e._id, { startsAt: hour(4), expectedVersion: 0 }, seedIds.organizer, rid());
+    expect(ok.endsAt).toBe(e.endsAt);
+  });
+
+  it('a discipline whose registration closes after the event start, or whose check-in closes before it opens, is refused', async () => {
+    const e = await ev.create(eventInput({ startsAt: hour(3) }), seedIds.organizer, rid());
+    await expect(ev.addDiscipline(e._id, disciplineInput({ registrationClosesAt: hour(4) }), seedIds.organizer, rid())).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    await expect(ev.addDiscipline(e._id, disciplineInput({ checkin: { opensMinutesBefore: 10, closesMinutesBefore: 30, graceMinutes: 0, policy: 'captain', minMembers: null } }), seedIds.organizer, rid())).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+
+  it('a published event reports the blocked and allowed fields', async () => {
+    const { e } = await draft();
+    const pub = await ev.publish(e._id, seedIds.organizer, rid());
+    await expect(ev.update(e._id, { name: 'نام تازه', description: 'ok', expectedVersion: pub.version }, seedIds.organizer, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED', details: { blocked: ['name'], allowed: ['description', 'posterFileId', 'contact'] } });
+    expect((await ev.update(e._id, { contact: 'info@example.test', expectedVersion: pub.version }, seedIds.organizer, rid())).config.contact).toBe('info@example.test');
   });
 });

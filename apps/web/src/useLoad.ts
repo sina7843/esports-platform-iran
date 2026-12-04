@@ -5,7 +5,8 @@ import { toClientError } from './errors';
 /** Loads async data with loading/error state; `load()` doubles as the retry handler. */
 export function useLoad<T>(fn: () => Promise<T>, immediate = true) {
   const data = ref(null) as Ref<T | null>;
-  const loading = ref(false);
+  // starts true when loading on mount: data is null until then, and a view must never render it as 'content'
+  const loading = ref(immediate);
   const error = ref<ApiClientError | null>(null);
   async function load(): Promise<void> {
     loading.value = true;

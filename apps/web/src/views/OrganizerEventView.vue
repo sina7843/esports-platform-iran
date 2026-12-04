@@ -2,9 +2,11 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { QAlert, QBadge, QButton, QCard, QCheckbox, QCode, QContainer, QDataState, QDataTable, QDateField, QFacts, QFileUpload, QIcon, QMoney, QPageHeader, QSelect, QStatusBadge, QTabs, QTextField, fa, toman, useToast, type QDataTableColumn } from '@esp/ui';
+import { DisciplineCreateSchema, EventDuplicateSchema, EventUpdateSchema, QualificationSlotCreateSchema, SeasonCreateSchema, StageCreateSchema, eventEditableFields, isEventStructureEditable, type EventField } from '@esp/contracts';
 import type { ApiClientError } from '../api/client';
 import { esp03, type ManageView, type Registration } from '../api/esp03';
 import { toClientError } from '../errors';
+import { blockedMessage, fieldLabel, formErrors, numOrNaN } from '../eventForms';
 import { num, t } from '../i18n';
 /** template alias (vue-tsc mis-types direct use of this import inside template arrow functions) */
 const call: typeof esp03 = esp03;
@@ -50,6 +52,45 @@ async function act(fn: () => Promise<unknown>, msg = '✓') {
   }
 }
 const ev = computed(() => m.value?.event);
+/** RULE-007/EVT-005: disciplines, stages and competitive terms change only before publication. */
+const structureEditable = computed(() => !!ev.value && isEventStructureEditable(ev.value.state));
+
+// ---- event details (EVT-001/005): frozen fields are read-only after publication and never sent
+const EDIT_FIELDS = ['name', 'slug', 'visibility', 'presence', 'startsAt', 'endsAt', 'description', 'contact', 'cancellationTerms', 'disputeTerms'] as const satisfies readonly EventField[];
+type EditField = (typeof EDIT_FIELDS)[number];
+const txt = (v: string | null) => v?.trim() || null;
+const edit = reactive<Record<Exclude<EditField, 'startsAt' | 'endsAt'>, string> & { startsAt: string | null; endsAt: string | null }>({ name: '', slug: '', visibility: 'public', presence: 'online', startsAt: null, endsAt: null, description: '', contact: '', cancellationTerms: '', disputeTerms: '' });
+const stored = computed<Record<EditField, unknown>>(() => {
+  const e = ev.value;
+  const c = (e?.config ?? {}) as Obj;
+  return { name: e?.name, slug: e?.slug, visibility: e?.visibility, presence: c.presence ?? 'online', startsAt: e?.startsAt ?? null, endsAt: e?.endsAt ?? null, description: c.description ?? null, contact: c.contact ?? null, cancellationTerms: c.cancellationTerms ?? null, disputeTerms: c.disputeTerms ?? null };
+});
+watch(stored, (v) => { for (const k of EDIT_FIELDS) (edit as Record<string, string | null>)[k] = (v[k] as string | null) ?? (k === 'startsAt' || k === 'endsAt' ? null : ''); }, { immediate: true });
+const editTried = ref(false);
+const editFailure = ref('');
+const editable = computed(() => (ev.value ? eventEditableFields(ev.value.state) : []));
+const locked = (k: EditField) => editable.value !== null && !editable.value.includes(k);
+const editValues = computed<Record<EditField, unknown>>(() => ({
+  name: edit.name.trim(), slug: edit.slug.trim(), visibility: edit.visibility, presence: edit.presence, startsAt: tz(edit.startsAt), endsAt: tz(edit.endsAt),
+  description: txt(edit.description), contact: txt(edit.contact), cancellationTerms: txt(edit.cancellationTerms), disputeTerms: txt(edit.disputeTerms),
+}));
+const open = (k: EditField) => !locked(k);
+/** Only editable fields that differ from the stored event — a frozen field is never part of the PATCH. */
+const editPatch = computed(() => Object.fromEntries(EDIT_FIELDS.filter((k) => open(k) && JSON.stringify(editValues.value[k]) !== JSON.stringify(stored.value[k])).map((k) => [k, editValues.value[k]])));
+const editErrs = computed(() => formErrors(EventUpdateSchema, { ...Object.fromEntries(EDIT_FIELDS.filter(open).map((k) => [k, editValues.value[k]])), expectedVersion: ev.value?.version ?? 0 }, editTried.value));
+const lockedNames = computed(() => EDIT_FIELDS.filter(locked).map(fieldLabel).join('، '));
+async function saveEvent() {
+  editTried.value = true;
+  editFailure.value = '';
+  if (Object.keys(editErrs.value).length) return;
+  if (!Object.keys(editPatch.value).length) {
+    notice.value = t('evv.noChanges');
+    return;
+  }
+  await act(() => esp03.updateEvent(id.value, { ...editPatch.value, expectedVersion: ev.value!.version }));
+  if (failure.value) editFailure.value = blockedMessage(failure.value.details) ?? failure.value.message;
+  else editTried.value = false;
+}
 const transitionsFor: Record<string, string[]> = {
   published: ['open_registration'],
   registration_open: ['close_registration'],
@@ -73,10 +114,14 @@ async function requestCancel() {
     cancel.approvalId = a.id;
   }, t('evm.approvalRequested'));
 }
+const dupTried = ref(false);
+const dupErrs = computed(() => formErrors(EventDuplicateSchema, { slug: dup.slug.trim(), name: dup.name.trim(), asTemplate: dup.asTemplate }, dupTried.value));
 async function duplicate() {
+  dupTried.value = true;
+  if (Object.keys(dupErrs.value).length) return;
   failure.value = null;
   try {
-    const r = await esp03.duplicate(id.value, dup.slug, dup.name, dup.asTemplate);
+    const r = await esp03.duplicate(id.value, dup.slug.trim(), dup.name.trim(), dup.asTemplate);
     await router.push(`/organizer/events/${r.id}`);
   } catch (e) {
     failure.value = toClientError(e);
@@ -85,14 +130,26 @@ async function duplicate() {
 
 // ---- disciplines and stages
 const dsc = reactive({ name: '', gameId: '', gameVersion: '', platform: 'pc', mode: '', rulesPackageId: '', participantKind: 'team', capacity: 16, minParticipants: 2, feeRial: 0, opens: '', closes: '', withdrawal: '', autoApprove: false, checkinPolicy: 'captain', checkinOpens: 60, checkinCloses: 10, grace: 5 });
+const dscPayload = () => ({
+  name: dsc.name.trim(), gameId: dsc.gameId.trim(), gameVersion: dsc.gameVersion.trim(), platform: dsc.platform.trim(), mode: dsc.mode.trim(), rulesPackageId: dsc.rulesPackageId.trim() || null, participantKind: dsc.participantKind,
+  capacity: dsc.capacity, minParticipants: dsc.minParticipants, feeRial: dsc.feeRial, registrationOpensAt: tz(dsc.opens), registrationClosesAt: tz(dsc.closes), withdrawalDeadline: tz(dsc.withdrawal), autoApprove: dsc.autoApprove,
+  checkin: { opensMinutesBefore: dsc.checkinOpens, closesMinutesBefore: dsc.checkinCloses, graceMinutes: dsc.grace, policy: dsc.checkinPolicy, minMembers: null },
+});
+const dscTried = ref(false);
+/** Contract checks plus the event-level rule the server also enforces: registration and withdrawal end by the event start. */
+const dscErrs = computed(() => {
+  const p = dscPayload();
+  const out = formErrors(DisciplineCreateSchema, p, dscTried.value);
+  const start = ev.value?.startsAt ? Date.parse(ev.value.startsAt) : NaN;
+  if (p.registrationClosesAt && Date.parse(p.registrationClosesAt) > start) out.registrationClosesAt ??= t('evv.closeBeforeStart');
+  if (p.withdrawalDeadline && Date.parse(p.withdrawalDeadline) > start) out.withdrawalDeadline ??= t('evv.withdrawBeforeStart');
+  if (dscTried.value && !p.registrationClosesAt) out.registrationClosesAt ??= t('fv.required');
+  return out;
+});
 function addDiscipline() {
-  return act(() =>
-    esp03.addDiscipline(id.value, {
-      name: dsc.name, gameId: dsc.gameId, gameVersion: dsc.gameVersion, platform: dsc.platform, mode: dsc.mode, rulesPackageId: dsc.rulesPackageId || null, participantKind: dsc.participantKind,
-      capacity: dsc.capacity, minParticipants: dsc.minParticipants, feeRial: dsc.feeRial, registrationOpensAt: tz(dsc.opens), registrationClosesAt: tz(dsc.closes), withdrawalDeadline: tz(dsc.withdrawal), autoApprove: dsc.autoApprove,
-      checkin: { opensMinutesBefore: dsc.checkinOpens, closesMinutesBefore: dsc.checkinCloses, graceMinutes: dsc.grace, policy: dsc.checkinPolicy, minMembers: null },
-    }),
-  );
+  dscTried.value = true;
+  if (Object.keys(dscErrs.value).length) return;
+  return act(() => esp03.addDiscipline(id.value, dscPayload())).then(() => { if (!failure.value) dscTried.value = false; });
 }
 // STG-001..004: stages with presence, dependency and one incoming link (origin, slots, points carry/reset/factor)
 const stg = reactive<Record<string, { name: string; order: number; format: string; presence: string; from: string; kind: string; slots: number; points: string; factor: number }>>({});
@@ -102,8 +159,22 @@ function stagePayload(dId: string) {
   return {
     name: f.name, order: f.order, format: f.format, presence: f.presence,
     dependsOnStageIds: f.from ? [f.from] : [],
-    links: f.slots > 0 ? [{ fromStageId: f.from || null, kind: f.kind, slots: f.slots, points: f.points, factor: f.points === 'factor' ? f.factor : null }] : [],
+    // 0/empty slots means "no incoming link"; anything else is sent and validated
+    links: f.slots !== 0 && f.slots !== null ? [{ fromStageId: f.from || null, kind: f.kind, slots: f.slots, points: f.points, factor: f.points === 'factor' ? f.factor : null }] : [],
   };
+}
+const stgTried = reactive<Record<string, boolean>>({});
+const stageErrs = (dId: string) => {
+  const p = stagePayload(dId);
+  const out = formErrors(StageCreateSchema, { ...p, name: p.name.trim() }, !!stgTried[dId]);
+  if (stagesOf(dId).some((s) => s.order === p.order)) out.order ??= t('evv.stageOrderUsed');
+  return out;
+};
+function addStage(dId: string) {
+  stgTried[dId] = true;
+  if (Object.keys(stageErrs(dId)).length) return;
+  const p = stagePayload(dId);
+  return act(() => esp03.addStage(dId, { ...p, name: p.name.trim() })).then(() => { if (!failure.value) stgTried[dId] = false; });
 }
 // STG-006: a dependent stage starts only after its dependencies, or with an approved exception and a recorded impact
 const startInfo = reactive<Record<string, { ok: boolean; reasons: string[] }>>({});
@@ -122,10 +193,29 @@ const slf = reactive<Record<string, { kind: string; ref: string; rank: number | 
 const slotForm = (dId: string) => (slf[dId] ??= { kind: 'stage', ref: '', rank: 1, holderKey: '', target: '', reason: '' });
 function slotPayload(dId: string) {
   const f = slotForm(dId);
-  return { targetStageId: f.target || null, source: { kind: f.kind, ref: f.ref, rank: f.rank || null }, holderKey: f.holderKey, reason: f.reason };
+  return { targetStageId: f.target || null, source: { kind: f.kind, ref: f.ref.trim(), rank: f.rank ?? null }, holderKey: f.holderKey.trim(), reason: f.reason.trim() };
+}
+const slTried = reactive<Record<string, boolean>>({});
+const slotErrs = (dId: string) => {
+  const out = formErrors(QualificationSlotCreateSchema, slotPayload(dId), !!slTried[dId]);
+  if (out.holderKey) out.holderKey = t('evv.holderKey');
+  return out;
+};
+function addSlot(dId: string) {
+  slTried[dId] = true;
+  if (Object.keys(slotErrs(dId)).length) return;
+  return act(() => esp03.createSlot(dId, slotPayload(dId)).then(() => loadSlots(dId)));
 }
 const seasons = ref<Obj[]>([]);
 const season = reactive({ name: '', from: '', to: '', policy: '' });
+const seasonPayload = () => ({ gameId: m.value?.disciplines[0]?.gameId ?? '', name: season.name.trim(), from: tz(season.from), to: tz(season.to), pointsPolicy: season.policy.trim(), nextEventQuotas: [] });
+const seasonTried = ref(false);
+const seasonErrs = computed(() => formErrors(SeasonCreateSchema, seasonPayload(), seasonTried.value));
+function addSeason() {
+  seasonTried.value = true;
+  if (Object.keys(seasonErrs.value).length) return;
+  return act(() => esp03.createSeason(seasonPayload()).then(loadSeasons));
+}
 const loadSeasons = () => act(async () => (seasons.value = (await esp03.seasons(m.value?.disciplines[0]?.gameId)).items), '');
 // EVT-008: affiliation claim with private evidence; a platform reviewer decides
 const aff = reactive<{ kind: string; body: string; file: File | null }>({ kind: 'publisher_licensed', body: '', file: null });
@@ -185,11 +275,20 @@ const rcpForm = (pid: string) => (rcp[pid] ??= { kind: 'team', ref: '', payee: '
 const csvUrl = esp03.exportUrl;
 const { push } = useToast();
 watch(notice, (n) => { if (n) push({ tone: 'success', message: n === '✓' ? t('rv.done') : n, duration: 3000 }); });
-watch(failure, (f) => { if (f) push({ tone: 'danger', message: f.message }); });
-/** v-bind helper: a numeric field edited through a string QTextField. */
+watch(failure, (f) => { if (f) push({ tone: 'danger', message: blockedMessage(f.details) ?? f.message }); });
+/** v-bind helper: a numeric field edited through a string QTextField; the typed text is kept so a typo stays visible (value NaN → error). */
+const raws = new WeakMap<object, Record<string, string>>();
+const rawOf = (o: object) => {
+  let r = raws.get(o);
+  if (!r) raws.set(o, (r = reactive<Record<string, string>>({})));
+  return r;
+};
 const n = (o: object, k: string) => ({
-  modelValue: String((o as Record<string, unknown>)[k] ?? ''),
-  'onUpdate:modelValue': (v?: string) => { (o as Record<string, unknown>)[k] = v === '' || v == null ? null : Number(v); },
+  modelValue: rawOf(o)[k] ?? String((o as Record<string, unknown>)[k] ?? ''),
+  'onUpdate:modelValue': (v?: string) => {
+    rawOf(o)[k] = v ?? '';
+    (o as Record<string, unknown>)[k] = v === '' || v == null ? null : numOrNaN(v, false);
+  },
 });
 /** v-bind helper: a boolean field edited through QCheckbox. */
 const b = (o: object, k: string) => ({
@@ -272,6 +371,28 @@ const toolLinks = computed(() => (ev.value ? [
               </div>
             </QCard>
             <QCard>
+              <form class="k-stack" novalidate @submit.prevent="saveEvent">
+                <h2 class="h4 p-oe-p">{{ t('evv.edit') }}</h2>
+                <QAlert v-if="!structureEditable" tone="warning" icon="lock" :title="t('evv.frozenTitle')" class="p-oe-frozen">
+                  {{ t('evv.frozenBody') }} <span class="p-oe-muted">({{ t('evv.lockedField') }}: {{ lockedNames }})</span>
+                </QAlert>
+                <div class="p-oe-grid">
+                  <QTextField id="ee-name" v-model="edit.name" :label="t('events.name')" :disabled="locked('name')" :error="editErrs.name" :max-length="160" required />
+                  <QTextField id="ee-slug" v-model="edit.slug" :label="t('adm.slug')" :disabled="locked('slug')" :error="editErrs.slug ? t('fv.slug') : undefined" :max-length="60" required ltr />
+                  <QSelect id="ee-vis" v-model="edit.visibility" :label="t('evm.visibility')" :disabled="locked('visibility')" :options="opts(['public', 'private', 'invite', 'link_only'], (v) => t(`evm.vis.${v}` as never))" />
+                  <QSelect id="ee-pres" v-model="edit.presence" :label="t('reg.presence')" :disabled="locked('presence')" :options="opts(['online', 'offline', 'hybrid'], (v) => t(`reg.presence.${v}` as never))" />
+                  <QDateField id="ee-start" v-model="edit.startsAt" :label="t('evm.startsTehran')" :disabled="locked('startsAt')" :error="editErrs.startsAt" with-time />
+                  <QDateField id="ee-end" v-model="edit.endsAt" :label="t('evm.endsTehran')" :disabled="locked('endsAt')" :error="editErrs.endsAt" with-time />
+                  <QTextField id="ee-contact" v-model="edit.contact" :label="t('reg.contact')" :disabled="locked('contact')" :error="editErrs.contact" :max-length="300" />
+                </div>
+                <QTextField id="ee-desc" v-model="edit.description" :label="t('mgmt.description')" :disabled="locked('description')" :error="editErrs.description" :max-length="10000" multiline :rows="3" />
+                <QTextField id="ee-ct" v-model="edit.cancellationTerms" :label="t('reg.cancelTerms')" :disabled="locked('cancellationTerms')" :error="editErrs.cancellationTerms" :max-length="4000" multiline :rows="2" />
+                <QTextField id="ee-dt" v-model="edit.disputeTerms" :label="t('reg.disputeTerms')" :disabled="locked('disputeTerms')" :error="editErrs.disputeTerms" :max-length="4000" multiline :rows="2" />
+                <QAlert v-if="editFailure" tone="danger">{{ editFailure }}</QAlert>
+                <div><QButton type="submit" variant="primary" icon="check">{{ t('evv.save') }}</QButton></div>
+              </form>
+            </QCard>
+            <QCard>
               <div class="k-stack">
                 <QFileUpload id="em-poster" :label="t('evm.poster')" :hint="ev.config.posterFileId ? t('evm.posterSet') : t('evm.posterHint')" accept="image/png,image/jpeg,image/webp" :multiple="false" @files="uploadPoster" />
                 <QAlert v-if="ev.visibility === 'link_only' && ev.config.linkToken" tone="info">{{ t('evm.linkOnly') }} <bdi class="q-ltr">/events/{{ ev.id }}?t={{ ev.config.linkToken }}</bdi></QAlert>
@@ -298,8 +419,8 @@ const toolLinks = computed(() => (ev.value ? [
               <details class="p-oe-more">
                 <summary>{{ t('evm.duplicate') }}</summary>
                 <form class="p-oe-grid" novalidate @submit.prevent="duplicate">
-                  <QTextField id="em-dn" v-model="dup.name" :label="t('events.name')" />
-                  <QTextField id="em-ds" v-model="dup.slug" :label="t('adm.slug')" ltr />
+                  <QTextField id="em-dn" v-model="dup.name" :label="t('events.name')" :error="dupErrs.name" :max-length="160" />
+                  <QTextField id="em-ds" v-model="dup.slug" :label="t('adm.slug')" :error="dupErrs.slug ? t('fv.slug') : undefined" :max-length="60" ltr />
                   <QCheckbox v-bind="b(dup, 'asTemplate')" :label="t('evm.asTemplate')" />
                   <div><QButton type="submit" variant="secondary" icon="copy" :disabled="!dup.name || !dup.slug">{{ t('evm.duplicate') }}</QButton></div>
                 </form>
@@ -323,6 +444,7 @@ const toolLinks = computed(() => (ev.value ? [
 
           <!-- disciplines, stages, registrations -->
           <div v-else-if="item.key === 'disciplines'" class="k-stack">
+            <QAlert v-if="!structureEditable" tone="warning" icon="lock">{{ t('evv.structureFrozen') }}</QAlert>
             <QCard v-for="d in m.disciplines" :key="d.id">
               <div class="k-stack">
                 <div class="p-oe-head">
@@ -350,19 +472,19 @@ const toolLinks = computed(() => (ev.value ? [
                   </li>
                 </ul>
 
-                <details v-if="['draft', 'in_review'].includes(ev.state)" class="p-oe-more">
+                <details v-if="structureEditable" class="p-oe-more">
                   <summary>{{ t('evm.addStage') }}</summary>
-                  <form class="k-stack" novalidate @submit.prevent="act(() => call.addStage(d.id, stagePayload(d.id)))">
+                  <form class="k-stack" novalidate @submit.prevent="addStage(d.id)">
                     <div class="p-oe-grid">
-                      <QTextField :id="`st-n-${d.id}`" v-model="stageForm(d.id).name" :label="t('events.stage')" />
-                      <QTextField :id="`st-o-${d.id}`" v-bind="n(stageForm(d.id), 'order')" label="#" type="number" ltr />
+                      <QTextField :id="`st-n-${d.id}`" v-model="stageForm(d.id).name" :label="t('events.stage')" :error="stageErrs(d.id).name" :max-length="120" />
+                      <QTextField :id="`st-o-${d.id}`" v-bind="n(stageForm(d.id), 'order')" label="#" :error="stageErrs(d.id).order" input-mode="numeric" ltr />
                       <QSelect :id="`st-f-${d.id}`" v-model="stageForm(d.id).format" :label="t('events.format')" :options="opts(FORMATS, (f) => f)" />
                       <QSelect :id="`st-p-${d.id}`" v-model="stageForm(d.id).presence" :label="t('reg.presence')" :options="opts(['online', 'offline', 'hybrid'], (v) => t(`reg.presence.${v}` as never))" />
                       <QSelect :id="`st-from-${d.id}`" v-model="stageForm(d.id).from" :label="t('evm.fromStage')" :options="stageOpts(d.id)" />
                       <QSelect :id="`st-lk-${d.id}`" v-model="stageForm(d.id).kind" :label="t('evm.linkKind')" :options="opts(['qualifier', 'invite', 'seed', 'quota'], (k) => t(`evm.link.${k}` as never))" />
-                      <QTextField :id="`st-sl-${d.id}`" v-bind="n(stageForm(d.id), 'slots')" :label="t('evm.slots')" type="number" ltr />
+                      <QTextField :id="`st-sl-${d.id}`" v-bind="n(stageForm(d.id), 'slots')" :label="t('evm.slots')" :error="stageErrs(d.id)['links.0.slots']" input-mode="numeric" ltr />
                       <QSelect :id="`st-pt-${d.id}`" v-model="stageForm(d.id).points" :label="t('evm.pointsCarry')" :options="opts(['carry', 'reset', 'factor'], (k) => t(`evm.points.${k}` as never))" />
-                      <QTextField v-if="stageForm(d.id).points === 'factor'" :id="`st-fc-${d.id}`" v-bind="n(stageForm(d.id), 'factor')" :label="t('evm.factor')" input-mode="decimal" ltr />
+                      <QTextField v-if="stageForm(d.id).points === 'factor'" :id="`st-fc-${d.id}`" v-bind="n(stageForm(d.id), 'factor')" :label="t('evm.factor')" :error="stageErrs(d.id)['links.0.factor']" input-mode="decimal" ltr />
                     </div>
                     <p class="p-oe-muted">{{ t('evm.linkHint') }}</p>
                     <div><QButton type="submit" variant="green" icon="plus" :disabled="!stageForm(d.id).name">{{ t('evm.addStage') }}</QButton></div>
@@ -373,14 +495,14 @@ const toolLinks = computed(() => (ev.value ? [
                   <summary>{{ t('evm.qualSlots') }}</summary>
                   <div class="k-stack">
                     <ul class="p-oe-list"><li v-for="q in slotList[d.id] ?? []" :key="String(q._id)"><code class="q-mono q-ltr">{{ q.holderKey }}</code> — {{ t(`evm.src.${(q.source as Obj).kind}` as never) }} <code class="q-mono q-ltr">{{ (q.source as Obj).ref }}</code> — <QStatusBadge :state="String(q.state)" /></li></ul>
-                    <form class="k-stack" novalidate @submit.prevent="act(() => call.createSlot(d.id, slotPayload(d.id)).then(() => loadSlots(d.id)))">
+                    <form class="k-stack" novalidate @submit.prevent="addSlot(d.id)">
                       <div class="p-oe-grid">
                         <QSelect :id="`sl-k-${d.id}`" v-model="slotForm(d.id).kind" :label="t('evm.source')" :options="opts(['stage', 'event', 'invite', 'season'], (k) => t(`evm.src.${k}` as never))" />
-                        <QTextField :id="`sl-r-${d.id}`" v-model="slotForm(d.id).ref" :label="t('evm.sourceRef')" ltr />
-                        <QTextField :id="`sl-rk-${d.id}`" v-bind="n(slotForm(d.id), 'rank')" :label="t('evm.rank')" type="number" ltr />
-                        <QTextField :id="`sl-h-${d.id}`" v-model="slotForm(d.id).holderKey" :label="t('evm.holderKey')" :hint="t('evm.holderKeyHint')" ltr />
+                        <QTextField :id="`sl-r-${d.id}`" v-model="slotForm(d.id).ref" :label="t('evm.sourceRef')" :error="slotErrs(d.id)['source.ref']" ltr />
+                        <QTextField :id="`sl-rk-${d.id}`" v-bind="n(slotForm(d.id), 'rank')" :label="t('evm.rank')" :error="slotErrs(d.id)['source.rank']" input-mode="numeric" ltr />
+                        <QTextField :id="`sl-h-${d.id}`" v-model="slotForm(d.id).holderKey" :label="t('evm.holderKey')" :hint="t('evm.holderKeyHint')" :error="slotErrs(d.id).holderKey" ltr />
                         <QSelect :id="`sl-t-${d.id}`" v-model="slotForm(d.id).target" :label="t('evm.targetStage')" :options="stageOpts(d.id)" />
-                        <QTextField :id="`sl-w-${d.id}`" v-model="slotForm(d.id).reason" :label="t('evm.reason')" />
+                        <QTextField :id="`sl-w-${d.id}`" v-model="slotForm(d.id).reason" :label="t('evm.reason')" :error="slotErrs(d.id).reason" :max-length="500" />
                       </div>
                       <div><QButton type="submit" size="sm" variant="secondary" :disabled="!slotForm(d.id).ref || !slotForm(d.id).holderKey || slotForm(d.id).reason.length < 3">{{ t('evm.addSlot') }}</QButton></div>
                     </form>
@@ -413,29 +535,29 @@ const toolLinks = computed(() => (ev.value ? [
               </div>
             </QCard>
 
-            <QCard v-if="['draft', 'in_review'].includes(ev.state)">
+            <QCard v-if="structureEditable">
               <form class="k-stack" novalidate @submit.prevent="addDiscipline">
                 <h2 class="h4 p-oe-p">{{ t('evm.addDiscipline') }}</h2>
                 <div class="p-oe-grid">
-                  <QTextField id="dc-n" v-model="dsc.name" :label="t('events.name')" required />
-                  <QTextField id="dc-g" v-model="dsc.gameId" :label="t('evm.gameId')" required ltr />
-                  <QTextField id="dc-gv" v-model="dsc.gameVersion" :label="t('evm.gameVersion')" required ltr />
-                  <QTextField id="dc-p" v-model="dsc.platform" :label="t('evm.platform')" ltr />
-                  <QTextField id="dc-m" v-model="dsc.mode" :label="t('evm.mode')" required ltr />
+                  <QTextField id="dc-n" v-model="dsc.name" :label="t('events.name')" :error="dscErrs.name" :max-length="120" required />
+                  <QTextField id="dc-g" v-model="dsc.gameId" :label="t('evm.gameId')" :error="dscErrs.gameId" :max-length="64" required ltr />
+                  <QTextField id="dc-gv" v-model="dsc.gameVersion" :label="t('evm.gameVersion')" :error="dscErrs.gameVersion" :max-length="40" required ltr />
+                  <QTextField id="dc-p" v-model="dsc.platform" :label="t('evm.platform')" :error="dscErrs.platform" :max-length="40" required ltr />
+                  <QTextField id="dc-m" v-model="dsc.mode" :label="t('evm.mode')" :error="dscErrs.mode" :max-length="40" required ltr />
                   <QTextField id="dc-r" v-model="dsc.rulesPackageId" :label="t('evm.rulesPackage')" :hint="t('evm.rulesPackageHint')" ltr />
                   <QSelect id="dc-k" v-model="dsc.participantKind" :label="t('reg.kind')" :options="opts(['team', 'player'], (k) => t(`reg.kind.${k}` as never))" />
-                  <QTextField id="dc-c" v-bind="n(dsc, 'capacity')" :label="t('reg.capacity')" type="number" ltr />
-                  <QTextField id="dc-mn" v-bind="n(dsc, 'minParticipants')" :label="t('evm.minParticipants')" type="number" ltr />
-                  <QTextField id="dc-f" v-bind="n(dsc, 'feeRial')" :label="t('evm.feeRial')" type="number" ltr :hint="dsc.feeRial ? toman(dsc.feeRial) : undefined" />
-                  <QDateField id="dc-o" v-model="dsc.opens" :label="t('reg.opens')" with-time />
-                  <QDateField id="dc-cl" v-model="dsc.closes" :label="t('reg.closes')" with-time required />
-                  <QDateField id="dc-w" v-model="dsc.withdrawal" :label="t('reg.withdrawBy')" with-time />
+                  <QTextField id="dc-c" v-bind="n(dsc, 'capacity')" :label="t('reg.capacity')" :error="dscErrs.capacity" input-mode="numeric" required ltr />
+                  <QTextField id="dc-mn" v-bind="n(dsc, 'minParticipants')" :label="t('evm.minParticipants')" :error="dscErrs.minParticipants" input-mode="numeric" ltr />
+                  <QTextField id="dc-f" v-bind="n(dsc, 'feeRial')" :label="t('evm.feeRial')" :error="dscErrs.feeRial ? t('fv.rial') : undefined" input-mode="numeric" ltr :hint="dsc.feeRial && !dscErrs.feeRial ? toman(dsc.feeRial) : undefined" />
+                  <QDateField id="dc-o" v-model="dsc.opens" :label="t('reg.opens')" :error="dscErrs.registrationOpensAt" with-time />
+                  <QDateField id="dc-cl" v-model="dsc.closes" :label="t('reg.closes')" :error="dscErrs.registrationClosesAt" :max="ev.startsAt ?? undefined" with-time required />
+                  <QDateField id="dc-w" v-model="dsc.withdrawal" :label="t('reg.withdrawBy')" :error="dscErrs.withdrawalDeadline" :max="ev.startsAt ?? undefined" with-time />
                   <QSelect id="dc-cp" v-model="dsc.checkinPolicy" :label="t('evm.checkinPolicy')" :options="opts(['captain', 'all_members'], (p) => t(`evm.ci.${p}` as never))" />
-                  <QTextField id="dc-co" v-bind="n(dsc, 'checkinOpens')" :label="t('evm.checkinOpens')" type="number" ltr />
-                  <QTextField id="dc-cc" v-bind="n(dsc, 'checkinCloses')" :label="t('evm.checkinCloses')" type="number" ltr />
+                  <QTextField id="dc-co" v-bind="n(dsc, 'checkinOpens')" :label="t('evm.checkinOpens')" :error="dscErrs['checkin.opensMinutesBefore']" input-mode="numeric" ltr />
+                  <QTextField id="dc-cc" v-bind="n(dsc, 'checkinCloses')" :label="t('evm.checkinCloses')" :error="dscErrs['checkin.closesMinutesBefore']" input-mode="numeric" ltr />
                 </div>
                 <QCheckbox v-bind="b(dsc, 'autoApprove')" :label="t('evm.autoApprove')" />
-                <div><QButton type="submit" variant="green" icon="plus" :disabled="!dsc.name || !dsc.gameId || !dsc.gameVersion || !dsc.mode || !dsc.closes">{{ t('evm.addDiscipline') }}</QButton></div>
+                <div><QButton type="submit" variant="green" icon="plus">{{ t('evm.addDiscipline') }}</QButton></div>
               </form>
             </QCard>
           </div>
@@ -444,12 +566,12 @@ const toolLinks = computed(() => (ev.value ? [
           <QCard v-else-if="item.key === 'seasons'">
             <div class="k-stack">
               <ul class="p-oe-list"><li v-for="s in seasons" :key="String(s._id)"><bdi>{{ s.name }}</bdi> — <code class="q-mono q-ltr">{{ s._id }}</code></li><li v-if="!seasons.length" class="p-oe-muted">—</li></ul>
-              <form class="p-oe-grid" novalidate @submit.prevent="act(() => call.createSeason({ gameId: m!.disciplines[0]?.gameId ?? '', name: season.name, from: tz(season.from), to: tz(season.to), pointsPolicy: season.policy, nextEventQuotas: [] }).then(loadSeasons))">
-                <QTextField id="ss-n" v-model="season.name" :label="t('events.name')" />
-                <QDateField id="ss-f" v-model="season.from" :label="t('fin.from')" with-time />
-                <QDateField id="ss-t" v-model="season.to" :label="t('fin.to')" with-time />
-                <QTextField id="ss-p" v-model="season.policy" :label="t('evm.pointsPolicy')" />
-                <div><QButton type="submit" size="sm" variant="green" icon="plus" :disabled="!m.disciplines.length || !season.name || !season.from || !season.to || !season.policy">{{ t('evm.addSeason') }}</QButton></div>
+              <form class="p-oe-grid" novalidate @submit.prevent="addSeason">
+                <QTextField id="ss-n" v-model="season.name" :label="t('events.name')" :error="seasonErrs.name" :max-length="120" />
+                <QDateField id="ss-f" v-model="season.from" :label="t('fin.from')" :error="seasonErrs.from" with-time />
+                <QDateField id="ss-t" v-model="season.to" :label="t('fin.to')" :error="seasonErrs.to" with-time />
+                <QTextField id="ss-p" v-model="season.policy" :label="t('evm.pointsPolicy')" :error="seasonErrs.pointsPolicy" :max-length="2000" />
+                <div><QButton type="submit" size="sm" variant="green" icon="plus" :disabled="!m.disciplines.length">{{ t('evm.addSeason') }}</QButton></div>
               </form>
             </div>
           </QCard>

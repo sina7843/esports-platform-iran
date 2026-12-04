@@ -5,6 +5,7 @@ import { QButton, QCard, QContainer, QDataState, QEmptyState, QIcon, QPageHeader
 import type { ApiClientError } from '../api/client';
 import { esp06 } from '../api/esp06';
 import { toClientError } from '../errors';
+import { compact, textError } from '../validators';
 import { t, type MessageKey } from '../i18n';
 
 /** Spec docs/redesign/03-specs/search.md — UX-001 unified and specialised search over public projections only (privacy-aware). */
@@ -14,7 +15,11 @@ const f = reactive({ q: String(route.query['q'] ?? ''), type: String(route.query
 const res = ref<Record<string, Array<Record<string, unknown>>> | null>(null);
 const busy = ref(false);
 const failure = ref<ApiClientError | null>(null);
+// SearchQuerySchema: q ≤ 80, gameId ≤ 64, city ≤ 60
+const errs = computed(() => compact({ q: textError(f.q, 0, 80), gameId: textError(f.gameId, 0, 64), city: textError(f.city, 0, 60) }));
 async function run() {
+  if (busy.value || Object.keys(errs.value).length) return;
+  f.q = f.q.trim(); f.gameId = f.gameId.trim(); f.city = f.city.trim();
   busy.value = true;
   failure.value = null;
   void router.replace({ query: { q: f.q || undefined, type: f.type || undefined, game: f.gameId || undefined, city: f.city || undefined } });
@@ -47,8 +52,9 @@ const total = computed(() => Object.values(res.value ?? {}).reduce((n, l) => n +
         <form class="p-search-form" role="search" novalidate @submit.prevent="run">
           <QSearchField id="s-q" v-model="f.q" :label="t('nav.search')" :placeholder="t('srch.placeholder')" :submit-label="t('news.find')" @submit="run" />
           <div class="p-search-more">
-            <QTextField id="s-g" v-model="f.gameId" :label="t('srch.game')" ltr />
-            <QTextField id="s-c" v-model="f.city" :label="t('rank.city')" />
+            <QTextField id="s-g" v-model="f.gameId" :label="t('srch.game')" ltr :error="errs.gameId" />
+            <QTextField id="s-c" v-model="f.city" :label="t('rank.city')" :error="errs.city" />
+            <p v-if="errs.q" id="s-q-error" class="q-form-field__error" role="alert">{{ errs.q }}</p>
             <QButton type="submit" variant="secondary" icon="filter" :loading="busy">{{ t('news.find') }}</QButton>
           </div>
         </form>

@@ -121,11 +121,7 @@ describe('LoginView gaps', () => {
     expect(router.currentRoute.value.fullPath).toBe('/');
   });
 
-  // BUG: verify() in LoginView.vue has no `busy` guard. The sixth digit auto-submits via QOtpInput @complete; pressing
-  // Enter (form submit) while that request is in flight sends a second /auth/otp/verify for the same code. Expected: one
-  // verify request. Actual: two, so the server burns an attempt and the second (already-consumed) code can surface
-  // the "wrong code" error while the first request is signing the user in.
-  it.skip('auto-submit on the sixth digit plus Enter sends only one verify request', async () => {
+  it('auto-submit on the sixth digit plus Enter sends only one verify request', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(json(200, { challengeId: 'c', expiresAt: '', message: 'ok', resendAfterSeconds: 60 }))
       .mockResolvedValue(json(200, { isNewAccount: false, principalId: 'usr_x', mfaVerified: false }));

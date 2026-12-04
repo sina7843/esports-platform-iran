@@ -6,6 +6,7 @@ import type { ApiClientError } from '../api/client';
 import { esp02, type Application, type CalendarEntry, type JoinRequest, type RecruitmentAd, type Scrim, type TeamPage } from '../api/esp02';
 import { toClientError } from '../errors';
 import { stateLabel, t, type MessageKey } from '../i18n';
+import { clean, cleanOrNull, compact, intError, textError, toInstant, toInt } from '../validators';
 
 /**
  * TEAM-004/005/007, REC-001/003/004/005 management for team staff. Every action is authorized by the server
@@ -21,10 +22,14 @@ const notice = ref('');
 watch(notice, (n) => { if (n) push({ tone: 'success', message: n, duration: 3000 }); });
 watch(failure, (f) => { if (f) push({ tone: 'danger', message: f.message }); });
 const assignable = TeamRoles.filter((r) => r !== 'owner');
-/** QDateField gives Tehran wall time with its offset; the API takes UTC. */
-const toIso = (v: string | null) => (v ? new Date(v).toISOString() : '');
+const busy = ref(false);
+/** QDateField gives Tehran wall time with its offset; toInstant turns it into the UTC instant the API takes. */
+const dtErr = (v: string | null) => (!v ? t('fv.required') : toInstant(v) == null ? t('fv.date') : undefined);
+const orderErr = (a: string | null, b: string | null) => (a && b && toInstant(a) && toInstant(b) && Date.parse(toInstant(b)!) <= Date.parse(toInstant(a)!) ? t('fv.dateOrder') : undefined);
 
 async function act(fn: () => Promise<unknown>, ok = t('mg.saved'), reloadTeam = false) {
+  if (busy.value) return;
+  busy.value = true;
   failure.value = null;
   notice.value = '';
   try {
@@ -34,6 +39,8 @@ async function act(fn: () => Promise<unknown>, ok = t('mg.saved'), reloadTeam = 
     if (reloadTeam) emit('changed');
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
 
@@ -54,7 +61,11 @@ async function loadAll() {
 }
 onMounted(loadAll);
 async function loadApps(adId: string) {
-  await act(async () => (apps[adId] = (await esp02.adApplications(adId)).items), '');
+  try {
+    apps[adId] = (await esp02.adApplications(adId)).items;
+  } catch (e) {
+    failure.value = toClientError(e);
+  }
 }
 
 const roleFor = reactive<Record<string, string>>({});
@@ -65,6 +76,41 @@ const scrim = reactive({ level: '', windowStart: null as string | null, windowEn
 const result = reactive<Record<string, { mine: string; theirs: string }>>({});
 const res = (id: string) => (result[id] ??= { mine: '0', theirs: '0' });
 const opponentOf = (s: Scrim) => (s.requester.id === props.team.id ? (s.proposal?.teamId ?? '') : s.requester.id);
+
+// client-side mirrors of the API contracts (CalendarEventSchema, RecruitmentAdSchema, ScrimRequestSchema, OwnershipTransferRequestSchema, ScrimResultSchema)
+const tried = reactive({ cal: false, ad: false, scrim: false, tr: false });
+const resTried = reactive<Record<string, boolean>>({});
+const calErrs = computed(() => (tried.cal ? compact({ title: textError(cal.title, 1, 120), startsAt: dtErr(cal.startsAt), endsAt: dtErr(cal.endsAt) ?? orderErr(cal.startsAt, cal.endsAt), note: textError(cal.note, 0, 1000) }) : {}));
+const adErrs = computed(() => (tried.ad ? compact({ description: textError(ad.description, 1, 3000), role: textError(ad.role, 0, 40), level: textError(ad.level, 0, 40), city: textError(ad.city, 0, 60), activityHours: textError(ad.activityHours, 0, 120) }) : {}));
+const scrimErrs = computed(() => (tried.scrim ? compact({ windowStart: dtErr(scrim.windowStart), windowEnd: dtErr(scrim.windowEnd) ?? orderErr(scrim.windowStart, scrim.windowEnd), level: textError(scrim.level, 0, 40), server: textError(scrim.server, 0, 60), conditions: textError(scrim.conditions, 0, 1000) }) : {}));
+const trErrs = computed(() => (tried.tr ? compact({ to: textError(transfer.to, 1, 64), note: textError(transfer.note, 0, 1000) }) : {}));
+const resErrs = (id: string) => (resTried[id] ? compact({ mine: intError(res(id).mine, 0), theirs: intError(res(id).theirs, 0) }) : {});
+const none = (e: Record<string, string>) => Object.keys(e).length === 0;
+function submitCal() {
+  tried.cal = true;
+  if (busy.value || !none(calErrs.value)) return;
+  return act(() => call.addCalendar(props.team.id, { kind: cal.kind, title: cal.title.trim(), startsAt: toInstant(cal.startsAt)!, endsAt: toInstant(cal.endsAt)!, note: cleanOrNull(cal.note) }));
+}
+function submitAd() {
+  tried.ad = true;
+  if (busy.value || !none(adErrs.value)) return;
+  return act(() => call.createAd(props.team.id, { kind: ad.kind, gameId: props.team.gameId, role: cleanOrNull(ad.role), level: cleanOrNull(ad.level), city: cleanOrNull(ad.city), activityHours: cleanOrNull(ad.activityHours), description: ad.description.trim() }));
+}
+function submitScrim() {
+  tried.scrim = true;
+  if (busy.value || !none(scrimErrs.value)) return;
+  return act(() => call.createScrim(props.team.id, { gameId: props.team.gameId, level: cleanOrNull(scrim.level), windowStart: toInstant(scrim.windowStart)!, windowEnd: toInstant(scrim.windowEnd)!, server: cleanOrNull(scrim.server), conditions: cleanOrNull(scrim.conditions) }));
+}
+function submitResult(s: Scrim) {
+  resTried[s.id] = true;
+  if (busy.value || !none(resErrs(s.id))) return;
+  return act(() => call.scrimResult(s.id, props.team.id, [{ teamId: props.team.id, score: toInt(res(s.id).mine)! }, { teamId: opponentOf(s), score: toInt(res(s.id).theirs)! }], s.version));
+}
+function submitTransfer() {
+  tried.tr = true;
+  if (busy.value || !none(trErrs.value)) return;
+  return act(() => call.requestTransfer(props.team.id, clean(transfer.to), cleanOrNull(transfer.note)), t('mgmt.transferSent'));
+}
 
 const tab = ref('members');
 const tabs = computed(() => [
@@ -122,12 +168,12 @@ const APP_ACTIONS = ['invite_tryout', 'start_review', 'accept', 'reject'] as con
                 <QButton size="sm" variant="ghost" icon="trash" @click="act(() => call.deleteCalendar(team.id, c.id))">{{ t('mgmt.delete') }}</QButton>
               </li>
             </ul>
-            <form class="p-mg-grid" novalidate @submit.prevent="act(() => call.addCalendar(team.id, { kind: cal.kind, title: cal.title, startsAt: toIso(cal.startsAt), endsAt: toIso(cal.endsAt), note: cal.note || null }))">
+            <form class="p-mg-grid" novalidate @submit.prevent="submitCal">
               <QSelect id="c-kind" v-model="cal.kind" :label="t('mgmt.kind')" :options="CalendarKinds.map((k) => ({ value: k, label: k }))" />
-              <QTextField id="c-title" v-model="cal.title" :label="t('mgmt.title')" />
-              <QDateField id="c-start" v-model="cal.startsAt" :label="t('mgmt.startsAt')" with-time disable-past />
-              <QDateField id="c-end" v-model="cal.endsAt" :label="t('mgmt.endsAt')" with-time disable-past />
-              <div><QButton type="submit" variant="green" icon="plus" :disabled="!cal.title || !cal.startsAt || !cal.endsAt">{{ t('mgmt.addEvent') }}</QButton></div>
+              <QTextField id="c-title" v-model="cal.title" :label="t('mgmt.title')" :error="calErrs.title" />
+              <QDateField id="c-start" v-model="cal.startsAt" :label="t('mgmt.startsAt')" with-time disable-past :error="calErrs.startsAt" />
+              <QDateField id="c-end" v-model="cal.endsAt" :label="t('mgmt.endsAt')" with-time disable-past :error="calErrs.endsAt" />
+              <div><QButton type="submit" variant="green" icon="plus" :loading="busy">{{ t('mgmt.addEvent') }}</QButton></div>
             </form>
           </div>
 
@@ -148,16 +194,16 @@ const APP_ACTIONS = ['invite_tryout', 'start_review', 'accept', 'reject'] as con
                 <li v-if="!apps[a.id]!.length" class="p-mg-muted">—</li>
               </ul>
             </div>
-            <form class="k-stack p-mg-item" novalidate @submit.prevent="act(() => call.createAd(team.id, { kind: ad.kind, gameId: team.gameId, role: ad.role || null, level: ad.level || null, city: ad.city || null, activityHours: ad.activityHours || null, description: ad.description }))">
+            <form class="k-stack p-mg-item" novalidate @submit.prevent="submitAd">
               <h3 class="p-mg-h3">{{ t('mgmt.newAd') }}</h3>
               <div class="p-mg-grid">
                 <QSelect id="ad-kind" v-model="ad.kind" :label="t('mgmt.kind')" :options="RecruitmentKinds.map((k) => ({ value: k, label: k }))" />
-                <QTextField id="ad-role" v-model="ad.role" :label="t('teams.role')" />
-                <QTextField id="ad-level" v-model="ad.level" :label="t('rec.filterLevel')" />
-                <QTextField id="ad-city" v-model="ad.city" :label="t('rec.filterCity')" />
+                <QTextField id="ad-role" v-model="ad.role" :label="t('teams.role')" :error="adErrs.role" />
+                <QTextField id="ad-level" v-model="ad.level" :label="t('rec.filterLevel')" :error="adErrs.level" />
+                <QTextField id="ad-city" v-model="ad.city" :label="t('rec.filterCity')" :error="adErrs.city" />
               </div>
-              <QTextField id="ad-desc" v-model="ad.description" :label="t('mgmt.description')" multiline :rows="2" />
-              <div><QButton type="submit" variant="green" icon="plus" :disabled="!ad.description.trim()">{{ t('mgmt.newAd') }}</QButton></div>
+              <QTextField id="ad-desc" v-model="ad.description" :label="t('mgmt.description')" multiline :rows="2" :error="adErrs.description" />
+              <div><QButton type="submit" variant="green" icon="plus" :loading="busy">{{ t('mgmt.newAd') }}</QButton></div>
             </form>
           </div>
 
@@ -172,27 +218,27 @@ const APP_ACTIONS = ['invite_tryout', 'start_review', 'accept', 'reject'] as con
                 </template>
                 <QButton v-if="['open', 'proposed', 'accepted'].includes(s.state) && s.requester.id === team.id" size="sm" variant="ghost" @click="act(() => call.scrimAction(s.id, 'cancel'))">{{ t('mgmt.close') }}</QButton>
               </div>
-              <form v-if="s.state === 'accepted'" class="p-mg-grid" novalidate @submit.prevent="act(() => call.scrimResult(s.id, team.id, [{ teamId: team.id, score: Number(res(s.id).mine) }, { teamId: opponentOf(s), score: Number(res(s.id).theirs) }], s.version))">
-                <QTextField :id="`sm-${s.id}`" v-model="res(s.id).mine" :label="t('mgmt.myScore')" type="number" ltr />
-                <QTextField :id="`st-${s.id}`" v-model="res(s.id).theirs" :label="t('mgmt.theirScore')" type="number" ltr />
-                <div><QButton type="submit" size="sm" variant="secondary">{{ t('mgmt.result') }}</QButton></div>
+              <form v-if="s.state === 'accepted'" class="p-mg-grid" novalidate @submit.prevent="submitResult(s)">
+                <QTextField :id="`sm-${s.id}`" v-model="res(s.id).mine" :label="t('mgmt.myScore')" input-mode="numeric" ltr :error="resErrs(s.id).mine" />
+                <QTextField :id="`st-${s.id}`" v-model="res(s.id).theirs" :label="t('mgmt.theirScore')" input-mode="numeric" ltr :error="resErrs(s.id).theirs" />
+                <div><QButton type="submit" size="sm" variant="secondary" :loading="busy">{{ t('mgmt.result') }}</QButton></div>
               </form>
             </div>
-            <form class="p-mg-grid p-mg-item" novalidate @submit.prevent="act(() => call.createScrim(team.id, { gameId: team.gameId, level: scrim.level || null, windowStart: toIso(scrim.windowStart), windowEnd: toIso(scrim.windowEnd), server: scrim.server || null, conditions: scrim.conditions || null }))">
-              <QDateField id="s-start" v-model="scrim.windowStart" :label="t('mgmt.startsAt')" with-time disable-past />
-              <QDateField id="s-end" v-model="scrim.windowEnd" :label="t('mgmt.endsAt')" with-time disable-past />
-              <QTextField id="s-level" v-model="scrim.level" :label="t('rec.filterLevel')" />
-              <QTextField id="s-server" v-model="scrim.server" :label="t('rec.server')" ltr />
-              <div><QButton type="submit" variant="green" icon="plus" :disabled="!scrim.windowStart || !scrim.windowEnd">{{ t('mgmt.newScrim') }}</QButton></div>
+            <form class="p-mg-grid p-mg-item" novalidate @submit.prevent="submitScrim">
+              <QDateField id="s-start" v-model="scrim.windowStart" :label="t('mgmt.startsAt')" with-time disable-past :error="scrimErrs.windowStart" />
+              <QDateField id="s-end" v-model="scrim.windowEnd" :label="t('mgmt.endsAt')" with-time disable-past :error="scrimErrs.windowEnd" />
+              <QTextField id="s-level" v-model="scrim.level" :label="t('rec.filterLevel')" :error="scrimErrs.level" />
+              <QTextField id="s-server" v-model="scrim.server" :label="t('rec.server')" ltr :error="scrimErrs.server" />
+              <div><QButton type="submit" variant="green" icon="plus" :loading="busy">{{ t('mgmt.newScrim') }}</QButton></div>
             </form>
           </div>
 
-          <form v-else class="k-stack" novalidate @submit.prevent="act(() => call.requestTransfer(team.id, transfer.to.trim(), transfer.note.trim() || null), t('mgmt.transferSent'))">
+          <form v-else class="k-stack" novalidate @submit.prevent="submitTransfer">
             <div class="p-mg-grid">
-              <QTextField id="tr-to" v-model="transfer.to" :label="t('mgmt.transferTo')" ltr />
-              <QTextField id="tr-note" v-model="transfer.note" :label="t('mgmt.transferNote')" />
+              <QTextField id="tr-to" v-model="transfer.to" :label="t('mgmt.transferTo')" ltr :error="trErrs.to" />
+              <QTextField id="tr-note" v-model="transfer.note" :label="t('mgmt.transferNote')" :error="trErrs.note" />
             </div>
-            <div><QButton type="submit" variant="danger" icon="crown" :disabled="!transfer.to.trim()">{{ t('mgmt.transfer') }}</QButton></div>
+            <div><QButton type="submit" variant="danger" icon="crown" :loading="busy">{{ t('mgmt.transfer') }}</QButton></div>
             <p class="p-mg-muted">{{ t('mg.transferHint', { n: fa(team.currentMembers.length) }) }}</p>
           </form>
         </template>

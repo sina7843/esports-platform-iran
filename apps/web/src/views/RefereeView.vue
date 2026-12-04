@@ -7,6 +7,7 @@ import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
+import { clean, textError } from '../validators';
 
 /** REF-001..006 referee desk: my assigned/party cases, an event's case queue and the integrity report queue. */
 const esp05: typeof esp05Api = esp05Api;
@@ -16,23 +17,39 @@ const queue = ref<CaseView[] | null>(null);
 const reports = ref<Array<Record<string, unknown>> | null>(null);
 const failure = ref<ApiClientError | null>(null);
 const note = ref<Record<string, string>>({});
+// client-side mirror of the API limits: event id 1–64, integrity step note 3–2000 (empty note falls back to the action name)
+const tried = ref(false);
+const busy = ref(false);
+const eventErr = computed(() => (tried.value ? textError(eventId.value, 1, 64) : undefined));
+const noteErr = (id: string) => (note.value[id]?.trim() ? textError(note.value[id], 3, 2000) : undefined);
 async function loadEvent() {
+  tried.value = true;
+  if (busy.value || textError(eventId.value, 1, 64)) return;
+  busy.value = true;
   failure.value = null;
   try {
-    queue.value = (await esp05.eventCases(eventId.value.trim())).items;
-    reports.value = (await esp05.integrityQueue(eventId.value.trim()).catch(() => ({ items: [] }))).items;
+    const ev = clean(eventId.value);
+    queue.value = (await esp05.eventCases(ev)).items;
+    reports.value = (await esp05.integrityQueue(ev).catch(() => ({ items: [] }))).items;
   } catch (e) {
     failure.value = toClientError(e);
     queue.value = null;
+  } finally {
+    busy.value = false;
   }
 }
 async function step(id: string, action: string) {
+  if (busy.value || noteErr(id)) return;
+  busy.value = true;
   failure.value = null;
   try {
-    await esp05.integrityStep(id, { action, note: note.value[id] ?? action });
+    await esp05.integrityStep(id, { action, note: note.value[id]?.trim() || action });
+    busy.value = false;
     await loadEvent();
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
 const ds = useDataState({ loading: computed(() => loading.value && !mine.value), error, empty: () => !!mine.value && !mine.value.length });
@@ -64,8 +81,8 @@ const filed = (c: CaseView) => (c as unknown as { createdAt: string }).createdAt
         <QCard>
           <div class="k-stack">
             <form class="p-ref-form" novalidate @submit.prevent="loadEvent">
-              <QTextField id="ref-ev" v-model="eventId" :label="t('ref.eventId')" ltr />
-              <QButton type="submit" variant="secondary" :disabled="!eventId.trim()">{{ t('ref.load') }}</QButton>
+              <QTextField id="ref-ev" v-model="eventId" :label="t('ref.eventId')" ltr :max-length="64" :error="eventErr" />
+              <QButton type="submit" variant="secondary" :loading="busy">{{ t('ref.load') }}</QButton>
             </form>
             <QEmptyState v-if="queue && !queue.length" compact icon="gavel" :title="t('ref.noCases')" />
             <QDataTable v-if="queue && queue.length" :caption="t('ref.eventQueue')" caption-hidden row-key="_id" row-header="category" :columns="cols" :rows="queue">
@@ -85,8 +102,8 @@ const filed = (c: CaseView) => (c as unknown as { createdAt: string }).createdAt
               <div class="p-ref-head"><strong>{{ t(`intg.cat.${String(r['category'])}` as never) }}</strong><QStatusBadge :state="String(r['state'])" /></div>
               <p class="p-ref-muted" dir="auto">{{ r['description'] }}</p>
               <div class="p-ref-form">
-                <QTextField :id="`n-${String(r['_id'])}`" v-model="note[String(r['_id'])]" :label="t('ref.note')" />
-                <span class="k-row"><QButton v-for="a in ['triage', 'investigate', 'close']" :key="a" size="sm" variant="secondary" @click="step(String(r['_id']), a)">{{ t(`intg.step.${a}` as never) }}</QButton></span>
+                <QTextField :id="`n-${String(r['_id'])}`" v-model="note[String(r['_id'])]" :label="t('ref.note')" :max-length="2000" :error="noteErr(String(r['_id']))" />
+                <span class="k-row"><QButton v-for="a in ['triage', 'investigate', 'close']" :key="a" size="sm" variant="secondary" :disabled="busy" @click="step(String(r['_id']), a)">{{ t(`intg.step.${a}` as never) }}</QButton></span>
               </div>
             </div>
           </QCard>

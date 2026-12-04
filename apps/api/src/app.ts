@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
-import rateLimit from '@fastify/rate-limit';
+import rateLimit, { normalizeIP } from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import websocket from '@fastify/websocket';
@@ -50,13 +50,18 @@ export async function buildApp(container: Container): Promise<FastifyInstance> {
     requestIdHeader: 'x-request-id',
     genReqId: () => `req_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`,
   });
-  app.setValidatorCompiler(validatorCompiler);
+  // A body-less request reaches validation as null; treat it as absent so `.optional()` body schemas accept it.
+  app.setValidatorCompiler((route: Parameters<typeof validatorCompiler>[0]) => {
+    const validate = validatorCompiler(route);
+    return route.httpPart === 'body' ? (data: unknown) => validate(data ?? undefined) : validate;
+  });
   app.setSerializerCompiler(serializerCompiler);
 
   await app.register(helmet, { contentSecurityPolicy: config.isProduction, crossOriginResourcePolicy: { policy: 'same-site' } });
   await app.register(cors, { origin: [config.PUBLIC_WEB_ORIGIN], credentials: true, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'X-Requested-With', 'X-Approval-Id', 'Authorization', 'Last-Event-ID'] });
   await app.register(cookie, { secret: config.appSecret });
-  await app.register(rateLimit, { max: config.RATE_LIMIT_MAX, timeWindow: config.RATE_LIMIT_WINDOW_MS, allowList: config.isProduction ? [] : ['127.0.0.1', '::1'] });
+  // req.ip is undefined once the client socket is gone (aborted/proxied request); the default key generator would throw
+  await app.register(rateLimit, { max: config.RATE_LIMIT_MAX, timeWindow: config.RATE_LIMIT_WINDOW_MS, allowList: config.isProduction ? [] : ['127.0.0.1', '::1'], keyGenerator: (req) => (req.ip ? normalizeIP(req.ip) : 'unknown-ip') });
   await app.register(multipart, { limits: { fileSize: config.UPLOAD_MAX_BYTES_PRIVATE, files: 1 } });
   await app.register(websocket);
   await app.register(swagger, {

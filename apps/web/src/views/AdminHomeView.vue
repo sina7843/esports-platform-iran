@@ -29,10 +29,14 @@ const loads = [reviews, ids, apps, affs, tickets, approvals, dead, health];
 const refreshing = ref(false);
 const lastAt = ref(new Date().toISOString());
 async function refresh(toast = true) {
+  if (refreshing.value) return;
   refreshing.value = true;
-  await Promise.all(loads.map((l) => l.load()));
-  lastAt.value = new Date().toISOString();
-  refreshing.value = false;
+  try {
+    await Promise.all(loads.map((l) => l.load()));
+    lastAt.value = new Date().toISOString();
+  } finally {
+    refreshing.value = false;
+  }
   if (toast) push({ tone: 'success', message: t('adminHome.refreshed'), duration: 4000 });
 }
 let timer: ReturnType<typeof setInterval> | undefined;

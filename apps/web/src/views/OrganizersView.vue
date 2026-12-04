@@ -7,6 +7,7 @@ import { stateLabel, t } from '../i18n';
 import { session } from '../session';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
+import { textError } from '../validators';
 
 /**
  * Spec docs/redesign/03-specs/organizers.md — ADM-002/003/004: verified organizers and the application any user can
@@ -23,11 +24,13 @@ const form = ref({ organizationId: '', description: '', experience: '' });
 const touched = ref(false);
 const busy = ref(false);
 const failure = ref('');
-const orgErr = computed(() => (touched.value && !form.value.organizationId.trim() ? t('og.orgErr') : undefined));
-const descErr = computed(() => (touched.value && form.value.description.trim().length < 20 ? t('og.descErr') : undefined));
+// OrganizerApplicationSchema: organizationId 1–64, description 20–4000, experience ≤ 4000
+const orgErr = computed(() => (touched.value ? (!form.value.organizationId.trim() ? t('og.orgErr') : textError(form.value.organizationId, 1, 64)) : undefined));
+const descErr = computed(() => (touched.value ? (form.value.description.trim().length < 20 ? t('og.descErr') : textError(form.value.description, 20, 4000)) : undefined));
+const expErr = computed(() => (touched.value ? textError(form.value.experience, 0, 4000) : undefined));
 async function submit() {
   touched.value = true;
-  if (orgErr.value || descErr.value) return;
+  if (busy.value || orgErr.value || descErr.value || expErr.value) return;
   busy.value = true;
   failure.value = '';
   try {
@@ -75,7 +78,7 @@ async function submit() {
             <form class="k-stack" novalidate @submit.prevent="submit">
               <QTextField id="ap-org" v-model="form.organizationId" :label="t('org.applyOrg')" required ltr :error="orgErr" />
               <QTextField id="ap-desc" v-model="form.description" :label="t('org.description')" required multiline :rows="4" :error="descErr" />
-              <QTextField id="ap-exp" v-model="form.experience" :label="t('org.experience')" multiline :rows="3" />
+              <QTextField id="ap-exp" v-model="form.experience" :label="t('org.experience')" multiline :rows="3" :max-length="4000" :error="expErr" />
               <QAlert v-if="failure" tone="danger">{{ failure }}</QAlert>
               <div><QButton type="submit" variant="primary" icon="send" :loading="busy">{{ t('org.submit') }}</QButton></div>
             </form>

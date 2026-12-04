@@ -12,6 +12,8 @@ import { startPayment } from '../payment';
 import { session } from '../session';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
+import { RegistrationUpdateSchema, SubscriptionCreateSchema, SubstitutionSchema } from '@esp/contracts';
+import { clean, cleanOrNull, contractErrors } from '../validators';
 
 /** template alias (vue-tsc mis-types direct use of this import inside template arrow functions) */
 const call: typeof esp03 = esp03;
@@ -25,7 +27,10 @@ const failure = ref<ApiClientError | null>(null);
 const notice = ref('');
 const meId = computed(() => session.me?.principal.id ?? '');
 
+const busy = ref(false);
 async function act(fn: () => Promise<unknown>, msg = '✓') {
+  if (busy.value) return;
+  busy.value = true;
   failure.value = null;
   notice.value = '';
   try {
@@ -34,6 +39,8 @@ async function act(fn: () => Promise<unknown>, msg = '✓') {
     await load();
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
 const myRosterStatus = (r: Registration) => r.roster.find((m) => m.principalId === meId.value)?.status;
@@ -51,12 +58,39 @@ function confirmWithdraw() {
 // REG-007 edit until the deadline; ROS-004/005 substitutions (rules and season cap enforced by the server)
 const edits = reactive<Record<string, Record<string, string>>>({});
 const editOf = (r: Registration) => (edits[r.id] ??= Object.fromEntries(Object.entries(r.formAnswers ?? {}).map(([k, v]) => [k, String(v ?? '')])));
-// inputs are text; send each answer back with its original type
+// inputs are text; send each answer back with its original type (numbers are digit-normalised and must parse)
 const editPayload = (r: Registration) =>
-  Object.fromEntries(Object.entries(editOf(r)).map(([k, v]) => [k, typeof r.formAnswers[k] === 'number' ? Number(v) : typeof r.formAnswers[k] === 'boolean' ? v === 'true' : v]));
+  Object.fromEntries(Object.entries(editOf(r)).map(([k, v]) => {
+    const orig = r.formAnswers[k];
+    if (typeof orig === 'number') { const n = clean(v) === '' ? NaN : Number(clean(v)); return [k, Number.isFinite(n) ? n : v]; }
+    return [k, typeof orig === 'boolean' ? v === 'true' : v.trim()];
+  }));
+// client-side mirrors of PATCH /registrations/:id (RegistrationUpdateSchema), POST substitutions (SubstitutionSchema), POST /subscriptions (SubscriptionCreateSchema)
+const tried = reactive<Record<string, boolean>>({});
+const editErrs = (r: Registration): Record<string, string> => {
+  if (!tried[`e${r.id}`]) return {};
+  const body = { formAnswers: editPayload(r), expectedVersion: r.version };
+  const out = contractErrors(RegistrationUpdateSchema, body);
+  for (const [k, orig] of Object.entries(r.formAnswers ?? {})) if (typeof orig === 'number' && typeof body.formAnswers[k] !== 'number') out[`formAnswers.${k}`] = t('fv.format');
+  return out;
+};
+function submitEdit(r: Registration) {
+  tried[`e${r.id}`] = true;
+  if (busy.value || Object.keys(editErrs(r)).length) return;
+  return act(() => call.editRegistration(r.id, { formAnswers: editPayload(r), expectedVersion: r.version }));
+}
 const plan = reactive({ plan: 'player_pro', holderRef: '' });
 const subs = reactive<Record<string, { kind: string; out: string; in: string; reason: string }>>({});
 const subOf = (r: Registration) => (subs[r.id] ??= { kind: 'regular', out: '', in: '', reason: '' });
+const subBody = (r: Registration) => ({ kind: subOf(r).kind, outPrincipalId: subOf(r).out, inPrincipalId: clean(subOf(r).in), matchId: null, reason: cleanOrNull(subOf(r).reason), approvalId: null });
+const subErrs = (r: Registration) => (tried[`s${r.id}`] ? contractErrors(SubstitutionSchema, subBody(r)) : {});
+function submitSub(r: Registration) {
+  tried[`s${r.id}`] = true;
+  if (busy.value || Object.keys(subErrs(r)).length) return;
+  return act(() => call.substitute(r.id, subBody(r)), t('reg.substituted'));
+}
+const planBody = () => ({ plan: plan.plan, holderRef: plan.plan === 'player_pro' ? meId.value : clean(plan.holderRef), autoRenew: false });
+const planErrs = computed(() => (tried['plan'] ? contractErrors(SubscriptionCreateSchema, planBody()) : {}));
 const pay = (orderId: string) => act(() => startPayment(orderId));
 const receiptOf = (o: Order) => `/payments/return?order=${encodeURIComponent(o.id)}`;
 const { push } = useToast();
@@ -70,7 +104,12 @@ const facts = (r: Registration) => [
 ];
 const SUB_KINDS = ['regular', 'between_maps', 'emergency'];
 const PLANS = ['player_pro', 'team_pro', 'organizer_pro'];
-const buy = () => act(async () => { const r = await call.subscribe(plan.plan, plan.plan === 'player_pro' ? meId.value : plan.holderRef); await startPayment(r.orderId); });
+const buy = () => {
+  tried['plan'] = true;
+  if (busy.value || Object.keys(planErrs.value).length) return;
+  const b = planBody();
+  return act(async () => { const r = await call.subscribe(b.plan, b.holderRef); await startPayment(r.orderId); });
+};
 </script>
 
 <template>
@@ -117,20 +156,20 @@ const buy = () => act(async () => { const r = await call.subscribe(plan.plan, pl
                 </details>
                 <details v-if="Object.keys(r.formAnswers ?? {}).length && ['draft', 'incomplete', 'awaiting_review', 'awaiting_payment'].includes(r.state)" class="p-regs-more">
                   <summary>{{ t('reg.edit') }}</summary>
-                  <form class="k-stack" novalidate @submit.prevent="act(() => call.editRegistration(r.id, { formAnswers: editPayload(r), expectedVersion: r.version }))">
-                    <QTextField v-for="(_, k) in r.formAnswers" :id="`ed-${r.id}-${k}`" :key="k" v-model="editOf(r)[k]" :label="String(k)" />
+                  <form class="k-stack" novalidate @submit.prevent="submitEdit(r)">
+                    <QTextField v-for="(_, k) in r.formAnswers" :id="`ed-${r.id}-${k}`" :key="k" v-model="editOf(r)[k]" :label="String(k)" :error="editErrs(r)[`formAnswers.${k}`]" />
                     <p class="p-regs-muted">{{ t('reg.editHint') }}</p>
-                    <div><QButton type="submit" variant="secondary" size="sm">{{ t('mgmt.save') }}</QButton></div>
+                    <div><QButton type="submit" variant="secondary" size="sm" :loading="busy">{{ t('mgmt.save') }}</QButton></div>
                   </form>
                 </details>
                 <details v-if="r.kind === 'team' && r.state === 'confirmed'" class="p-regs-more">
                   <summary>{{ t('reg.substitution') }}</summary>
-                  <form class="p-regs-sub" novalidate @submit.prevent="act(() => call.substitute(r.id, { kind: subOf(r).kind, outPrincipalId: subOf(r).out, inPrincipalId: subOf(r).in, reason: subOf(r).reason || null }), t('reg.substituted'))">
+                  <form class="p-regs-sub" novalidate @submit.prevent="submitSub(r)">
                     <QSelect :id="`sb-k-${r.id}`" v-model="subOf(r).kind" :label="t('mgmt.kind')" :options="SUB_KINDS.map((k) => ({ value: k, label: t(`reg.sub.${k}` as never) }))" />
-                    <QSelect :id="`sb-o-${r.id}`" v-model="subOf(r).out" :label="t('reg.subOut')" :options="r.roster.filter((x) => x.status === 'confirmed').map((m) => ({ value: m.principalId, label: m.displayName }))" />
-                    <QTextField :id="`sb-i-${r.id}`" v-model="subOf(r).in" :label="t('reg.subIn')" ltr />
-                    <QTextField :id="`sb-r-${r.id}`" v-model="subOf(r).reason" :label="t('evm.reason')" />
-                    <QButton type="submit" variant="secondary" size="sm" :disabled="!subOf(r).out || !subOf(r).in">{{ t('reg.substitute') }}</QButton>
+                    <QSelect :id="`sb-o-${r.id}`" v-model="subOf(r).out" :label="t('reg.subOut')" :error="subErrs(r).outPrincipalId" :options="r.roster.filter((x) => x.status === 'confirmed').map((m) => ({ value: m.principalId, label: m.displayName }))" />
+                    <QTextField :id="`sb-i-${r.id}`" v-model="subOf(r).in" :label="t('reg.subIn')" ltr :error="subErrs(r).inPrincipalId" />
+                    <QTextField :id="`sb-r-${r.id}`" v-model="subOf(r).reason" :label="t('evm.reason')" :error="subErrs(r).reason" />
+                    <QButton type="submit" variant="secondary" size="sm" :loading="busy">{{ t('reg.substitute') }}</QButton>
                   </form>
                   <p class="p-regs-muted">{{ t('reg.subHint') }}</p>
                 </details>
@@ -172,8 +211,8 @@ const buy = () => act(async () => { const r = await call.subscribe(plan.plan, pl
               </ul>
               <form class="p-regs-sub" novalidate @submit.prevent="buy">
                 <QSelect id="sub-p" v-model="plan.plan" :label="t('fin.plan')" :options="PLANS.map((p) => ({ value: p, label: t(`fin.plan.${p}` as never) }))" />
-                <QTextField v-if="plan.plan !== 'player_pro'" id="sub-h" v-model="plan.holderRef" :label="plan.plan === 'team_pro' ? t('fin.teamId') : t('evm.org')" ltr />
-                <QButton type="submit" variant="green" icon="wallet" :disabled="plan.plan !== 'player_pro' && !plan.holderRef">{{ t('fin.buySubscription') }}</QButton>
+                <QTextField v-if="plan.plan !== 'player_pro'" id="sub-h" v-model="plan.holderRef" :label="plan.plan === 'team_pro' ? t('fin.teamId') : t('evm.org')" ltr :error="planErrs.holderRef" />
+                <QButton type="submit" variant="green" icon="wallet" :loading="busy">{{ t('fin.buySubscription') }}</QButton>
               </form>
             </div>
           </QCard>

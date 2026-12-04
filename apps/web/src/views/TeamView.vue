@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { TeamRoles } from '@esp/contracts';
+import { TeamInviteSchema, TeamRoles } from '@esp/contracts';
 import {
   QButton, QCard, QConfirmDialog, QContainer, QDataState, QIcon, QProfileHeader, QRosterList, QSection, QSelect, QStatTile, QTextField, fa, formatJalali, useToast,
 } from '@esp/ui';
@@ -13,6 +13,7 @@ import { toClientError } from '../errors';
 import { honorLabel, t, type MessageKey } from '../i18n';
 import { session } from '../session';
 import { useDataState } from '../useDataState';
+import { clean, contractErrors } from '../validators';
 
 /** TEAM-001/003/004/006/007: public team page; management actions are shown to members and enforced by the server. */
 const route = useRoute();
@@ -42,7 +43,10 @@ const inviteRoles = TeamRoles.filter((r) => r !== 'owner');
 
 const invitee = ref('');
 const role = ref<string>('player');
+const busy = ref(false);
 async function act(fn: () => Promise<unknown>, ok = '') {
+  if (busy.value) return;
+  busy.value = true;
   actionError.value = null;
   notice.value = '';
   try {
@@ -51,11 +55,20 @@ async function act(fn: () => Promise<unknown>, ok = '') {
     await load();
   } catch (e) {
     actionError.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
-const invite = () => act(() => esp02.invite(String(route.params['id']), invitee.value.trim(), role.value), t('teams.invited'));
+// client-side mirror of POST /teams/:id/invitations (TeamInviteSchema: principalId 1-64, role without owner)
+const inviteTried = ref(false);
+const inviteErrs = computed(() => (inviteTried.value ? contractErrors(TeamInviteSchema, { principalId: clean(invitee.value), role: role.value, message: null }) : {}));
+const invite = () => {
+  inviteTried.value = true;
+  if (busy.value || Object.keys(inviteErrs.value).length) return;
+  return act(() => esp02.invite(String(route.params['id']), clean(invitee.value), role.value), t('teams.invited')).then(() => { if (!actionError.value) { inviteTried.value = false; invitee.value = ''; } });
+};
 const kickReason = ref('');
-const kick = (pid: string) => act(() => esp02.kick(String(route.params['id']), pid, kickReason.value || ''));
+const kick = (pid: string) => act(() => esp02.kick(String(route.params['id']), pid, kickReason.value.trim().slice(0, 500))); // MembershipEndSchema reason <= 500
 const leave = () => act(() => esp02.leaveTeam(String(route.params['id'])));
 const joinRole = ref('player');
 const requestJoin = () => act(() => esp02.joinRequest(String(route.params['id']), joinRole.value, null), t('mgmt.requested'));
@@ -130,9 +143,9 @@ const kickable = (id: string | number | undefined) => {
           <QSection v-if="canManage" id="invite" small :title="t('teams.invite')">
             <QCard>
               <form class="p-team-form" novalidate @submit.prevent="invite">
-                <QTextField id="inv-p" v-model="invitee" :label="t('teams.invitePrincipal')" ltr />
+                <QTextField id="inv-p" v-model="invitee" :label="t('teams.invitePrincipal')" ltr :error="inviteErrs.principalId" />
                 <QSelect id="inv-r" v-model="role" :label="t('teams.role')" :options="roleOptions(inviteRoles)" />
-                <QButton type="submit" variant="primary" icon="send" :disabled="!invitee.trim()">{{ t('teams.invite') }}</QButton>
+                <QButton type="submit" variant="primary" icon="send" :loading="busy">{{ t('teams.invite') }}</QButton>
               </form>
             </QCard>
           </QSection>
@@ -144,7 +157,7 @@ const kickable = (id: string | number | undefined) => {
             <form class="k-stack" novalidate @submit.prevent="requestJoin">
               <h2 class="h4 p-team-h">{{ t('mgmt.requestJoin') }}</h2>
               <QSelect id="join-role" v-model="joinRole" :label="t('teams.role')" :options="roleOptions(['player', 'substitute', 'captain', 'coach', 'analyst'])" />
-              <div><QButton type="submit" variant="green" icon="send">{{ t('mgmt.requestJoin') }}</QButton></div>
+              <div><QButton type="submit" variant="green" icon="send" :loading="busy">{{ t('mgmt.requestJoin') }}</QButton></div>
             </form>
           </QCard>
           <QCard v-if="team.pastMembers.length">

@@ -8,6 +8,7 @@ import { esp03 as esp03Api } from '../api/esp03';
 import { toClientError } from '../errors';
 import { stateLabel, t } from '../i18n';
 import { useLoad } from '../useLoad';
+import { clean, compact, intError, textError, toInt } from '../validators';
 /** USR-010 (account reviews, never auto-merged) and ADM-002/004 (organizer application review) for staff. */
 const reviews = useLoad(() => esp02.accountReviews());
 const apps = useLoad(() => esp02.organizerApplications());
@@ -22,7 +23,10 @@ const affNote = reactive<Record<string, string>>({});
 // evidence opens through a short-lived signed link; access to the private file is checked by the server
 const openEvidence = (fileId: string) => staff(async () => void window.open((await api.fileLink(fileId)).url, '_blank', 'noopener'));
 const notice = ref('');
+const busy = ref(false);
 async function staff(fn: () => Promise<unknown>, reload?: () => Promise<void>) {
+  if (busy.value) return;
+  busy.value = true;
   failure.value = null;
   notice.value = '';
   try {
@@ -31,46 +35,87 @@ async function staff(fn: () => Promise<unknown>, reload?: () => Promise<void>) {
     await reload?.();
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
+// inline message for a free-text note that is only checked once the staff member has typed something
+const typed = (v: string | undefined, min: number, max: number) => (v?.trim() ? textError(v, min, max) : undefined);
+const bad = (v: string | undefined, min: number, max: number) => !!textError(v, min, max);
 const modReason = reactive<Record<string, string>>({});
-const moderate = (id: string, action: 'hide' | 'unhide') => staff(() => esp02.moderateRating(id, action, modReason[id] ?? ''), ratings.load);
+const moderate = (id: string, action: 'hide' | 'unhide') => staff(() => esp02.moderateRating(id, action, (modReason[id] ?? '').trim()), ratings.load);
 const verifyId = (id: string) => staff(() => esp02.verifyGameIdentity(id), pendingIds.load);
 const level = reactive({ principalId: '', gameId: '', value: '' });
-const setLevel = () => staff(() => esp02.setVerifiedLevel(level.principalId.trim(), level.gameId.trim(), level.value.trim() || null));
+// mirror of POST /admin/players/:id/verified-level (gameId 1–64, value 1–40 or empty to clear)
+const levelTried = ref(false);
+const levelErrs = computed(() => (levelTried.value ? compact({ principalId: textError(level.principalId, 1, 64), gameId: textError(level.gameId, 1, 64), value: textError(level.value, 0, 40) }) : {}));
+async function setLevel() {
+  levelTried.value = true;
+  if (busy.value || Object.keys(levelErrs.value).length) return;
+  await staff(() => esp02.setVerifiedLevel(clean(level.principalId), clean(level.gameId), clean(level.value) || null));
+}
 const badge = reactive({ kind: 'identity', principalId: '', referenceText: '', organizationId: '', position: '' });
-const issueBadge = () =>
-  staff(() =>
+// mirror of POST /admin/badges (identity: referenceText 1–200; org_position: organization + position 1–60)
+const badgeTried = ref(false);
+const badgeErrs = computed(() => (badgeTried.value ? compact({
+  principalId: textError(badge.principalId, 1, 64),
+  referenceText: badge.kind === 'identity' ? textError(badge.referenceText, 1, 200) : undefined,
+  organizationId: badge.kind === 'identity' ? undefined : textError(badge.organizationId, 1, 64),
+  position: badge.kind === 'identity' ? undefined : textError(badge.position, 1, 60),
+}) : {}));
+async function issueBadge() {
+  badgeTried.value = true;
+  if (busy.value || Object.keys(badgeErrs.value).length) return;
+  await staff(() =>
     esp02.issueBadge(
       badge.kind === 'identity'
-        ? { kind: 'identity', principalId: badge.principalId.trim(), referenceText: badge.referenceText.trim(), expiresAt: null }
-        : { kind: 'org_position', principalId: badge.principalId.trim(), organizationId: badge.organizationId.trim(), position: badge.position.trim(), expiresAt: null },
+        ? { kind: 'identity', principalId: clean(badge.principalId), referenceText: badge.referenceText.trim(), expiresAt: null }
+        : { kind: 'org_position', principalId: clean(badge.principalId), organizationId: clean(badge.organizationId), position: badge.position.trim(), expiresAt: null },
     ),
   );
+}
 
 const notes = reactive<Record<string, string>>({});
 async function decide(id: string, decision: string, version: number) {
+  if (busy.value || bad(notes[id], 3, 1000)) return;
+  busy.value = true;
   failure.value = null;
   try {
-    await esp02.decideReview(id, decision, notes[id] ?? '', version);
+    await esp02.decideReview(id, decision, (notes[id] ?? '').trim(), version);
     await reviews.load();
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
 
 const appForm = reactive<Record<string, { action: string; note: string; level: string; maxEvents: string; maxCapacity: string; paid: boolean }>>({});
 const form = (id: string) => (appForm[id] ??= { action: 'start_review', note: '', level: 'basic', maxEvents: '2', maxCapacity: '64', paid: false });
+// mirror of POST /organizers/applications/:id/review (note 1–2000; approve needs level + limits 0–1000 / 0–100000)
+const appTried = reactive<Record<string, boolean>>({});
+const appErrs = (id: string) => {
+  if (!appTried[id]) return {} as Record<string, string>;
+  const f = form(id);
+  const ap = f.action === 'approve';
+  return compact({ note: textError(f.note, 1, 2000), maxEvents: ap ? intError(f.maxEvents, 0, 1000) : undefined, maxCapacity: ap ? intError(f.maxCapacity, 0, 100000) : undefined });
+};
 async function review(id: string, version: number) {
+  appTried[id] = true;
+  if (busy.value || Object.keys(appErrs(id)).length) return;
+  busy.value = true;
   failure.value = null;
   const f = form(id);
-  const body: Record<string, unknown> = { action: f.action, note: f.note, expectedVersion: version };
-  if (f.action === 'approve') Object.assign(body, { level: f.level, limits: { maxActiveEvents: Number(f.maxEvents), maxCapacityPerEvent: Number(f.maxCapacity), paidEventsAllowed: f.paid } });
+  const body: Record<string, unknown> = { action: f.action, note: f.note.trim(), expectedVersion: version };
+  if (f.action === 'approve') Object.assign(body, { level: f.level, limits: { maxActiveEvents: toInt(f.maxEvents, 0, 1000), maxCapacityPerEvent: toInt(f.maxCapacity, 0, 100000), paidEventsAllowed: f.paid } });
   try {
     await esp02.reviewOrganizer(id, body);
+    appTried[id] = false;
     await apps.load();
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
 const { push } = useToast();
@@ -107,10 +152,10 @@ const LEVELS = ['basic', 'trusted', 'partner'].map((a) => ({ value: a, label: a 
                   <p class="p-rv-p">{{ t('reviews.reason') }}: <bdi>{{ r.reason }}</bdi></p>
                   <p class="p-rv-muted">{{ formatJalali(r.createdAt) }}</p>
                   <template v-if="r.state === 'open'">
-                    <QTextField :id="`n-${r.id}`" v-model="notes[r.id]" :label="t('org.note')" />
+                    <QTextField :id="`n-${r.id}`" v-model="notes[r.id]" :label="t('org.note')" :error="typed(notes[r.id], 3, 1000)" />
                     <div class="k-row">
-                      <QButton size="sm" variant="green" :disabled="!notes[r.id]" @click="decide(r.id, 'resolved_distinct', r.version)">{{ t('reviews.distinct') }}</QButton>
-                      <QButton size="sm" variant="secondary" :disabled="!notes[r.id]" @click="decide(r.id, 'resolved_merged_manually', r.version)">{{ t('reviews.mergedManually') }}</QButton>
+                      <QButton size="sm" variant="green" :disabled="busy || bad(notes[r.id], 3, 1000)" @click="decide(r.id, 'resolved_distinct', r.version)">{{ t('reviews.distinct') }}</QButton>
+                      <QButton size="sm" variant="secondary" :disabled="busy || bad(notes[r.id], 3, 1000)" @click="decide(r.id, 'resolved_merged_manually', r.version)">{{ t('reviews.mergedManually') }}</QButton>
                     </div>
                   </template>
                 </div>
@@ -124,7 +169,7 @@ const LEVELS = ['basic', 'trusted', 'partner'].map((a) => ({ value: a, label: a 
               <ul class="p-rv-rows">
                 <li v-for="g in pendingIds.data.value!.items" :key="g.id">
                   <span><code class="q-mono q-ltr">{{ g.principalId }}</code> · <bdi class="q-ltr">{{ g.gameId }} · {{ g.platform }}</bdi> · <code class="q-mono q-ltr">{{ g.value }}</code> <QStatusBadge :state="g.verification.state" /></span>
-                  <QButton v-if="g.verification.state !== 'disputed'" size="sm" variant="green" @click="verifyId(g.id)">{{ t('adm.verify') }}</QButton>
+                  <QButton v-if="g.verification.state !== 'disputed'" size="sm" variant="green" :disabled="busy" @click="verifyId(g.id)">{{ t('adm.verify') }}</QButton>
                 </li>
               </ul>
             </QCard>
@@ -134,23 +179,23 @@ const LEVELS = ['basic', 'trusted', 'partner'].map((a) => ({ value: a, label: a 
             <QCard>
               <form class="k-stack" novalidate @submit.prevent="setLevel">
                 <h2 class="h4 p-rv-p">{{ t('adm.verifyLevel') }}</h2>
-                <QTextField id="vl-p" v-model="level.principalId" :label="t('adm.principal')" required ltr />
-                <QTextField id="vl-g" v-model="level.gameId" :label="t('adm.gameId')" required ltr />
-                <QTextField id="vl-v" v-model="level.value" :label="t('adm.value')" />
-                <div><QButton type="submit" variant="green" :disabled="!level.principalId || !level.gameId">{{ t('mgmt.save') }}</QButton></div>
+                <QTextField id="vl-p" v-model="level.principalId" :label="t('adm.principal')" required ltr :error="levelErrs.principalId" />
+                <QTextField id="vl-g" v-model="level.gameId" :label="t('adm.gameId')" required ltr :error="levelErrs.gameId" />
+                <QTextField id="vl-v" v-model="level.value" :label="t('adm.value')" :error="levelErrs.value" />
+                <div><QButton type="submit" variant="green" :loading="busy">{{ t('mgmt.save') }}</QButton></div>
               </form>
             </QCard>
             <QCard>
               <form class="k-stack" novalidate @submit.prevent="issueBadge">
                 <h2 class="h4 p-rv-p">{{ t('adm.badge') }}</h2>
                 <QSelect id="bd-k" v-model="badge.kind" :label="t('adm.badgeKind')" :options="[{ value: 'identity', label: t('badge.identity') }, { value: 'org_position', label: t('badge.org_position') }]" />
-                <QTextField id="bd-p" v-model="badge.principalId" :label="t('adm.principal')" required ltr />
-                <QTextField v-if="badge.kind === 'identity'" id="bd-r" v-model="badge.referenceText" :label="t('adm.reference')" />
+                <QTextField id="bd-p" v-model="badge.principalId" :label="t('adm.principal')" required ltr :error="badgeErrs.principalId" />
+                <QTextField v-if="badge.kind === 'identity'" id="bd-r" v-model="badge.referenceText" :label="t('adm.reference')" required :error="badgeErrs.referenceText" />
                 <template v-else>
-                  <QTextField id="bd-o" v-model="badge.organizationId" :label="t('teams.orgId')" ltr />
-                  <QTextField id="bd-pos" v-model="badge.position" :label="t('teams.role')" />
+                  <QTextField id="bd-o" v-model="badge.organizationId" :label="t('teams.orgId')" required ltr :error="badgeErrs.organizationId" />
+                  <QTextField id="bd-pos" v-model="badge.position" :label="t('teams.role')" required :error="badgeErrs.position" />
                 </template>
-                <div><QButton type="submit" variant="green" icon="award" :disabled="!badge.principalId">{{ t('adm.badge') }}</QButton></div>
+                <div><QButton type="submit" variant="green" icon="award" :loading="busy">{{ t('adm.badge') }}</QButton></div>
               </form>
             </QCard>
           </div>
@@ -165,8 +210,8 @@ const LEVELS = ['basic', 'trusted', 'partner'].map((a) => ({ value: a, label: a 
                     <p class="p-rv-p"><bdi>{{ r.comment }}</bdi></p>
                   </div>
                   <span class="k-row">
-                    <QTextField :id="`mr-${r.id}`" v-model="modReason[r.id]" :label="t('adm.reason')" hide-label :placeholder="t('adm.reason')" />
-                    <QButton size="sm" :variant="r.state === 'hidden' ? 'secondary' : 'danger'" :disabled="(modReason[r.id] ?? '').length < 5" @click="moderate(r.id, r.state === 'hidden' ? 'unhide' : 'hide')">{{ r.state === 'hidden' ? t('adm.unhide') : t('adm.hide') }}</QButton>
+                    <QTextField :id="`mr-${r.id}`" v-model="modReason[r.id]" :label="t('adm.reason')" hide-label :placeholder="t('adm.reason')" :error="typed(modReason[r.id], 5, 1000)" />
+                    <QButton size="sm" :variant="r.state === 'hidden' ? 'secondary' : 'danger'" :disabled="busy || bad(modReason[r.id], 5, 1000)" @click="moderate(r.id, r.state === 'hidden' ? 'unhide' : 'hide')">{{ r.state === 'hidden' ? t('adm.unhide') : t('adm.hide') }}</QButton>
                   </span>
                 </li>
               </ul>
@@ -185,13 +230,13 @@ const LEVELS = ['basic', 'trusted', 'partner'].map((a) => ({ value: a, label: a 
                     <template v-if="form(a.id).action === 'approve'">
                       <QSelect :id="`l-${a.id}`" v-model="form(a.id).level" :label="t('org.level')" :options="LEVELS" />
                       <div class="p-rv-grid">
-                        <QTextField :id="`me-${a.id}`" v-model="form(a.id).maxEvents" :label="t('org.maxEvents')" type="number" ltr />
-                        <QTextField :id="`mc-${a.id}`" v-model="form(a.id).maxCapacity" :label="t('org.maxCapacity')" type="number" ltr />
+                        <QTextField :id="`me-${a.id}`" v-model="form(a.id).maxEvents" :label="t('org.maxEvents')" input-mode="numeric" ltr :error="appErrs(a.id).maxEvents" />
+                        <QTextField :id="`mc-${a.id}`" v-model="form(a.id).maxCapacity" :label="t('org.maxCapacity')" input-mode="numeric" ltr :error="appErrs(a.id).maxCapacity" />
                       </div>
                       <QCheckbox :model-value="form(a.id).paid" :label="t('org.paidAllowed')" @update:model-value="(v) => (form(a.id).paid = !!v)" />
                     </template>
-                    <QTextField :id="`no-${a.id}`" v-model="form(a.id).note" :label="t('org.note')" required />
-                    <div><QButton type="submit" :variant="form(a.id).action === 'reject' ? 'danger' : 'green'" :disabled="!form(a.id).note">{{ t('org.submit') }}</QButton></div>
+                    <QTextField :id="`no-${a.id}`" v-model="form(a.id).note" :label="t('org.note')" required :error="appErrs(a.id).note" />
+                    <div><QButton type="submit" :variant="form(a.id).action === 'reject' ? 'danger' : 'green'" :loading="busy">{{ t('org.submit') }}</QButton></div>
                   </form>
                 </div>
               </QCard>
@@ -206,10 +251,10 @@ const LEVELS = ['basic', 'trusted', 'partner'].map((a) => ({ value: a, label: a 
                   <RouterLink :to="`/events/${a.eventId}`" class="p-rv-link"><bdi>{{ a.name }}</bdi></RouterLink>
                   <p class="p-rv-p">{{ t(`evm.aff.${a.affiliation.kind}` as never) }}: <bdi>{{ a.affiliation.body }}</bdi></p>
                   <div><QButton size="sm" variant="ghost" icon="file" @click="openEvidence(a.affiliation.evidenceFileId)">{{ t('evm.affEvidence') }}</QButton></div>
-                  <QTextField :id="`afn-${a.eventId}`" v-model="affNote[a.eventId]" :label="t('evm.reason')" />
+                  <QTextField :id="`afn-${a.eventId}`" v-model="affNote[a.eventId]" :label="t('evm.reason')" :error="typed(affNote[a.eventId], 5, 1000)" />
                   <div class="k-row">
-                    <QButton size="sm" variant="green" :disabled="(affNote[a.eventId] ?? '').length < 5" @click="staff(() => esp03.decideAffiliation(a.eventId, 'verify', affNote[a.eventId] ?? ''), affs.load)">{{ t('evm.affVerify') }}</QButton>
-                    <QButton size="sm" variant="danger" :disabled="(affNote[a.eventId] ?? '').length < 5" @click="staff(() => esp03.decideAffiliation(a.eventId, 'reject', affNote[a.eventId] ?? ''), affs.load)">{{ t('evm.reject') }}</QButton>
+                    <QButton size="sm" variant="green" :disabled="busy || bad(affNote[a.eventId], 5, 1000)" @click="staff(() => esp03.decideAffiliation(a.eventId, 'verify', (affNote[a.eventId] ?? '').trim()), affs.load)">{{ t('evm.affVerify') }}</QButton>
+                    <QButton size="sm" variant="danger" :disabled="busy || bad(affNote[a.eventId], 5, 1000)" @click="staff(() => esp03.decideAffiliation(a.eventId, 'reject', (affNote[a.eventId] ?? '').trim()), affs.load)">{{ t('evm.reject') }}</QButton>
                   </div>
                 </div>
               </QCard>

@@ -10,6 +10,7 @@ import { t } from '../i18n';
 import { resetSession, session } from '../session';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
+import { clean } from '../validators';
 
 /** USR-009 (2FA, devices), ADM-012/DATA-006 (export, delete with anonymization). */
 const router = useRouter();
@@ -19,6 +20,7 @@ const notice = ref('');
 const busy = ref(false);
 
 async function run(fn: () => Promise<unknown>, ok = '') {
+  if (busy.value) return; // one request at a time (no double submit)
   busy.value = true;
   failure.value = null;
   notice.value = '';
@@ -35,16 +37,25 @@ async function run(fn: () => Promise<unknown>, ok = '') {
 const setup = ref<{ secret: string; recoveryCodes: string[] } | null>(null);
 const code = ref('');
 const startSetup = () => run(async () => (setup.value = await esp02.totpSetup()));
-const confirmSetup = () => run(async () => { await esp02.totpConfirm(code.value); setup.value = null; code.value = ''; await mfa.load(); });
-const stepUp = () => run(async () => { await esp02.stepUp(code.value); code.value = ''; await mfa.load(); });
+// TotpCodeSchema: 6 digits (Persian/Arabic digits normalised)
+const codeOk = computed(() => /^\d{6}$/.test(clean(code.value)));
+const confirmSetup = () => codeOk.value && run(async () => { await esp02.totpConfirm(clean(code.value)); setup.value = null; code.value = ''; await mfa.load(); });
+const stepUp = () => codeOk.value && run(async () => { await esp02.stepUp(clean(code.value)); code.value = ''; await mfa.load(); });
 const logoutOthers = () => run(() => esp02.logoutOthers(), t('security.loggedOutOthers'));
 
 const reauthSent = ref(false);
 const reauthCode = ref('');
 const sendReauth = () => run(async () => { await esp02.reauthRequest(); reauthSent.value = true; });
+// OtpCodeSchema: 4–8 digits
+const reauthTried = ref(false);
+const reauthErr = computed(() => (reauthTried.value && !/^\d{4,8}$/.test(clean(reauthCode.value)) ? (reauthCode.value.trim() ? t('fv.format') : t('fv.required')) : undefined));
+function askDelete() {
+  reauthTried.value = true;
+  if (!reauthErr.value) confirmingDelete.value = true;
+}
 const deleteAccount = () =>
   run(async () => {
-    await esp02.reauthVerify(reauthCode.value);
+    await esp02.reauthVerify(clean(reauthCode.value));
     await esp02.deleteAccount();
     resetSession();
     await router.replace('/');
@@ -93,7 +104,7 @@ const onCode = (v: string | undefined) => { code.value = v ?? ''; };
             </div>
             <form v-if="setup || (mfa.data.value.enabled && !mfa.data.value.sessionVerified)" class="k-stack" novalidate @submit.prevent="setup ? confirmSetup() : stepUp()">
               <QOtpInput :model-value="code" :length="6" :label="setup ? t('security.confirm') : t('security.stepUp')" hide-resend @update:model-value="onCode" />
-              <div><QButton type="submit" variant="primary" :loading="busy" :disabled="code.length < 6">{{ setup ? t('security.confirm') : t('security.stepUp') }}</QButton></div>
+              <div><QButton type="submit" variant="primary" :loading="busy" :disabled="!codeOk">{{ setup ? t('security.confirm') : t('security.stepUp') }}</QButton></div>
             </form>
           </div>
         </QCard>
@@ -114,9 +125,9 @@ const onCode = (v: string | undefined) => { code.value = v ?? ''; };
             <div><QButton variant="secondary" icon="download" :href="esp02.exportUrl()" download="my-data.json">{{ t('security.export') }}</QButton></div>
             <QAlert tone="danger" icon="alert" :title="t('security.delete')">{{ t('security.deleteWarn') }}</QAlert>
             <div v-if="!reauthSent"><QButton variant="danger" :loading="busy" @click="sendReauth">{{ t('security.reauthSend') }}</QButton></div>
-            <form v-else class="p-security-del" novalidate @submit.prevent="confirmingDelete = true">
-              <QTextField id="reauth" v-model="reauthCode" :label="t('security.reauthCode')" input-mode="numeric" ltr />
-              <QButton type="submit" variant="danger" :disabled="!reauthCode">{{ t('security.delete') }}</QButton>
+            <form v-else class="p-security-del" novalidate @submit.prevent="askDelete">
+              <QTextField id="reauth" v-model="reauthCode" :label="t('security.reauthCode')" input-mode="numeric" ltr :max-length="8" :error="reauthErr" />
+              <QButton type="submit" variant="danger" :loading="busy">{{ t('security.delete') }}</QButton>
             </form>
           </div>
         </QCard>

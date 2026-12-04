@@ -11,6 +11,8 @@ import { toClientError } from '../errors';
 import { stateLabel, t, type MessageKey } from '../i18n';
 import { session } from '../session';
 import { useDataState } from '../useDataState';
+import { clean, cleanOrNull, compact, contractErrors, textError } from '../validators';
+import { AmendmentSchema } from '@esp/contracts';
 
 /** RULE-003/004/006/011: versioned package with cited clauses; acceptance records version, hash and time. */
 const route = useRoute();
@@ -31,18 +33,25 @@ async function load() {
   }
 }
 watch(() => route.params['id'], () => void load(), { immediate: true });
+const busy = ref(false);
 async function accept() {
+  if (busy.value) return;
+  busy.value = true;
   actionError.value = null;
   try {
     await esp02.acceptRules(String(route.params['id']));
     accepted.value = true;
   } catch (e) {
     actionError.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
 // RULE-004/005/007/010: manager actions; the server returns blockers and refuses illegal steps.
 const notice = ref('');
 async function manage(fn: () => Promise<unknown>, ok = '') {
+  if (busy.value) return;
+  busy.value = true;
   actionError.value = null;
   notice.value = '';
   try {
@@ -51,44 +60,77 @@ async function manage(fn: () => Promise<unknown>, ok = '') {
     await load();
   } catch (e) {
     actionError.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
 const id = () => String(route.params['id']);
 const transition = (name: string) => manage(() => esp02.rulesTransition(id(), name, p.value!.version, null));
 const rv = reactive({ translation: false, rights: false, ack: '', note: '' });
-const review = () =>
-  manage(() =>
-    esp02.rulesReview(id(), { translationReviewed: rv.translation, publisherRights: { reviewed: rv.rights, restrictions: null }, acknowledgedClauseKeys: rv.ack.split(',').map((x) => x.trim()).filter(Boolean), note: rv.note || null, expectedVersion: p.value!.version }),
+// client-side mirrors: RulesReviewSchema (ack keys ≤80 each, ≤500), ConflictCreateSchema (1–2000), AmendmentSchema, settings = JSON object
+const tried = reactive({ review: false, conflict: false, amend: false, validate: false });
+const ackKeys = () => rv.ack.split(/[,،]/).map((x) => clean(x)).filter(Boolean);
+const rvErrs = computed(() => (tried.review ? compact({ ack: ackKeys().length > 500 ? t('fv.maxItems', { n: '۵۰۰' }) : ackKeys().some((k) => k.length > 80) ? t('fv.maxLen', { n: '۸۰' }) : undefined }) : {}));
+async function review() {
+  tried.review = true;
+  if (busy.value || Object.keys(rvErrs.value).length) return;
+  await manage(() =>
+    esp02.rulesReview(id(), { translationReviewed: rv.translation, publisherRights: { reviewed: rv.rights, restrictions: null }, acknowledgedClauseKeys: ackKeys(), note: cleanOrNull(rv.note), expectedVersion: p.value!.version }),
   );
+}
 const cf = reactive({ description: '', resolution: '' });
-const conflict = () => manage(() => esp02.rulesConflict(id(), cf.description, cf.resolution || null, p.value!.version));
+const cfErrs = computed(() => (tried.conflict ? compact({ description: textError(cf.description, 1, 2000), resolution: textError(cf.resolution, 0, 2000) }) : {}));
+async function conflict() {
+  tried.conflict = true;
+  if (busy.value || Object.keys(cfErrs.value).length) return;
+  await manage(async () => { await esp02.rulesConflict(id(), cf.description.trim(), cleanOrNull(cf.resolution), p.value!.version); cf.description = ''; cf.resolution = ''; tried.conflict = false; });
+}
 const am = reactive({ newVersion: '', reason: '', impact: '', reaccept: true, clauses: '' });
-function parse<T>(text: string): T | null {
+function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {
   try {
-    return JSON.parse(text) as T;
+    return { ok: true, value: JSON.parse(text) };
   } catch {
-    actionError.value = toClientError(new Error(t('adm.invalidJson')));
-    return null;
+    return { ok: false };
   }
 }
-const amend = () => {
-  const clauses = parse<unknown[]>(am.clauses || JSON.stringify(p.value?.clauses ?? []));
-  if (!clauses) return;
-  return manage(async () => {
-    const next = await esp02.rulesAmend(id(), { newVersion: am.newVersion, reason: am.reason, impactAssessment: am.impact, reacceptRequired: am.reaccept, clauses });
+const amParsed = () => parseJson(am.clauses.trim() || JSON.stringify(p.value?.clauses ?? []));
+const amPayload = (clauses: unknown) => ({ newVersion: clean(am.newVersion), reason: am.reason.trim(), impactAssessment: am.impact.trim(), reacceptRequired: am.reaccept, clauses });
+const amErrs = computed(() => {
+  if (!tried.amend) return {} as Record<string, string>;
+  const j = amParsed();
+  const c = contractErrors(AmendmentSchema, amPayload(j.ok ? j.value : []));
+  const first = (k: string) => c[k] ?? Object.entries(c).find(([x]) => x.startsWith(`${k}.`))?.[1];
+  return compact({ newVersion: first('newVersion'), reason: first('reason'), impact: first('impactAssessment'), clauses: j.ok ? first('clauses') : t('fv.json') });
+});
+async function amend() {
+  tried.amend = true;
+  if (busy.value || Object.keys(amErrs.value).length) return;
+  const j = amParsed();
+  if (!j.ok) return;
+  await manage(async () => {
+    const next = await esp02.rulesAmend(id(), amPayload(j.value) as never);
     notice.value = next.id;
   });
-};
+}
 const settingsText = ref('{}');
 const settingsResult = ref<{ ok: boolean; violations: { key: string; reason: string; citation: string | null }[] } | null>(null);
+const setErr = computed(() => {
+  if (!tried.validate) return undefined;
+  const j = parseJson(settingsText.value.trim() || '{}');
+  return !j.ok ? t('fv.json') : j.value === null || typeof j.value !== 'object' || Array.isArray(j.value) ? t('fv.format') : undefined;
+});
 async function validate() {
-  const settings = parse<Record<string, unknown>>(settingsText.value);
-  if (!settings) return;
+  tried.validate = true;
+  const j = parseJson(settingsText.value.trim() || '{}');
+  if (busy.value || !j.ok || setErr.value) return;
   actionError.value = null;
+  busy.value = true;
   try {
-    settingsResult.value = await esp02.validateSettings(id(), settings);
+    settingsResult.value = await esp02.validateSettings(id(), j.value as Record<string, unknown>);
   } catch (e) {
     actionError.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
 
@@ -130,7 +172,7 @@ function allowed(c: RulesPackage['clauses'][number]): string {
       >
         <template v-if="session.me && p.state === 'published'" #actions>
           <QBadge v-if="accepted" tone="success" icon="check">{{ t('rules.accepted') }}</QBadge>
-          <QButton v-else variant="primary" icon="check" @click="accept">{{ t('rules.accept') }}</QButton>
+          <QButton v-else variant="primary" icon="check" :loading="busy" @click="accept">{{ t('rules.accept') }}</QButton>
         </template>
       </QPageHeader>
       <QAlert v-if="p.label" tone="warning">{{ p.label }}</QAlert>
@@ -158,8 +200,8 @@ function allowed(c: RulesPackage['clauses'][number]): string {
       <QSection v-if="session.me && p.state === 'published'" id="validate" small :title="t('adm.validate')">
         <QCard>
           <div class="k-stack">
-            <QTextField id="vs-json" v-model="settingsText" :label="t('adm.settingsJson')" multiline :rows="3" ltr />
-            <div><QButton variant="secondary" size="sm" @click="validate">{{ t('adm.validate') }}</QButton></div>
+            <QTextField id="vs-json" v-model="settingsText" :label="t('adm.settingsJson')" multiline :rows="3" ltr :error="setErr" />
+            <div><QButton variant="secondary" size="sm" :loading="busy" @click="validate">{{ t('adm.validate') }}</QButton></div>
             <QAlert v-if="settingsResult && settingsResult.ok" tone="success">{{ t('adm.valid') }}</QAlert>
             <ul v-else-if="settingsResult" class="p-rp-list" role="status">
               <li v-for="v in settingsResult.violations" :key="v.key"><code class="q-mono q-ltr">{{ v.key }}</code>: <bdi>{{ v.reason }}</bdi><span v-if="v.citation"> — {{ t('rules.citation') }}: <bdi>{{ v.citation }}</bdi></span></li>
@@ -175,32 +217,32 @@ function allowed(c: RulesPackage['clauses'][number]): string {
             <p v-else class="p-rp-muted">—</p>
             <QAlert v-if="notice" tone="success"><bdi class="q-ltr">{{ notice }}</bdi></QAlert>
             <div class="k-row">
-              <QButton v-if="p.state === 'draft'" variant="secondary" size="sm" @click="transition('submit_for_review')">{{ t('rp.submit') }}</QButton>
-              <QButton v-if="p.state === 'under_review'" variant="secondary" size="sm" @click="transition('return_to_draft')">{{ t('rp.toDraft') }}</QButton>
-              <QButton v-if="p.state === 'under_review'" variant="primary" size="sm" :disabled="p.blockers.length > 0" @click="transition('publish')">{{ t('rp.publish') }}</QButton>
-              <QButton v-if="p.state === 'published'" variant="danger" size="sm" @click="withdrawing = true">{{ t('rp.withdraw') }}</QButton>
+              <QButton v-if="p.state === 'draft'" variant="secondary" size="sm" :disabled="busy" @click="transition('submit_for_review')">{{ t('rp.submit') }}</QButton>
+              <QButton v-if="p.state === 'under_review'" variant="secondary" size="sm" :disabled="busy" @click="transition('return_to_draft')">{{ t('rp.toDraft') }}</QButton>
+              <QButton v-if="p.state === 'under_review'" variant="primary" size="sm" :disabled="busy || p.blockers.length > 0" @click="transition('publish')">{{ t('rp.publish') }}</QButton>
+              <QButton v-if="p.state === 'published'" variant="danger" size="sm" :disabled="busy" @click="withdrawing = true">{{ t('rp.withdraw') }}</QButton>
             </div>
             <form v-if="p.state !== 'published'" class="k-stack" novalidate @submit.prevent="review">
               <h3 class="h4 p-rp-h">{{ t('adm.review') }}</h3>
               <QCheckbox v-model="rvTranslation" :label="t('adm.translationReviewed')" />
               <QCheckbox v-model="rvRights" :label="t('adm.rightsReviewed')" />
-              <QTextField id="rv-ack" v-model="rv.ack" :label="t('adm.ackKeys')" ltr />
-              <div><QButton type="submit" variant="secondary" size="sm">{{ t('adm.review') }}</QButton></div>
+              <QTextField id="rv-ack" v-model="rv.ack" :label="t('adm.ackKeys')" ltr :error="rvErrs.ack" />
+              <div><QButton type="submit" variant="secondary" size="sm" :loading="busy">{{ t('adm.review') }}</QButton></div>
             </form>
             <form class="k-stack" novalidate @submit.prevent="conflict">
               <h3 class="h4 p-rp-h">{{ t('adm.conflict') }}</h3>
-              <QTextField id="cf-d" v-model="cf.description" :label="t('mgmt.description')" />
-              <QTextField id="cf-r" v-model="cf.resolution" :label="t('adm.resolution')" />
-              <div><QButton type="submit" variant="secondary" size="sm" :disabled="!cf.description">{{ t('adm.conflict') }}</QButton></div>
+              <QTextField id="cf-d" v-model="cf.description" :label="t('mgmt.description')" :error="cfErrs.description" />
+              <QTextField id="cf-r" v-model="cf.resolution" :label="t('adm.resolution')" :error="cfErrs.resolution" />
+              <div><QButton type="submit" variant="secondary" size="sm" :loading="busy">{{ t('adm.conflict') }}</QButton></div>
             </form>
             <form v-if="p.state === 'published'" class="k-stack" novalidate @submit.prevent="amend">
               <h3 class="h4 p-rp-h">{{ t('adm.amend') }}</h3>
-              <QTextField id="am-v" v-model="am.newVersion" :label="t('adm.newVersion')" ltr />
-              <QTextField id="am-r" v-model="am.reason" :label="t('adm.reason')" />
-              <QTextField id="am-i" v-model="am.impact" :label="t('adm.impact')" multiline :rows="2" />
+              <QTextField id="am-v" v-model="am.newVersion" :label="t('adm.newVersion')" ltr :error="amErrs.newVersion" />
+              <QTextField id="am-r" v-model="am.reason" :label="t('adm.reason')" :error="amErrs.reason" />
+              <QTextField id="am-i" v-model="am.impact" :label="t('adm.impact')" multiline :rows="2" :error="amErrs.impact" />
               <QCheckbox v-model="amReaccept" :label="t('adm.reaccept')" />
-              <QTextField id="am-c" v-model="am.clauses" :label="t('adm.clausesJson')" :hint="t('adm.clausesHint')" multiline :rows="5" ltr />
-              <div><QButton type="submit" variant="secondary" size="sm" :disabled="!am.newVersion || am.reason.length < 5 || am.impact.length < 5">{{ t('adm.amend') }}</QButton></div>
+              <QTextField id="am-c" v-model="am.clauses" :label="t('adm.clausesJson')" :hint="t('adm.clausesHint')" multiline :rows="5" ltr :error="amErrs.clauses" />
+              <div><QButton type="submit" variant="secondary" size="sm" :loading="busy">{{ t('adm.amend') }}</QButton></div>
             </form>
           </div>
         </QCard>

@@ -6,6 +6,7 @@ import { esp07 as esp07Api, type Obj } from '../api/esp07';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useLoad } from '../useLoad';
+import { compact, textError } from '../validators';
 
 /**
  * ADM-012 for the account holder: accept the current terms/privacy text, withdraw optional consents, export my data
@@ -19,7 +20,10 @@ const requests = useLoad(() => esp07.myRequests());
 const marketing = useLoad(() => esp07.legal('consent_marketing'));
 const failure = ref<ApiClientError | null>(null);
 const notice = ref('');
+const busy = ref(false);
 async function act(fn: () => Promise<unknown>, reload: Array<() => Promise<void>>, ok = t('a7.saved')) {
+  if (busy.value) return; // one request at a time
+  busy.value = true;
   failure.value = null;
   notice.value = '';
   try {
@@ -28,6 +32,8 @@ async function act(fn: () => Promise<unknown>, reload: Array<() => Promise<void>
     for (const r of reload) await r();
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
 const detail = reactive({ correction: '', deletion: '' });
@@ -57,9 +63,29 @@ function toggleMarketing(v: boolean | null) {
 }
 const deleteOk = computed({ get: () => confirmDelete.value, set: (v: boolean | null) => { confirmDelete.value = !!v; } });
 const askDelete = ref(false);
-const sendDeletion = () => act(async () => { await esp07.createRequest('deletion', detail.deletion); detail.deletion = ''; confirmDelete.value = false; askDelete.value = false; }, [requests.load], t('a7.me.requested'));
-const sendCorrection = () => act(async () => { await esp07.createRequest('correction', detail.correction); detail.correction = ''; }, [requests.load], t('a7.me.requested'));
-const sendAppeal = () => act(async () => { await esp07.appeal(appealId.value, appealText.value); appealId.value = ''; appealText.value = ''; }, [], t('a7.me.appealed'));
+const sendDeletion = () => act(async () => { await esp07.createRequest('deletion', detail.deletion.trim()); detail.deletion = ''; confirmDelete.value = false; askDelete.value = false; }, [requests.load], t('a7.me.requested'));
+// POST /privacy/requests detail ≤ 2000 (correction needs ≥ 5); POST /community/reports/:id/appeal text 10–2000, id ≤ 64
+const tried = reactive({ correction: false, deletion: false, appeal: false });
+const errs = computed(() => compact({
+  correction: tried.correction ? textError(detail.correction, 5, 2000) : undefined,
+  deletion: tried.deletion ? textError(detail.deletion, 0, 2000) : undefined,
+  appealId: tried.appeal ? textError(appealId.value, 1, 64) : undefined,
+  appealText: tried.appeal ? textError(appealText.value, 10, 2000) : undefined,
+}));
+function sendCorrection() {
+  tried.correction = true;
+  if (errs.value.correction) return;
+  void act(async () => { await esp07.createRequest('correction', detail.correction.trim()); detail.correction = ''; tried.correction = false; }, [requests.load], t('a7.me.requested'));
+}
+function sendAppeal() {
+  tried.appeal = true;
+  if (errs.value.appealId || errs.value.appealText) return;
+  void act(async () => { await esp07.appeal(appealId.value.trim(), appealText.value.trim()); appealId.value = ''; appealText.value = ''; tried.appeal = false; }, [], t('a7.me.appealed'));
+}
+function requestDeletion() {
+  tried.deletion = true;
+  if (!errs.value.deletion && confirmDelete.value) askDelete.value = true;
+}
 </script>
 
 <template>
@@ -101,12 +127,12 @@ const sendAppeal = () => act(async () => { await esp07.appeal(appealId.value, ap
           <div class="k-stack">
             <div class="k-row"><QButton variant="secondary" icon="download" @click="exportNow">{{ t('a7.me.export') }}</QButton><span class="p-priv-muted">{{ t('a7.me.exportHint') }}</span></div>
             <form class="p-priv-inline" novalidate @submit.prevent="sendCorrection">
-              <QTextField v-model="detail.correction" :label="t('a7.me.correction')" :placeholder="t('a7.me.correctionPlaceholder')" />
-              <QButton type="submit" variant="secondary" :disabled="detail.correction.trim().length < 5">{{ t('a7.me.correction') }}</QButton>
+              <QTextField id="pr-corr" v-model="detail.correction" :label="t('a7.me.correction')" :placeholder="t('a7.me.correctionPlaceholder')" :max-length="2000" :error="errs.correction" />
+              <QButton type="submit" variant="secondary" :loading="busy">{{ t('a7.me.correction') }}</QButton>
             </form>
-            <form class="k-stack" novalidate @submit.prevent="askDelete = true">
+            <form class="k-stack" novalidate @submit.prevent="requestDeletion">
               <QAlert tone="warning">{{ t('a7.me.deletionWarning') }}</QAlert>
-              <QTextField v-model="detail.deletion" :label="t('a7.me.deletionReason')" />
+              <QTextField id="pr-del" v-model="detail.deletion" :label="t('a7.me.deletionReason')" :max-length="2000" :error="errs.deletion" />
               <QCheckbox v-model="deleteOk" :label="t('a7.me.deletionConfirm')" />
               <div><QButton type="submit" variant="danger" :disabled="!confirmDelete">{{ t('a7.me.deletion') }}</QButton></div>
             </form>
@@ -123,9 +149,9 @@ const sendAppeal = () => act(async () => { await esp07.appeal(appealId.value, ap
       <QSection id="appeal" small :title="t('a7.me.appeal')" :description="t('a7.me.appealLead')">
         <QCard>
           <form class="k-stack" novalidate @submit.prevent="sendAppeal">
-            <QTextField v-model="appealId" :label="t('a7.me.decisionId')" ltr />
-            <QTextField v-model="appealText" :label="t('a7.me.appealText')" multiline :rows="3" />
-            <div><QButton type="submit" variant="secondary" icon="send" :disabled="!appealId || appealText.trim().length < 10">{{ t('a7.me.appealSend') }}</QButton></div>
+            <QTextField id="pr-aid" v-model="appealId" :label="t('a7.me.decisionId')" ltr required :max-length="64" :error="errs.appealId" />
+            <QTextField id="pr-atext" v-model="appealText" :label="t('a7.me.appealText')" multiline :rows="3" required :max-length="2000" :error="errs.appealText" />
+            <div><QButton type="submit" variant="secondary" icon="send" :loading="busy">{{ t('a7.me.appealSend') }}</QButton></div>
           </form>
         </QCard>
       </QSection>

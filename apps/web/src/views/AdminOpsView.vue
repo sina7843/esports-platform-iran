@@ -16,6 +16,7 @@ const busyId = ref<string | null>(null);
 const failure = ref<ApiClientError | null>(null);
 const notice = ref('');
 async function replay(id: string) {
+  if (busyId.value) return;
   busyId.value = id;
   failure.value = null;
   notice.value = '';

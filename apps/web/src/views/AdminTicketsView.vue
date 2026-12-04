@@ -6,6 +6,7 @@ import { esp07 as esp07Api } from '../api/esp07';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useLoad } from '../useLoad';
+import { cleanOrNull, compact, textError } from '../validators';
 
 /**
  * ADM-008 support queue (priority, category, assignee, SLA, links to match/payment, history, internal notes) and
@@ -17,7 +18,10 @@ const queue = useLoad(() => esp07.ticketQueue({ ...(filter.state ? { state: filt
 const appeals = useLoad(() => esp07.appeals().catch(() => ({ items: [] })));
 const failure = ref<ApiClientError | null>(null);
 const notice = ref('');
+const busy = ref(false);
 async function act(fn: () => Promise<unknown>, reload: Array<() => Promise<void>>) {
+  if (busy.value) return;
+  busy.value = true;
   failure.value = null;
   notice.value = '';
   try {
@@ -26,6 +30,8 @@ async function act(fn: () => Promise<unknown>, reload: Array<() => Promise<void>
     for (const r of reload) await r();
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
 const open = ref<Awaited<ReturnType<typeof esp07.ticket>> | null>(null);
@@ -54,9 +60,20 @@ const prioModel = computed({
   set: (v: string) => { if (open.value) void act(async () => { await esp07.manageTicket(open.value!._id, { priority: v }); await show(open.value!._id); }, [queue.load]); },
 });
 const prioTone = (p: string) => (p === 'urgent' ? 'danger' : p === 'high' ? 'warning' : 'neutral');
-const sendReply = () => act(async () => { await esp07.reply(open.value!._id, text.value, internal.value); text.value = ''; await show(open.value!._id); }, [queue.load]);
+// mirror of POST /support/tickets/:id/reply (1–4000) and PATCH /admin/tickets/:id (assignee ≤64)
+const tried = ref(false);
+const errs = computed(() => (tried.value ? compact({ text: textError(text.value, 1, 4000), assignee: textError(assignee.value, 0, 64) }) : {}));
+const assignErr = computed(() => textError(assignee.value, 0, 64));
+async function sendReply() {
+  tried.value = true;
+  if (busy.value || !open.value || errs.value.text) return;
+  await act(async () => { await esp07.reply(open.value!._id, text.value.trim(), internal.value); text.value = ''; tried.value = false; await show(open.value!._id); }, [queue.load]);
+}
 const setState = (s: string) => act(async () => { await esp07.manageTicket(open.value!._id, { state: s }); await show(open.value!._id); }, [queue.load]);
-const assign = () => act(async () => { await esp07.manageTicket(open.value!._id, { assigneeId: assignee.value || null }); await show(open.value!._id); }, [queue.load]);
+const assign = () => {
+  if (busy.value || !open.value || assignErr.value) return;
+  return act(async () => { await esp07.manageTicket(open.value!._id, { assigneeId: cleanOrNull(assignee.value) }); await show(open.value!._id); }, [queue.load]);
+};
 </script>
 
 <template>
@@ -97,17 +114,17 @@ const assign = () => act(async () => { await esp07.manageTicket(open.value!._id,
               </li>
             </ol>
             <form class="k-stack" novalidate @submit.prevent="sendReply">
-              <QTextField v-model="text" :label="t('a7.support.reply')" multiline :rows="3" />
+              <QTextField v-model="text" :label="t('a7.support.reply')" multiline :rows="3" :error="errs.text" />
               <QCheckbox v-model="internalModel" :label="t('a7.tickets.internalNote')" />
-              <div><QButton type="submit" variant="primary" icon="send" :disabled="!text.trim()">{{ t('a7.support.reply') }}</QButton></div>
+              <div><QButton type="submit" variant="primary" icon="send" :loading="busy">{{ t('a7.support.reply') }}</QButton></div>
             </form>
             <div class="k-row">
-              <QButton v-for="s in STATES.filter((x) => x !== open!.state)" :key="s" size="sm" variant="secondary" @click="setState(s)">{{ t(`a7.tstate.${s}` as never) }}</QButton>
+              <QButton v-for="s in STATES.filter((x) => x !== open!.state)" :key="s" size="sm" variant="secondary" :disabled="busy" @click="setState(s)">{{ t(`a7.tstate.${s}` as never) }}</QButton>
             </div>
             <div class="p-tk-assign">
               <QSelect id="tk-prio" v-model="prioModel" :label="t('a7.priority')" :options="PRIOS.map((p) => ({ value: p, label: t(`a7.prio.${p}` as never) }))" />
-              <QTextField id="tk-as" v-model="assignee" :label="t('a7.tickets.assignee')" ltr />
-              <QButton size="sm" variant="secondary" @click="assign">{{ t('a7.tickets.assign') }}</QButton>
+              <QTextField id="tk-as" v-model="assignee" :label="t('a7.tickets.assignee')" ltr :error="assignErr" />
+              <QButton size="sm" variant="secondary" :loading="busy" @click="assign">{{ t('a7.tickets.assign') }}</QButton>
             </div>
             <details class="p-tk-more"><summary>{{ t('a7.tickets.history') }}</summary><ul class="p-tk-log"><li v-for="(h, i) in open.history" :key="i">{{ formatJalali(h.at) }} — {{ h.action }} (<bdi class="q-ltr">{{ h.by }}</bdi>)</li></ul></details>
           </div>
@@ -122,8 +139,8 @@ const assign = () => act(async () => { await esp07.manageTicket(open.value!._id,
               <p class="p-tk-p"><QBadge tone="neutral">{{ a.targetType }}</QBadge> <span dir="auto">{{ a.reason }}</span></p>
               <p class="p-tk-p" dir="auto">{{ a.appeal.text }}</p>
               <div class="k-row">
-                <QButton size="sm" variant="secondary" @click="act(() => esp07.decideAppeal(a._id, 'upheld'), [appeals.load])">{{ t('a7.appeals.uphold') }}</QButton>
-                <QButton size="sm" variant="green" @click="act(() => esp07.decideAppeal(a._id, 'reversed'), [appeals.load])">{{ t('a7.appeals.reverse') }}</QButton>
+                <QButton size="sm" variant="secondary" :disabled="busy" @click="act(() => esp07.decideAppeal(a._id, 'upheld'), [appeals.load])">{{ t('a7.appeals.uphold') }}</QButton>
+                <QButton size="sm" variant="green" :disabled="busy" @click="act(() => esp07.decideAppeal(a._id, 'reversed'), [appeals.load])">{{ t('a7.appeals.reverse') }}</QButton>
               </div>
             </div>
           </QCard>

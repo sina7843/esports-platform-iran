@@ -11,6 +11,7 @@ import { t } from '../i18n';
 import { session } from '../session';
 import { useLoad } from '../useLoad';
 import { isOn } from '../features';
+import { clean, cleanOrNull, compact, textError, toInstant } from '../validators';
 
 /**
  * Team panel (private): identity, members, calendar, join requests, recruitment ad and scrims for one of my teams.
@@ -57,13 +58,18 @@ async function load() {
   }
 }
 watch(teamId, () => void load(), { immediate: true });
+const busy = ref(false);
 async function act(fn: () => Promise<unknown>, ok: string) {
+  if (busy.value) return;
+  busy.value = true;
   try {
     await fn();
     push({ tone: 'success', message: ok, duration: 4000 });
     await load();
   } catch (e) {
     push({ tone: 'danger', message: toClientError(e).message });
+  } finally {
+    busy.value = false;
   }
 }
 const teamOpts = computed(() => (mine.data.value?.items ?? []).map((x) => ({ value: x.teamId, label: `${x.name} [${x.tag}]` })));
@@ -89,28 +95,47 @@ const KIND_CLASS: Record<string, string> = { match: 'is-match', practice: 'is-pr
 
 // invite
 const inviteOpen = ref(false);
-const invite = reactive({ nickname: '', role: 'player', error: '' });
+const invite = reactive({ nickname: '', role: 'player', error: '', tried: false });
+// client-side mirror: the nickname lookup takes a NicknameSchema value (3-24 letters/digits/_ . -)
+const inviteErr = computed(() => {
+  if (!invite.tried) return undefined;
+  const v = clean(invite.nickname);
+  return textError(v, 3, 24) ?? (/^[\p{L}\p{N}_.-]+$/u.test(v) ? undefined : t('fv.format'));
+});
 async function sendInvite() {
+  invite.tried = true;
   invite.error = '';
+  if (busy.value || inviteErr.value) return;
+  busy.value = true;
   try {
-    const p = await esp02.player(invite.nickname.trim());
+    const p = await esp02.player(clean(invite.nickname));
     if (team.value?.currentMembers.some((m) => m.principalId === p.id)) { invite.error = t('tp.alreadyMember'); return; }
     await esp02.invite(teamId.value, p.id, invite.role);
     inviteOpen.value = false;
+    invite.tried = false;
     push({ tone: 'success', message: t('tp.invited', { name: p.nickname }), duration: 4000 });
   } catch (e) {
     const err = toClientError(e);
     invite.error = err.code === 'NOT_FOUND' ? t('tp.noPlayer') : err.message;
+  } finally {
+    busy.value = false;
   }
 }
-// calendar entry
+// calendar entry (CalendarEventSchema: title 1-120, note <= 1000, startsAt < endsAt)
 const calOpen = ref(false);
-const entry = reactive({ kind: 'practice', title: '', startsAt: null as string | null, endsAt: null as string | null, note: '' });
+const entry = reactive({ kind: 'practice', title: '', startsAt: null as string | null, endsAt: null as string | null, note: '', tried: false });
 const entryError = computed(() => (entry.startsAt && entry.endsAt && Date.parse(entry.endsAt) <= Date.parse(entry.startsAt) ? t('tp.endAfterStart') : ''));
+const entryErrs = computed(() => (entry.tried ? compact({
+  title: textError(entry.title, 2, 120), note: textError(entry.note, 0, 1000),
+  startsAt: !entry.startsAt ? t('fv.required') : toInstant(entry.startsAt) ? undefined : t('fv.date'),
+  endsAt: !entry.endsAt ? t('fv.required') : !toInstant(entry.endsAt) ? t('fv.date') : entryError.value || undefined,
+}) : {}));
 async function addEntry() {
-  if (!entry.startsAt || !entry.endsAt || entryError.value || entry.title.trim().length < 2) return;
-  await act(() => esp02.addCalendar(teamId.value, { kind: entry.kind, title: entry.title.trim(), startsAt: new Date(entry.startsAt!).toISOString(), endsAt: new Date(entry.endsAt!).toISOString(), note: entry.note.trim() || null }), t('tp.calAdded'));
+  entry.tried = true;
+  if (busy.value || Object.keys(entryErrs.value).length) return;
+  await act(() => esp02.addCalendar(teamId.value, { kind: entry.kind, title: entry.title.trim(), startsAt: toInstant(entry.startsAt)!, endsAt: toInstant(entry.endsAt)!, note: cleanOrNull(entry.note) }), t('tp.calAdded'));
   calOpen.value = false;
+  entry.tried = false;
 }
 const declining = ref<JoinRequest | null>(null);
 const closingAd = ref<RecruitmentAd | null>(null);
@@ -127,7 +152,7 @@ const me = computed(() => session.me?.principal.id ?? '');
       <QPageHeader compact :title="t('tp.title')" :description="t('tp.lead')" :breadcrumb="[{ label: t('tp.myTeams'), href: '/account' }, { label: team?.name ?? '…' }]">
         <template #actions>
           <QButton variant="secondary" icon="external" :href="`/teams/${teamId}`">{{ t('tp.public') }}</QButton>
-          <QButton icon="plus" @click="inviteOpen = true; invite.error = ''">{{ t('teams.invite') }}</QButton>
+          <QButton icon="plus" @click="inviteOpen = true; invite.error = ''; invite.tried = false">{{ t('teams.invite') }}</QButton>
         </template>
       </QPageHeader>
       <QSelect v-if="teamOpts.length > 1" id="tp-team" :model-value="teamId" :label="t('tp.pickTeam')" :options="teamOpts" @update:model-value="pickTeam" />
@@ -239,29 +264,29 @@ const me = computed(() => session.me?.principal.id ?? '');
 
     <QDialog :open="inviteOpen" size="sm" :title="t('teams.invite')" @close="inviteOpen = false">
       <form id="tp-invite" class="k-stack" novalidate @submit.prevent="sendInvite">
-        <QTextField id="tp-inv-n" v-model="invite.nickname" :label="t('tp.nickname')" required ltr prefix-icon="search" :error="invite.error" />
+        <QTextField id="tp-inv-n" v-model="invite.nickname" :label="t('tp.nickname')" required ltr prefix-icon="search" :error="invite.error || inviteErr" :max-length="24" />
         <QSelect id="tp-inv-r" v-model="invite.role" :label="t('tp.roleLabel')" :options="['player', 'substitute', 'coach', 'analyst'].map((r) => ({ value: r, label: t(`tp.role.${r}` as never) }))" />
         <p class="p-tp-muted">{{ t('tp.inviteHint') }}</p>
       </form>
       <template #footer>
         <QButton variant="secondary" @click="inviteOpen = false">{{ t('common.cancel') }}</QButton>
-        <QButton type="submit" form="tp-invite" :disabled="invite.nickname.trim().length < 2">{{ t('tp.sendInvite') }}</QButton>
+        <QButton type="submit" form="tp-invite" :loading="busy">{{ t('tp.sendInvite') }}</QButton>
       </template>
     </QDialog>
 
     <QDialog :open="calOpen" size="md" :title="t('tp.addCal')" @close="calOpen = false">
       <form id="tp-cal" class="k-stack" novalidate @submit.prevent="addEntry">
         <QSelect id="tp-c-k" v-model="entry.kind" :label="t('tp.kind')" :options="['practice', 'meeting', 'other'].map((k) => ({ value: k, label: t(`tp.kind.${k}` as never) }))" />
-        <QTextField id="tp-c-t" v-model="entry.title" :label="t('tp.calTitle')" required :max-length="80" />
+        <QTextField id="tp-c-t" v-model="entry.title" :label="t('tp.calTitle')" required :max-length="120" :error="entryErrs.title" />
         <div class="p-tp-grid">
-          <QDateField id="tp-c-s" v-model="entry.startsAt" :label="t('tp.start')" with-time disable-past required />
-          <QDateField id="tp-c-e" v-model="entry.endsAt" :label="t('tp.end')" with-time disable-past required :error="entryError" />
+          <QDateField id="tp-c-s" v-model="entry.startsAt" :label="t('tp.start')" with-time disable-past required :error="entryErrs.startsAt" />
+          <QDateField id="tp-c-e" v-model="entry.endsAt" :label="t('tp.end')" with-time disable-past required :error="entryErrs.endsAt" />
         </div>
-        <QTextField id="tp-c-n" v-model="entry.note" :label="t('tp.note')" multiline :rows="2" :max-length="200" />
+        <QTextField id="tp-c-n" v-model="entry.note" :label="t('tp.note')" multiline :rows="2" :max-length="1000" :error="entryErrs.note" />
       </form>
       <template #footer>
         <QButton variant="secondary" @click="calOpen = false">{{ t('common.cancel') }}</QButton>
-        <QButton type="submit" form="tp-cal" variant="green" :disabled="!entry.startsAt || !entry.endsAt || !!entryError || entry.title.trim().length < 2">{{ t('tp.save') }}</QButton>
+        <QButton type="submit" form="tp-cal" variant="green" :loading="busy">{{ t('tp.save') }}</QButton>
       </template>
     </QDialog>
 

@@ -6,6 +6,7 @@ import { esp03 } from '../api/esp03';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useLoad } from '../useLoad';
+import { clean, cleanOrNull, compact, intError, textError, toInstant, toInt } from '../validators';
 /** template alias (vue-tsc mis-types direct use of this import inside template arrow functions) */
 const call: typeof esp03 = esp03;
 
@@ -17,7 +18,10 @@ type Obj = Record<string, unknown>;
 const { data: q, error, load } = useLoad(() => esp03.reconciliation());
 const failure = ref<ApiClientError | null>(null);
 const notice = ref('');
+const acting = ref(false);
 async function act(fn: () => Promise<unknown>, msg = '✓') {
+  if (acting.value) return; // no double submits
+  acting.value = true;
   failure.value = null;
   notice.value = '';
   try {
@@ -26,18 +30,27 @@ async function act(fn: () => Promise<unknown>, msg = '✓') {
     await load();
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    acting.value = false;
   }
 }
 const key = () => (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
-/** QDateField returns Tehran wall time with its offset; the API takes UTC. */
-const tz = (s: string) => new Date(s).toISOString();
 
 const refund = reactive({ paymentId: '', amountRial: '', reason: 'manual', approvalId: '', evidenceFileId: '', idempotencyKey: key() });
+// client-side mirror of the finance contracts (FIN-004..012): ids ≤ 64, rial amounts whole numbers, codes/keys in the API's format
+const tried = reactive({ refund: false, manual: false, price: false, disc: false, settle: false, ledger: false });
+const payoutTried = ref<'' | 'start' | 'paid'>('');
+const ID_MAX = 64;
+const idErr = (v: string, optional = false) => textError(v, optional ? 0 : 1, ID_MAX);
+const refundErrs = computed(() => (tried.refund ? compact({ paymentId: idErr(refund.paymentId), amountRial: intError(refund.amountRial, 1), approvalId: idErr(refund.approvalId, true), evidenceFileId: idErr(refund.evidenceFileId, true) }) : {}));
 function submitRefund() {
+  tried.refund = true;
+  if (Object.keys(refundErrs.value).length) return undefined;
   return act(async () => {
-    const r = await esp03.refund(refund.paymentId, { amountRial: Number(refund.amountRial), reason: refund.reason, idempotencyKey: refund.idempotencyKey, approvalId: refund.approvalId || null, evidenceFileId: refund.evidenceFileId || null });
+    const r = await esp03.refund(clean(refund.paymentId), { amountRial: toInt(refund.amountRial, 1), reason: refund.reason, idempotencyKey: refund.idempotencyKey, approvalId: cleanOrNull(refund.approvalId), evidenceFileId: cleanOrNull(refund.evidenceFileId) });
     refund.idempotencyKey = key(); // a new request needs a new key; resubmitting the same form is idempotent
     refundOpen.value = false;
+    tried.refund = false;
     return `${t('fin.refundState')}: ${String(r.state)}`;
   });
 }
@@ -50,11 +63,49 @@ const payout = reactive({ prizeId: '', approvalId: '', providerRef: '', evidence
 const ledger = reactive({ from: null as string | null, to: null as string | null, account: '' });
 function ledgerHref() {
   const qs = new URLSearchParams();
-  if (ledger.from) qs.set('from', tz(ledger.from));
-  if (ledger.to) qs.set('to', tz(ledger.to));
-  if (ledger.account) qs.set('account', ledger.account);
+  if (ledger.from) qs.set('from', toInstant(ledger.from) ?? '');
+  if (ledger.to) qs.set('to', toInstant(ledger.to) ?? '');
+  if (clean(ledger.account)) qs.set('account', clean(ledger.account));
   return `${esp03.ledgerCsvUrl()}${qs.size ? `?${qs}` : ''}`;
 }
+const KEY_RE = /^[a-z_]+:[A-Za-z0-9_-]+$/;
+const productKeyErr = () => { const k = clean(price.productKey); return !k ? t('fv.required') : k.length > 80 ? t('fv.maxLen', { n: num(80) }) : KEY_RE.test(k) ? undefined : t('fv.format'); };
+const futureErr = (v: string | null) => (v && toInstant(v) == null ? t('fv.date') : undefined);
+const priceErrs = computed(() => (tried.price ? compact({ productKey: productKeyErr(), amountRial: intError(price.amountRial, 0), feeBps: intError(price.feeBps, 0, 5000), effectiveFrom: futureErr(price.effectiveFrom) }) : {}));
+const discCode = () => clean(disc.code).toUpperCase();
+const discErrs = computed(() => {
+  if (!tried.disc) return {};
+  const c = discCode();
+  return compact({
+    code: !c ? t('fv.required') : c.length < 3 ? t('fv.minLen', { n: num(3) }) : c.length > 30 ? t('fv.maxLen', { n: num(30) }) : /^[A-Z0-9_-]+$/.test(c) ? undefined : t('fv.format'),
+    value: intError(disc.value, 1, disc.kind === 'percent' ? 100 : Number.MAX_SAFE_INTEGER),
+    maxUses: intError(disc.maxUses, 1, 1_000_000),
+    validTo: futureErr(disc.validTo),
+  });
+});
+const settleErrs = computed(() => (tried.settle ? compact({ orgId: idErr(bal.orgId), amountRial: intError(bal.amountRial, 1), approvalId: idErr(bal.approvalId), evidenceFileId: idErr(bal.evidenceFileId) }) : {}));
+const manualErrs = computed(() => (tried.manual ? compact({ orderId: idErr(manual.orderId), evidenceFileId: idErr(manual.evidenceFileId), approvalId: idErr(manual.approvalId), note: textError(manual.note, 3, 1000) }) : {}));
+const payoutErrs = computed(() => {
+  if (!payoutTried.value) return {};
+  const paid = payoutTried.value === 'paid';
+  return compact({
+    prizeId: idErr(payout.prizeId), version: intError(payout.version, 0),
+    approvalId: paid ? idErr(payout.approvalId, true) : idErr(payout.approvalId),
+    providerRef: textError(payout.providerRef, 0, 120) ?? (paid && !clean(payout.providerRef) && !clean(payout.evidenceFileId) ? t('fv.required') : undefined),
+    evidenceFileId: idErr(payout.evidenceFileId, true),
+  });
+});
+const ledgerCheck = computed(() => {
+  const from = ledger.from ? toInstant(ledger.from) : null;
+  const to = ledger.to ? toInstant(ledger.to) : null;
+  return compact({
+    from: ledger.from && !from ? t('fv.date') : undefined,
+    to: ledger.to && !to ? t('fv.date') : from && to && to <= from ? t('fv.dateOrder') : undefined,
+    account: textError(ledger.account, 0, 120),
+  });
+});
+const ledgerErrs = computed(() => (tried.ledger ? ledgerCheck.value : {}));
+const ledgerOk = computed(() => !Object.keys(ledgerCheck.value).length);
 const rows = (x: Obj[] | undefined) => x ?? [];
 const { push } = useToast();
 const report = () => {
@@ -62,11 +113,12 @@ const report = () => {
   else if (notice.value) push({ tone: 'success', message: notice.value, duration: 3000 });
 };
 const toast = async (fn: () => Promise<unknown>, msg = t('fin.done')) => { await act(fn, msg); report(); };
-const doRefund = async () => { await submitRefund(); report(); };
+const doRefund = async () => { const p = submitRefund(); if (!p) return; await p; report(); };
 const refundOpen = ref(false);
 const manualOpen = ref(false);
 const running = ref(false);
 async function runRecon() {
+  if (running.value || acting.value) return;
   running.value = true;
   await toast(() => call.runReconciliation(), t('fin.reconDone'));
   running.value = false;
@@ -99,12 +151,48 @@ const cols = computed<QDataTableColumn<Obj>[]>(() => {
 });
 const KINDS = ['entry', 'ticket', 'subscription', 'organizer_service'].map((k) => ({ value: k, label: k }));
 const REASONS = ['withdrawal', 'event_cancelled', 'disqualification', 'postponement', 'capacity_unavailable', 'manual'].map((k) => ({ value: k, label: k }));
-const feePct = computed(() => t('fin.feePct', { p: fa((Number(price.feeBps) || 0) / 100) }));
-const tomanOf = (v: number | string) => (Number(v) > 0 ? toman(Number(v)) : '');
-const priceSubmit = () => toast(() => call.priceVersion({ ...price, amountRial: Number(price.amountRial), feeBps: Number(price.feeBps), effectiveFrom: price.effectiveFrom ? tz(price.effectiveFrom) : new Date().toISOString() }));
-const discSubmit = () => toast(() => call.discount({ code: disc.code, kind: disc.kind, value: Number(disc.value), appliesTo: [disc.appliesTo], maxUses: Number(disc.maxUses), validFrom: null, validTo: disc.validTo ? tz(disc.validTo) : null }));
-const settleSubmit = () => toast(async () => { await call.settle(bal.orgId, { amountRial: Number(bal.amountRial), approvalId: bal.approvalId, evidenceFileId: bal.evidenceFileId, idempotencyKey: bal.idempotencyKey }); bal.idempotencyKey = key(); });
-const manualSubmit = () => toast(async () => { await call.manualPayment({ ...manual }); manualOpen.value = false; });
+const feePct = computed(() => t('fin.feePct', { p: fa((toInt(price.feeBps) ?? 0) / 100) }));
+const tomanOf = (v: number | string) => { const n = toInt(v, 1); return n ? toman(n) : ''; };
+const priceSubmit = () => {
+  tried.price = true;
+  if (Object.keys(priceErrs.value).length) return;
+  return toast(() => call.priceVersion({ productKey: clean(price.productKey), kind: price.kind, amountRial: toInt(price.amountRial), feeBps: toInt(price.feeBps, 0, 5000), effectiveFrom: price.effectiveFrom ? toInstant(price.effectiveFrom) : new Date().toISOString() }));
+};
+const priceHistoryLoad = () => {
+  const e = productKeyErr();
+  if (e) { tried.price = true; return; }
+  return toast(async () => { history.value = (await call.priceHistory(clean(price.productKey))).items; });
+};
+const discSubmit = () => {
+  tried.disc = true;
+  if (Object.keys(discErrs.value).length) return;
+  return toast(() => call.discount({ code: discCode(), kind: disc.kind, value: toInt(disc.value, 1), appliesTo: [disc.appliesTo], maxUses: toInt(disc.maxUses, 1, 1_000_000), validFrom: null, validTo: disc.validTo ? toInstant(disc.validTo) : null }));
+};
+const balanceLoad = () => {
+  tried.settle = true;
+  if (idErr(bal.orgId)) return;
+  return toast(async () => { bal.payable = (await call.balance(clean(bal.orgId))).payableRial; });
+};
+const settleSubmit = () => {
+  tried.settle = true;
+  if (Object.keys(settleErrs.value).length) return;
+  return toast(async () => { await call.settle(clean(bal.orgId), { amountRial: toInt(bal.amountRial, 1), approvalId: clean(bal.approvalId), evidenceFileId: clean(bal.evidenceFileId), idempotencyKey: bal.idempotencyKey }); bal.idempotencyKey = key(); tried.settle = false; });
+};
+const manualSubmit = () => {
+  tried.manual = true;
+  if (Object.keys(manualErrs.value).length) return;
+  return toast(async () => { await call.manualPayment({ orderId: clean(manual.orderId), evidenceFileId: clean(manual.evidenceFileId), approvalId: clean(manual.approvalId), note: manual.note.trim() }); manualOpen.value = false; tried.manual = false; });
+};
+function payoutStart() {
+  payoutTried.value = 'start';
+  if (Object.keys(payoutErrs.value).length) return;
+  return toast(() => call.prizePayout(clean(payout.prizeId), { approvalId: clean(payout.approvalId), evidenceFileId: null, providerRef: null, expectedVersion: toInt(payout.version, 0) }));
+}
+function payoutPaid() {
+  payoutTried.value = 'paid';
+  if (Object.keys(payoutErrs.value).length) return;
+  return toast(() => call.prizePaid(clean(payout.prizeId), { evidenceFileId: cleanOrNull(payout.evidenceFileId), providerRef: cleanOrNull(payout.providerRef), expectedVersion: toInt(payout.version, 0) }));
+}
 </script>
 
 <template>
@@ -151,14 +239,14 @@ const manualSubmit = () => toast(async () => { await call.manualPayment({ ...man
             <QCard>
               <form class="k-stack" novalidate @submit.prevent="priceSubmit">
                 <h2 class="h4 p-fin-h">{{ t('fin.prices') }}</h2>
-                <QTextField id="pv-k" v-model="price.productKey" :label="t('fin.productKey')" ltr />
+                <QTextField id="pv-k" v-model="price.productKey" :label="t('fin.productKey')" ltr :error="priceErrs.productKey" />
                 <QSelect id="pv-t" v-model="price.kind" :label="t('mgmt.kind')" :options="KINDS" />
-                <QTextField id="pv-a" v-model="price.amountRial" :label="t('evm.amountRial')" type="number" ltr :hint="tomanOf(price.amountRial)" />
-                <QTextField id="pv-f" v-model="price.feeBps" :label="t('fin.feeBps')" type="number" ltr :hint="`${t('fin.feeBpsHint')} · ${feePct}`" />
-                <QDateField id="pv-e" v-model="price.effectiveFrom" :label="t('fin.effectiveFrom')" with-time disable-past />
+                <QTextField id="pv-a" v-model="price.amountRial" :label="t('evm.amountRial')" input-mode="numeric" ltr :hint="tomanOf(price.amountRial)" :error="priceErrs.amountRial" />
+                <QTextField id="pv-f" v-model="price.feeBps" :label="t('fin.feeBps')" input-mode="numeric" ltr :hint="`${t('fin.feeBpsHint')} · ${feePct}`" :error="priceErrs.feeBps" />
+                <QDateField id="pv-e" v-model="price.effectiveFrom" :label="t('fin.effectiveFrom')" with-time disable-past :error="priceErrs.effectiveFrom" />
                 <div class="k-row">
-                  <QButton type="submit" variant="green">{{ t('fin.newVersion') }}</QButton>
-                  <QButton variant="ghost" icon="clock" @click="toast(async () => { history = (await call.priceHistory(price.productKey)).items; })">{{ t('fin.history') }}</QButton>
+                  <QButton type="submit" variant="green" :loading="acting">{{ t('fin.newVersion') }}</QButton>
+                  <QButton variant="ghost" icon="clock" :loading="acting" @click="priceHistoryLoad">{{ t('fin.history') }}</QButton>
                 </div>
                 <ul v-if="history.length" class="p-fin-list">
                   <li v-for="h in history" :key="String(h._id)">v{{ fa(Number(h.version)) }} — <QMoney :rial="Number(h.amountRial)" size="sm" /> — {{ formatJalali(String(h.effectiveFrom)) }}</li>
@@ -168,13 +256,13 @@ const manualSubmit = () => toast(async () => { await call.manualPayment({ ...man
             <QCard>
               <form class="k-stack" novalidate @submit.prevent="discSubmit">
                 <h2 class="h4 p-fin-h">{{ t('fin.discounts') }}</h2>
-                <QTextField id="dc-code" v-model="disc.code" :label="t('fin.code')" ltr />
+                <QTextField id="dc-code" v-model="disc.code" :label="t('fin.code')" ltr :max-length="30" :error="discErrs.code" />
                 <QSelect id="dc-kind" v-model="disc.kind" :label="t('mgmt.kind')" :options="[{ value: 'percent', label: '%' }, { value: 'amount', label: t('evm.amountRial') }]" />
-                <QTextField id="dc-val" v-model="disc.value" :label="t('fin.value')" type="number" ltr />
+                <QTextField id="dc-val" v-model="disc.value" :label="t('fin.value')" input-mode="numeric" ltr :error="discErrs.value" />
                 <QSelect id="dc-app" v-model="disc.appliesTo" :label="t('fin.appliesTo')" :options="KINDS" />
-                <QTextField id="dc-max" v-model="disc.maxUses" :label="t('fin.maxUses')" type="number" ltr />
-                <QDateField id="dc-to" v-model="disc.validTo" :label="t('fin.validTo')" with-time disable-past />
-                <div><QButton type="submit" variant="green" :disabled="disc.code.length < 3">{{ t('fin.createDiscount') }}</QButton></div>
+                <QTextField id="dc-max" v-model="disc.maxUses" :label="t('fin.maxUses')" input-mode="numeric" ltr :error="discErrs.maxUses" />
+                <QDateField id="dc-to" v-model="disc.validTo" :label="t('fin.validTo')" with-time disable-past :error="discErrs.validTo" />
+                <div><QButton type="submit" variant="green" :loading="acting">{{ t('fin.createDiscount') }}</QButton></div>
               </form>
             </QCard>
           </div>
@@ -183,15 +271,15 @@ const manualSubmit = () => toast(async () => { await call.manualPayment({ ...man
             <QCard>
               <div class="k-stack">
                 <h2 class="h4 p-fin-h">{{ t('fin.settlement') }}</h2>
-                <QTextField id="st-o" v-model="bal.orgId" :label="t('evm.org')" ltr />
-                <div><QButton variant="secondary" size="sm" :disabled="!bal.orgId" @click="toast(async () => { bal.payable = (await call.balance(bal.orgId)).payableRial; })">{{ t('fin.balance') }}</QButton></div>
+                <QTextField id="st-o" v-model="bal.orgId" :label="t('evm.org')" ltr :error="settleErrs.orgId" />
+                <div><QButton variant="secondary" size="sm" :loading="acting" @click="balanceLoad">{{ t('fin.balance') }}</QButton></div>
                 <div v-if="bal.payable !== null" class="p-fin-sunken">{{ t('evm.payable') }}: <QMoney :rial="bal.payable" size="lg" /></div>
                 <form class="k-stack" novalidate @submit.prevent="settleSubmit">
-                  <QTextField id="st-a" v-model="bal.amountRial" :label="t('evm.amountRial')" type="number" ltr :hint="tomanOf(bal.amountRial)" />
-                  <QTextField id="st-ap" v-model="bal.approvalId" :label="t('evm.approvalId')" ltr />
-                  <QTextField id="st-ev" v-model="bal.evidenceFileId" :label="t('fin.evidenceFileId')" ltr />
+                  <QTextField id="st-a" v-model="bal.amountRial" :label="t('evm.amountRial')" input-mode="numeric" ltr :hint="tomanOf(bal.amountRial)" :error="settleErrs.amountRial" />
+                  <QTextField id="st-ap" v-model="bal.approvalId" :label="t('evm.approvalId')" ltr :error="settleErrs.approvalId" />
+                  <QTextField id="st-ev" v-model="bal.evidenceFileId" :label="t('fin.evidenceFileId')" ltr :error="settleErrs.evidenceFileId" />
                   <p class="p-fin-muted">{{ t('fin.idempotencyKey') }}</p><QCode copy>{{ bal.idempotencyKey }}</QCode>
-                  <div><QButton type="submit" variant="green" :disabled="!bal.orgId || Number(bal.amountRial) <= 0 || !bal.approvalId || !bal.evidenceFileId">{{ t('fin.settle') }}</QButton></div>
+                  <div><QButton type="submit" variant="green" :loading="acting">{{ t('fin.settle') }}</QButton></div>
                 </form>
               </div>
             </QCard>
@@ -202,15 +290,15 @@ const manualSubmit = () => toast(async () => { await call.manualPayment({ ...man
             <QCard>
               <div class="k-stack">
                 <div class="p-fin-grid">
-                  <QTextField id="pp-id" v-model="payout.prizeId" :label="t('fin.prizeId')" ltr />
-                  <QTextField id="pp-v" v-model="payout.version" :label="t('fin.version')" type="number" ltr />
-                  <QTextField id="pp-ap" v-model="payout.approvalId" :label="t('evm.approvalId')" ltr />
-                  <QTextField id="pp-ref" v-model="payout.providerRef" :label="t('fin.providerRef')" ltr />
-                  <QTextField id="pp-ev" v-model="payout.evidenceFileId" :label="t('fin.evidenceFileId')" ltr />
+                  <QTextField id="pp-id" v-model="payout.prizeId" :label="t('fin.prizeId')" ltr :error="payoutErrs.prizeId" />
+                  <QTextField id="pp-v" v-model="payout.version" :label="t('fin.version')" input-mode="numeric" ltr :error="payoutErrs.version" />
+                  <QTextField id="pp-ap" v-model="payout.approvalId" :label="t('evm.approvalId')" ltr :error="payoutErrs.approvalId" />
+                  <QTextField id="pp-ref" v-model="payout.providerRef" :label="t('fin.providerRef')" ltr :error="payoutErrs.providerRef" />
+                  <QTextField id="pp-ev" v-model="payout.evidenceFileId" :label="t('fin.evidenceFileId')" ltr :error="payoutErrs.evidenceFileId" />
                 </div>
                 <div class="k-row">
-                  <QButton variant="green" :disabled="!payout.prizeId || !payout.approvalId" @click="toast(() => call.prizePayout(payout.prizeId, { approvalId: payout.approvalId, evidenceFileId: null, providerRef: null, expectedVersion: Number(payout.version) }))">{{ t('fin.startPayout') }}</QButton>
-                  <QButton variant="secondary" :disabled="!payout.prizeId || (!payout.providerRef && !payout.evidenceFileId)" @click="toast(() => call.prizePaid(payout.prizeId, { evidenceFileId: payout.evidenceFileId || null, providerRef: payout.providerRef || null, expectedVersion: Number(payout.version) }))">{{ t('fin.confirmPaid') }}</QButton>
+                  <QButton variant="green" :loading="acting" @click="payoutStart">{{ t('fin.startPayout') }}</QButton>
+                  <QButton variant="secondary" :loading="acting" @click="payoutPaid">{{ t('fin.confirmPaid') }}</QButton>
                 </div>
               </div>
             </QCard>
@@ -219,11 +307,11 @@ const manualSubmit = () => toast(async () => { await call.manualPayment({ ...man
           <QCard v-else-if="item.key === 'ledger'">
             <div class="k-stack">
               <div class="p-fin-grid">
-                <QDateField id="lg-f" v-model="ledger.from" :label="t('fin.from')" with-time />
-                <QDateField id="lg-t" v-model="ledger.to" :label="t('fin.to')" with-time />
-                <QTextField id="lg-a" v-model="ledger.account" :label="t('fin.account')" ltr />
+                <QDateField id="lg-f" v-model="ledger.from" :label="t('fin.from')" with-time :error="ledgerErrs.from" />
+                <QDateField id="lg-t" v-model="ledger.to" :label="t('fin.to')" with-time :error="ledgerErrs.to" />
+                <QTextField id="lg-a" v-model="ledger.account" :label="t('fin.account')" ltr :max-length="120" :error="ledgerErrs.account" />
               </div>
-              <div><QButton variant="green" icon="download" :href="ledgerHref()" download>{{ t('fin.downloadCsv') }}</QButton></div>
+              <div><QButton variant="green" icon="download" :href="ledgerOk ? ledgerHref() : undefined" :download="ledgerOk || undefined" @click="tried.ledger = true">{{ t('fin.downloadCsv') }}</QButton></div>
             </div>
           </QCard>
         </template>
@@ -232,29 +320,29 @@ const manualSubmit = () => toast(async () => { await call.manualPayment({ ...man
 
     <QDrawer v-model:open="refundOpen" side="end" :width="460" :title="t('fin.refund')">
       <form id="fin-refund" class="k-stack" novalidate @submit.prevent="doRefund">
-        <QTextField id="rf-p" v-model="refund.paymentId" :label="t('fin.paymentId')" required ltr />
-        <QTextField id="rf-a" v-model="refund.amountRial" :label="t('evm.amountRial')" type="number" required ltr :hint="tomanOf(refund.amountRial)" />
+        <QTextField id="rf-p" v-model="refund.paymentId" :label="t('fin.paymentId')" required ltr :error="refundErrs.paymentId" />
+        <QTextField id="rf-a" v-model="refund.amountRial" :label="t('evm.amountRial')" input-mode="numeric" required ltr :hint="tomanOf(refund.amountRial)" :error="refundErrs.amountRial" />
         <QSelect id="rf-r" v-model="refund.reason" :label="t('evm.reason')" :options="REASONS" />
-        <QTextField id="rf-ap" v-model="refund.approvalId" :label="t('evm.approvalId')" :hint="t('fin.approvalHint')" ltr />
-        <QTextField id="rf-ev" v-model="refund.evidenceFileId" :label="t('fin.evidenceFileId')" :hint="t('fin.evidenceHint')" ltr />
+        <QTextField id="rf-ap" v-model="refund.approvalId" :label="t('evm.approvalId')" :hint="t('fin.approvalHint')" ltr :error="refundErrs.approvalId" />
+        <QTextField id="rf-ev" v-model="refund.evidenceFileId" :label="t('fin.evidenceFileId')" :hint="t('fin.evidenceHint')" ltr :error="refundErrs.evidenceFileId" />
       </form>
       <template #footer>
         <QButton variant="secondary" @click="refundOpen = false">{{ t('common.cancel') }}</QButton>
-        <QButton type="submit" form="fin-refund" :disabled="!refund.paymentId || Number(refund.amountRial) <= 0">{{ t('fin.requestRefund') }}</QButton>
+        <QButton type="submit" form="fin-refund" :loading="acting">{{ t('fin.requestRefund') }}</QButton>
       </template>
     </QDrawer>
 
     <QDrawer v-model:open="manualOpen" side="end" :width="460" :title="t('fin.manualPayment')">
       <form id="fin-manual" class="k-stack" novalidate @submit.prevent="manualSubmit">
         <p class="p-fin-muted">{{ t('fin.manualHelp') }}</p>
-        <QTextField id="mp-o" v-model="manual.orderId" :label="t('pay.orderId')" required ltr />
-        <QTextField id="mp-e" v-model="manual.evidenceFileId" :label="t('fin.evidenceFileId')" required ltr />
-        <QTextField id="mp-a" v-model="manual.approvalId" :label="t('evm.approvalId')" required ltr />
-        <QTextField id="mp-n" v-model="manual.note" :label="t('fin.note')" required multiline :rows="2" />
+        <QTextField id="mp-o" v-model="manual.orderId" :label="t('pay.orderId')" required ltr :error="manualErrs.orderId" />
+        <QTextField id="mp-e" v-model="manual.evidenceFileId" :label="t('fin.evidenceFileId')" required ltr :error="manualErrs.evidenceFileId" />
+        <QTextField id="mp-a" v-model="manual.approvalId" :label="t('evm.approvalId')" required ltr :error="manualErrs.approvalId" />
+        <QTextField id="mp-n" v-model="manual.note" :label="t('fin.note')" required multiline :rows="2" :max-length="1000" :error="manualErrs.note" />
       </form>
       <template #footer>
         <QButton variant="secondary" @click="manualOpen = false">{{ t('common.cancel') }}</QButton>
-        <QButton type="submit" form="fin-manual" variant="green" :disabled="!manual.orderId || !manual.evidenceFileId || !manual.approvalId || manual.note.length < 3">{{ t('fin.recordManual') }}</QButton>
+        <QButton type="submit" form="fin-manual" variant="green" :loading="acting">{{ t('fin.recordManual') }}</QButton>
       </template>
     </QDrawer>
   </QContainer>

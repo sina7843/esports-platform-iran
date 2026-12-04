@@ -24,6 +24,7 @@ export const fa = {
   'oa.selfLock': "دسترسی اصلی خودتان را نمی‌توانید لغو کنید.",
   'oa.duplicate': "این شخص همین نقش را در این حوزه دارد.",
   'oa.revokeTitle': "لغو دسترسی {name}؟",
+  'oa.errPast': 'زمان انقضا باید در آینده باشد.',
 } satisfies Record<string, string>;
 
 export const en: Record<keyof typeof fa, string> = {
@@ -51,4 +52,5 @@ export const en: Record<keyof typeof fa, string> = {
   'oa.selfLock': "You cannot revoke your own primary access.",
   'oa.duplicate': "This person already has this role in this scope.",
   'oa.revokeTitle': "Revoke access for {name}?",
+  'oa.errPast': 'The expiry must be in the future.',
 };

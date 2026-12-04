@@ -15,6 +15,7 @@ import { session } from '../session';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
 import { startPayment } from '../payment';
+import { clean, compact, fileProblem, intError, textError, toInt } from '../validators';
 
 /** EVT-001..008, REG-001..004: public event page, terms, capacity, prizes (never shown as guaranteed) and registration. */
 const route = useRoute();
@@ -39,9 +40,15 @@ const teams = ref<MyTeam[]>([]);
 const form = reactive<{ open: string | null; teamId: string; entryCode: string; accept: boolean; answers: Record<string, string | number | boolean>; files: Record<string, string> }>({ open: null, teamId: '', entryCode: '', accept: false, answers: {}, files: {} });
 const uploading = ref('');
 // REG-001/008: documents are uploaded private to this event's scope, scanned, and readable only by authorized staff
+const DOC_TYPES = ['application/pdf', 'image/png', 'image/jpeg'];
+const DOC_MAX = 25 * 1024 * 1024; // matches the API's private upload limit
+const docErr = reactive<Record<string, string>>({});
 async function uploadDocument(key: string, retentionClass: string, files: File[]) {
   const file = files[0];
-  if (!file || !data.value) return;
+  if (!file || !data.value || uploading.value) return;
+  const fp = fileProblem(file, DOC_TYPES, DOC_MAX);
+  if (fp) { docErr[key] = fp === 'type' ? t('fv.fileType') : t('fv.fileSize'); return; }
+  delete docErr[key];
   failure.value = null;
   uploading.value = key;
   try {
@@ -69,14 +76,47 @@ async function openForm(d: PublicDiscipline) {
   }
 }
 
+// RegistrationCreateSchema + the discipline's form definition: required answers, text ≤ 2000, numbers numeric,
+// select one of its options, entry code ≤ 40, team chosen for team entries, every required document uploaded
+const regTried = ref(false);
+const regErrs = (d: PublicDiscipline) => {
+  if (!regTried.value) return {} as Record<string, string>;
+  const e: Record<string, string | undefined> = {};
+  for (const f of d.formFields) {
+    const v = form.answers[f.key];
+    if (f.type === 'checkbox') { if (f.required && v !== true) e[f.key] = t('fv.required'); continue; }
+    const s = clean(String(v ?? ''));
+    if (!s) { if (f.required) e[f.key] = t('fv.required'); continue; }
+    if (f.type === 'number') e[f.key] = Number.isFinite(Number(s)) ? undefined : t('fv.int');
+    else if (f.type === 'select') e[f.key] = (f.options ?? []).includes(s) ? undefined : t('fv.choose');
+    else e[f.key] = textError(s, 0, 2000);
+  }
+  if (d.participantKind === 'team' && !form.teamId) e['teamId'] = t('fv.choose');
+  e['entryCode'] = textError(form.entryCode, 0, 40);
+  for (const doc of d.requiredDocuments) if (!form.files[doc.key]) e[`doc.${doc.key}`] = docErr[doc.key] ?? t('fv.required');
+  if (!form.accept) e['accept'] = t('fv.required');
+  return compact(e);
+};
+function answersFor(d: PublicDiscipline): Record<string, string | number | boolean> {
+  const out: Record<string, string | number | boolean> = {};
+  for (const f of d.formFields) {
+    const v = form.answers[f.key];
+    if (f.type === 'checkbox') { out[f.key] = v === true; continue; }
+    const s = clean(String(v ?? ''));
+    if (s) out[f.key] = f.type === 'number' ? Number(s) : s;
+  }
+  return out;
+}
 async function register(d: PublicDiscipline) {
-  if (!d.rules || !form.accept) return;
+  regTried.value = true;
+  if (busy.value || !d.rules || Object.keys(regErrs(d)).length) return;
   busy.value = true;
   failure.value = null;
   try {
-    const reg = await esp03.register(d.id, { teamId: d.participantKind === 'team' ? form.teamId || null : null, entryCode: form.entryCode.trim() || null, formAnswers: form.answers, documentFileIds: form.files, acceptRulesHash: d.rules.hash });
+    const reg = await esp03.register(d.id, { teamId: d.participantKind === 'team' ? form.teamId || null : null, entryCode: form.entryCode.trim() || null, formAnswers: answersFor(d), documentFileIds: form.files, acceptRulesHash: d.rules.hash });
     done.value = { trackingCode: reg.trackingCode, state: reg.state, regId: reg.id };
     form.open = null;
+    regTried.value = false;
     // paid entry: go straight to the gateway; capacity is held only until the payment window ends (REG-008)
     if (reg.state === 'awaiting_payment' && reg.orderId) await startPayment(reg.orderId);
   } catch (e) {
@@ -87,14 +127,21 @@ async function register(d: PublicDiscipline) {
 }
 
 const ticketQty = ref('1');
+const ticketTried = ref(false);
+const ticketBusy = ref(false);
+const ticketErr = computed(() => (ticketTried.value ? intError(ticketQty.value, 1, 10) : undefined)); // TicketCreateSchema: 1–10
 async function buyTicket() {
-  if (!data.value) return;
+  ticketTried.value = true;
+  if (!data.value || ticketBusy.value || ticketErr.value) return;
+  ticketBusy.value = true;
   failure.value = null;
   try {
-    const { orderId } = await esp03.buyTickets(data.value.event.id, Math.min(10, Math.max(1, Number(ticketQty.value) || 1)));
+    const { orderId } = await esp03.buyTickets(data.value.event.id, toInt(ticketQty.value, 1, 10)!);
     await startPayment(orderId);
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    ticketBusy.value = false;
   }
 }
 
@@ -169,20 +216,24 @@ function login() {
                 <QButton v-else-if="form.open !== d.id" variant="primary" @click="openForm(d)">{{ d.remaining > 0 ? t('reg.register') : t('reg.joinWaitlist') }}</QButton>
                 <form v-else class="p-event-form" novalidate @submit.prevent="register(d)">
                   <QSelect
-                    v-if="d.participantKind === 'team'" :id="`rg-team-${d.id}`" v-model="form.teamId" :label="t('reg.team')" required
+                    v-if="d.participantKind === 'team'" :id="`rg-team-${d.id}`" v-model="form.teamId" :label="t('reg.team')" required :error="regErrs(d)['teamId']"
                     :options="teams.map((tm) => ({ value: tm.teamId, label: `${tm.name} (${tm.tag})` }))"
                   />
                   <template v-for="f in d.formFields" :key="f.key">
-                    <QSelect v-if="f.type === 'select'" :id="`rg-${d.id}-${f.key}`" v-model="answer(f.key).value" :label="f.label" :required="f.required" :options="(f.options ?? []).map((o) => ({ value: o, label: o }))" />
-                    <QCheckbox v-else-if="f.type === 'checkbox'" :model-value="!!form.answers[f.key]" :label="f.label" @update:model-value="(v) => (form.answers[f.key] = !!v)" />
-                    <QTextField v-else :id="`rg-${d.id}-${f.key}`" v-model="answer(f.key).value" :label="f.label" :required="f.required" :type="f.type === 'number' ? 'number' : 'text'" :ltr="f.type === 'number'" />
+                    <QSelect v-if="f.type === 'select'" :id="`rg-${d.id}-${f.key}`" v-model="answer(f.key).value" :label="f.label" :required="f.required" :options="(f.options ?? []).map((o) => ({ value: o, label: o }))" :error="regErrs(d)[f.key]" />
+                    <template v-else-if="f.type === 'checkbox'">
+                      <QCheckbox :model-value="!!form.answers[f.key]" :label="f.label" @update:model-value="(v) => (form.answers[f.key] = !!v)" />
+                      <p v-if="regErrs(d)[f.key]" class="q-form-field__error" role="alert">{{ regErrs(d)[f.key] }}</p>
+                    </template>
+                    <QTextField v-else :id="`rg-${d.id}-${f.key}`" v-model="answer(f.key).value" :label="f.label" :required="f.required" :input-mode="f.type === 'number' ? 'decimal' : undefined" :ltr="f.type === 'number'" :max-length="2000" :error="regErrs(d)[f.key]" />
                   </template>
                   <QFileUpload
-                    v-for="doc in d.requiredDocuments" :key="doc.key" :label="doc.label" :hint="form.files[doc.key] ? t('reg.docUploaded') : t('reg.docPrivate')" required
-                    accept="application/pdf,image/png,image/jpeg" :disabled="uploading === doc.key" @files="(fs) => uploadDocument(doc.key, doc.retentionClass, fs)"
+                    v-for="doc in d.requiredDocuments" :id="`rg-doc-${d.id}-${doc.key}`" :key="doc.key" :label="doc.label" :hint="form.files[doc.key] ? t('reg.docUploaded') : t('reg.docPrivate')" required
+                    accept="application/pdf,image/png,image/jpeg" :disabled="uploading === doc.key" :error="regErrs(d)[`doc.${doc.key}`] ?? docErr[doc.key]" @files="(fs) => uploadDocument(doc.key, doc.retentionClass, fs)"
                   />
-                  <QTextField :id="`rg-code-${d.id}`" v-model="form.entryCode" :label="t('reg.entryCode')" :hint="t('reg.entryCodeHint')" ltr />
+                  <QTextField :id="`rg-code-${d.id}`" v-model="form.entryCode" :label="t('reg.entryCode')" :hint="t('reg.entryCodeHint')" ltr :max-length="40" :error="regErrs(d)['entryCode']" />
                   <QCheckbox v-model="form.accept" :label="t('reg.accept', { v: d.rules!.version })" required />
+                  <p v-if="regErrs(d)['accept']" class="q-form-field__error" role="alert">{{ regErrs(d)['accept'] }}</p>
                   <p v-if="d.feeRial > 0" class="p-event-muted">{{ t('reg.payNote') }} · {{ toman(d.feeRial) }}</p>
                   <div class="k-row">
                     <QButton
@@ -242,8 +293,8 @@ function login() {
           <QCard v-if="session.me && ['published', 'registration_open', 'registration_closed', 'ready'].includes(data.event.state)">
             <form class="k-stack" novalidate @submit.prevent="buyTicket">
               <h2 class="h4 p-event-h">{{ t('reg.tickets') }}</h2>
-              <QTextField id="tk-q" v-model="ticketQty" :label="t('reg.quantity')" type="number" input-mode="numeric" ltr />
-              <div><QButton type="submit" variant="green" icon="ticket">{{ t('reg.buyTicket') }}</QButton></div>
+              <QTextField id="tk-q" v-model="ticketQty" :label="t('reg.quantity')" input-mode="numeric" ltr :error="ticketErr" />
+              <div><QButton type="submit" variant="green" icon="ticket" :loading="ticketBusy">{{ t('reg.buyTicket') }}</QButton></div>
             </form>
           </QCard>
         </aside>

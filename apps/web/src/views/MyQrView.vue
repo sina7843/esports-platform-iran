@@ -82,9 +82,11 @@ const wireless = ref<boolean | null>(false);
 const touched = ref(false);
 const kindErr = computed(() => (touched.value && !kind.value ? t('mq.errKind') : undefined));
 const modelErr = computed(() => (touched.value && (model.value.trim().length < 2 || model.value.trim().length > 80) ? t('mq.errModel') : undefined));
+const declaring = ref(false);
 async function declare() {
   touched.value = true;
-  if (kindErr.value || modelErr.value) return;
+  if (declaring.value || kindErr.value || modelErr.value) return;
+  declaring.value = true;
   try {
     const item = `${t(`mq.${kind.value}` as MessageKey)}: ${model.value.trim()}${wireless.value ? ` (${t('mq.wirelessTag')})` : ''}`;
     await esp04.requestPersonal(eventId.value, item);
@@ -96,6 +98,8 @@ async function declare() {
     await loadEquipment();
   } catch (e) {
     push({ tone: 'danger', message: toClientError(e).message });
+  } finally {
+    declaring.value = false;
   }
 }
 const stateBadge = (s: string) => (s === 'approved' ? { tone: 'success' as const, label: t('mq.approved') } : s === 'rejected' ? { tone: 'danger' as const, label: t('mq.rejected') } : { tone: 'warning' as const, label: t('mq.pending') });
@@ -143,7 +147,7 @@ const stateBadge = (s: string) => (s === 'approved' ? { tone: 'success' as const
                 <QSelect v-model="kind" :label="t('mq.kind')" required :error="kindErr" :options="KINDS.map((k) => ({ value: k, label: t(`mq.${k}` as MessageKey) }))" />
                 <QTextField v-model="model" :label="t('mq.model')" required :max-length="80" :error="modelErr" />
                 <div class="p-my-qr-span"><QCheckbox v-model="wireless" :label="t('mq.wireless')" /></div>
-                <div class="p-my-qr-span"><QButton variant="green" type="submit" icon="send">{{ t('mq.submit') }}</QButton></div>
+                <div class="p-my-qr-span"><QButton variant="green" type="submit" icon="send" :loading="declaring">{{ t('mq.submit') }}</QButton></div>
               </form>
             </div>
           </QCard>

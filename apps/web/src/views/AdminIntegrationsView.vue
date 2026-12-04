@@ -6,6 +6,7 @@ import { esp07 as esp07Api } from '../api/esp07';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useLoad } from '../useLoad';
+import { clean, cleanOrNull, compact, intError, textError, toInt } from '../validators';
 /**
  * INTG-001..009: provider registry with evaluation (capabilities, limits, cost, contract, exit plan, test result),
  * selection rules and network allowlist, production readiness checklist, partner API clients (secrets shown once)
@@ -20,7 +21,10 @@ const dead = useLoad(() => esp07.deliveries('dead'));
 const failure = ref<ApiClientError | null>(null);
 const notice = ref('');
 const secret = ref<{ keyId?: string; secret: string } | null>(null);
+const busy = ref(false);
 async function act(fn: () => Promise<unknown>, reload: Array<() => Promise<void>> = [], ok = t('a7.saved')) {
+  if (busy.value) return;
+  busy.value = true;
   failure.value = null;
   notice.value = '';
   try {
@@ -29,6 +33,8 @@ async function act(fn: () => Promise<unknown>, reload: Array<() => Promise<void>
     for (const r of reload) await r();
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
 /** Server blockers are stable English sentences; show them in the user's language. */
@@ -43,27 +49,62 @@ function blocker(b: string): string {
 }
 const CATS = ['sms', 'payment', 'storage', 'cdn', 'video', 'email', 'map', 'search', 'analytics', 'errors', 'metrics', 'push', 'publisher'];
 const p = reactive({ id: '', category: 'sms', name: '', origins: '', iranian: true, selfHosted: false, capabilities: '', limits: '', costNote: '', contractRef: '', exitPlan: '', result: 'not_tested', keys: '', perMinute: '' });
-const saveProvider = () =>
-  act(async () => {
+const words = (v: string, sep = /[\s,]+/) => clean(v).split(sep).filter(Boolean);
+const capList = () => p.capabilities.split(/[,،]+/).map((x) => x.trim()).filter(Boolean);
+const isHttps = (o: string) => { try { return new URL(o).protocol === 'https:'; } catch { return false; } };
+const isUrl = (o: string) => { try { return !!new URL(o).origin; } catch { return false; } };
+// client-side mirror of PUT /admin/providers (+ origin and env-name rules of the provider service)
+const pTried = ref(false);
+const pErrs = computed(() => {
+  if (!pTried.value) return {} as Record<string, string>;
+  const origins = words(p.origins);
+  const keys = words(p.keys);
+  return compact({
+    name: textError(p.name, 2, 120),
+    origins: origins.length > 20 ? t('fv.maxItems', { n: num(20) }) : origins.some((o) => !isUrl(o)) ? t('fv.url') : !p.selfHosted && origins.some((o) => !isHttps(o)) ? t('fv.https') : undefined,
+    keys: keys.length > 10 ? t('fv.maxItems', { n: num(10) }) : keys.some((k) => !/^[A-Z][A-Z0-9_]{2,63}$/.test(k)) ? t('fv.format') : undefined,
+    perMinute: intError(p.perMinute, 1, undefined, true),
+    capabilities: capList().length > 30 ? t('fv.maxItems', { n: num(30) }) : undefined,
+    limits: textError(p.limits, 0, 2000), costNote: textError(p.costNote, 0, 2000), contractRef: textError(p.contractRef, 0, 300), exitPlan: textError(p.exitPlan, 0, 2000),
+  });
+});
+async function saveProvider() {
+  pTried.value = true;
+  if (busy.value || Object.keys(pErrs.value).length) return;
+  await act(async () => {
     await esp07.saveProvider({
-      ...(p.id ? { id: p.id } : {}), category: p.category, name: p.name, origins: p.origins.split(/[\s,]+/).filter(Boolean), iranian: p.iranian, selfHosted: p.selfHosted, publisherException: null,
-      evaluation: { capabilities: p.capabilities.split(/[,،]+/).map((x) => x.trim()).filter(Boolean), limits: p.limits, costNote: p.costNote, contractRef: p.contractRef || null, exitPlan: p.exitPlan, result: p.result },
-      keyEnvNames: p.keys.split(/[\s,]+/).filter(Boolean), quota: { perMinute: p.perMinute ? Number(p.perMinute) : null, perDay: null },
+      ...(p.id ? { id: p.id } : {}), category: p.category, name: p.name.trim(), origins: words(p.origins), iranian: p.iranian, selfHosted: p.selfHosted, publisherException: null,
+      evaluation: { capabilities: capList(), limits: p.limits.trim(), costNote: p.costNote.trim(), contractRef: cleanOrNull(p.contractRef), exitPlan: p.exitPlan.trim(), result: p.result },
+      keyEnvNames: words(p.keys), quota: { perMinute: toInt(p.perMinute, 1), perDay: null },
     });
     p.id = '';
+    pTried.value = false;
   }, [providers.load, allow.load, readiness.load]);
+}
 const c = reactive({ name: '', scopes: ['events:read', 'results:read'] as string[], eventIds: '', quota: 60 });
 const SCOPES = ['events:read', 'results:read', 'news:read', 'webhooks:manage'];
-const createPartner = () =>
-  act(async () => {
-    const r = await esp07.createPartner({ name: c.name, scopes: c.scopes, eventIds: c.eventIds.split(/[\s,]+/).filter(Boolean), quotaPerMinute: c.quota });
+// client-side mirror of POST /admin/partners (name 3–120, ≥1 scope, ≤100 events, quota 1–6000)
+const cTried = ref(false);
+const cErrs = computed(() => (cTried.value ? compact({
+  name: textError(c.name, 3, 120), scopes: c.scopes.length ? undefined : t('fv.minItems', { n: num(1) }),
+  eventIds: words(c.eventIds).length > 100 ? t('fv.maxItems', { n: num(100) }) : undefined,
+  quota: intError(c.quota, 1, 6000),
+}) : {}));
+async function createPartner() {
+  cTried.value = true;
+  if (busy.value || Object.keys(cErrs.value).length) return;
+  await act(async () => {
+    const r = await esp07.createPartner({ name: c.name.trim(), scopes: c.scopes, eventIds: words(c.eventIds), quotaPerMinute: c.quota });
     secret.value = { keyId: r.keyId, secret: r.secret };
+    cTried.value = false;
   }, [partners.load]);
+}
 const { push } = useToast();
 watch(notice, (n) => { if (n) push({ tone: 'success', message: n, duration: 3000 }); });
 const iranian = computed({ get: () => p.iranian, set: (v: boolean | null) => { p.iranian = !!v; } });
 const selfHosted = computed({ get: () => p.selfHosted, set: (v: boolean | null) => { p.selfHosted = !!v; } });
-const quota = computed({ get: () => String(c.quota), set: (v: string) => { c.quota = Number(v) || 1; } });
+const quotaRaw = ref<string | null>(null);
+const quota = computed({ get: () => quotaRaw.value ?? String(c.quota), set: (v: string) => { quotaRaw.value = v; const n = clean(v); c.quota = n === '' ? Number.NaN : Number(n); } });
 const toggleScope = (s: string, on: boolean | null) => { c.scopes = on ? [...new Set([...c.scopes, s])] : c.scopes.filter((x) => x !== s); };
 const revoking = ref<string | null>(null);
 const state = (l: { loading: { value: boolean }; error: { value: ApiClientError | null }; data: { value: { items: unknown[] } | null } }) =>
@@ -114,9 +155,9 @@ const state = (l: { loading: { value: boolean }; error: { value: ApiClientError 
               </div>
               <p class="p-int-muted">{{ t('a7.int.test') }}: <QStatusBadge :state="x.evaluation.result" /> · {{ t('a7.int.contract') }}: <bdi>{{ x.evaluation.contractRef ?? '—' }}</bdi> · <bdi class="q-ltr">{{ x.origins.join(' ') }}</bdi></p>
               <div class="k-row">
-                <QButton size="sm" variant="green" @click="act(() => esp07.decideProvider(x._id, 'selected'), [providers.load, allow.load, readiness.load])">{{ t('a7.int.select') }}</QButton>
-                <QButton size="sm" variant="secondary" @click="act(() => esp07.decideProvider(x._id, 'rejected'), [providers.load, allow.load])">{{ t('a7.int.rejectProvider') }}</QButton>
-                <QButton size="sm" variant="ghost" @click="act(() => esp07.decideProvider(x._id, 'retired'), [providers.load, allow.load, readiness.load])">{{ t('a7.int.retire') }}</QButton>
+                <QButton size="sm" variant="green" :disabled="busy" @click="act(() => esp07.decideProvider(x._id, 'selected'), [providers.load, allow.load, readiness.load])">{{ t('a7.int.select') }}</QButton>
+                <QButton size="sm" variant="secondary" :disabled="busy" @click="act(() => esp07.decideProvider(x._id, 'rejected'), [providers.load, allow.load])">{{ t('a7.int.rejectProvider') }}</QButton>
+                <QButton size="sm" variant="ghost" :disabled="busy" @click="act(() => esp07.decideProvider(x._id, 'retired'), [providers.load, allow.load, readiness.load])">{{ t('a7.int.retire') }}</QButton>
               </div>
             </div>
           </QCard>
@@ -126,21 +167,21 @@ const state = (l: { loading: { value: boolean }; error: { value: ApiClientError 
               <h3 class="h4 p-int-h">{{ t('a7.int.addProvider') }}</h3>
               <div class="p-int-grid">
                 <QSelect id="pv-c" v-model="p.category" :label="t('a7.int.category')" :options="CATS.map((k) => ({ value: k, label: k }))" />
-                <QTextField id="pv-n" v-model="p.name" :label="t('a7.int.name')" />
-                <QTextField id="pv-o" v-model="p.origins" :label="t('a7.int.origins')" :hint="t('a7.int.originsHint')" ltr />
-                <QTextField id="pv-k" v-model="p.keys" :label="t('a7.int.keyNames')" :hint="t('a7.int.keyNamesHint')" ltr />
-                <QTextField id="pv-q" v-model="p.perMinute" :label="t('a7.int.quota')" input-mode="numeric" ltr />
+                <QTextField id="pv-n" v-model="p.name" :label="t('a7.int.name')" :error="pErrs.name" />
+                <QTextField id="pv-o" v-model="p.origins" :label="t('a7.int.origins')" :hint="t('a7.int.originsHint')" ltr :error="pErrs.origins" />
+                <QTextField id="pv-k" v-model="p.keys" :label="t('a7.int.keyNames')" :hint="t('a7.int.keyNamesHint')" ltr :error="pErrs.keys" />
+                <QTextField id="pv-q" v-model="p.perMinute" :label="t('a7.int.quota')" input-mode="numeric" ltr :error="pErrs.perMinute" />
                 <QSelect id="pv-r" v-model="p.result" :label="t('a7.int.test')" :options="['not_tested', 'passed', 'failed'].map((r) => ({ value: r, label: r }))" />
               </div>
               <div class="k-row"><QCheckbox v-model="iranian" :label="t('a7.int.iranian')" /><QCheckbox v-model="selfHosted" :label="t('a7.int.selfHosted')" /></div>
               <div class="p-int-grid">
-                <QTextField id="pv-cap" v-model="p.capabilities" :label="t('a7.int.capabilities')" />
-                <QTextField id="pv-l" v-model="p.limits" :label="t('a7.int.limits')" />
-                <QTextField id="pv-cost" v-model="p.costNote" :label="t('a7.int.cost')" />
-                <QTextField id="pv-ct" v-model="p.contractRef" :label="t('a7.int.contract')" />
-                <QTextField id="pv-ex" v-model="p.exitPlan" :label="t('a7.int.exitPlan')" />
+                <QTextField id="pv-cap" v-model="p.capabilities" :label="t('a7.int.capabilities')" :error="pErrs.capabilities" />
+                <QTextField id="pv-l" v-model="p.limits" :label="t('a7.int.limits')" :error="pErrs.limits" />
+                <QTextField id="pv-cost" v-model="p.costNote" :label="t('a7.int.cost')" :error="pErrs.costNote" />
+                <QTextField id="pv-ct" v-model="p.contractRef" :label="t('a7.int.contract')" :error="pErrs.contractRef" />
+                <QTextField id="pv-ex" v-model="p.exitPlan" :label="t('a7.int.exitPlan')" :error="pErrs.exitPlan" />
               </div>
-              <div><QButton type="submit" variant="secondary" :disabled="p.name.trim().length < 2">{{ t('a7.save') }}</QButton></div>
+              <div><QButton type="submit" variant="secondary" :loading="busy">{{ t('a7.save') }}</QButton></div>
             </form>
           </QCard>
         </div>
@@ -155,23 +196,24 @@ const state = (l: { loading: { value: boolean }; error: { value: ApiClientError 
               <p class="p-int-muted q-ltr">{{ x.scopes.join(' ') }} · {{ num(x.quotaPerMinute) }}/min</p>
               <p class="p-int-muted">{{ t('a7.int.lastUsed') }}: {{ formatJalali(x.lastUsedAt) }}</p>
               <div v-if="!x.revokedAt" class="k-row">
-                <QButton size="sm" variant="secondary" icon="refresh" @click="act(async () => { const r = await esp07.rotatePartner(x._id); secret = { secret: r.secret }; }, [partners.load])">{{ t('a7.int.rotate') }}</QButton>
-                <QButton size="sm" variant="danger" @click="revoking = x._id">{{ t('a7.int.revoke') }}</QButton>
+                <QButton size="sm" variant="secondary" icon="refresh" :disabled="busy" @click="act(async () => { const r = await esp07.rotatePartner(x._id); secret = { secret: r.secret }; }, [partners.load])">{{ t('a7.int.rotate') }}</QButton>
+                <QButton size="sm" variant="danger" :disabled="busy" @click="revoking = x._id">{{ t('a7.int.revoke') }}</QButton>
               </div>
             </div>
           </QCard>
           <QCard>
             <form class="k-stack" novalidate @submit.prevent="createPartner">
               <div class="p-int-grid">
-                <QTextField id="pt-n" v-model="c.name" :label="t('a7.int.name')" />
-                <QTextField id="pt-q" v-model="quota" :label="t('a7.int.quota')" type="number" ltr />
-                <QTextField id="pt-e" v-model="c.eventIds" :label="t('a7.int.eventIds')" :hint="t('a7.int.eventIdsHint')" ltr />
+                <QTextField id="pt-n" v-model="c.name" :label="t('a7.int.name')" :error="cErrs.name" />
+                <QTextField id="pt-q" v-model="quota" :label="t('a7.int.quota')" input-mode="numeric" ltr :error="cErrs.quota" />
+                <QTextField id="pt-e" v-model="c.eventIds" :label="t('a7.int.eventIds')" :hint="t('a7.int.eventIdsHint')" ltr :error="cErrs.eventIds" />
               </div>
               <fieldset class="p-int-set">
                 <legend>{{ t('a7.int.scopes') }}</legend>
                 <QCheckbox v-for="s in SCOPES" :key="s" :model-value="c.scopes.includes(s)" :label="s" @update:model-value="(v) => toggleScope(s, v)" />
               </fieldset>
-              <div><QButton type="submit" variant="green" icon="plus" :disabled="c.name.trim().length < 3 || !c.scopes.length">{{ t('a7.int.createPartner') }}</QButton></div>
+              <p v-if="cErrs.scopes" id="pt-scopes-error" role="alert" class="p-int-err">{{ cErrs.scopes }}</p>
+              <div><QButton type="submit" variant="green" icon="plus" :loading="busy">{{ t('a7.int.createPartner') }}</QButton></div>
             </form>
           </QCard>
         </div>
@@ -183,7 +225,7 @@ const state = (l: { loading: { value: boolean }; error: { value: ApiClientError 
           <ul class="p-int-rows">
             <li v-for="d in dead.data.value!.items" :key="d._id" class="p-int-head">
               <span><bdi class="q-ltr">{{ d.type }}</bdi> — {{ fa(d.attempts) }} — <span class="p-int-err">{{ d.lastError }}</span></span>
-              <QButton size="sm" variant="secondary" icon="refresh" @click="act(() => esp07.replayDelivery(d._id), [dead.load])">{{ t('a7.int.replay') }}</QButton>
+              <QButton size="sm" variant="secondary" icon="refresh" :disabled="busy" @click="act(() => esp07.replayDelivery(d._id), [dead.load])">{{ t('a7.int.replay') }}</QButton>
             </li>
           </ul>
         </QCard>

@@ -7,6 +7,8 @@ import { toClientError } from '../errors';
 import { t, type MessageKey } from '../i18n';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
+import { clean, contractErrors } from '../validators';
+import { GameIdentityCreateSchema, ProfileUpdateSchema } from '@esp/contracts';
 
 /** USR-003/004/005/007, REC-002: own profile with per-field privacy, games, looking-for-team and game identities. */
 const profile = useLoad(() => esp02.myProfile());
@@ -22,7 +24,7 @@ async function unblock(principalId: string) {
   }
 }
 const form = ref<MyProfile | null>(null);
-watch(() => profile.data.value, (p) => (form.value = p ? structuredClone(p) : null), { immediate: true });
+watch(() => profile.data.value, (p) => (form.value = p ? (JSON.parse(JSON.stringify(p)) as MyProfile) : null), { immediate: true });
 
 const privacyFields = ['realName', 'bio', 'province', 'city', 'links', 'games', 'activityHours', 'equipment'] as const;
 const levels: Privacy[] = ['public', 'followers', 'private'];
@@ -42,25 +44,45 @@ function setRoles(g: GameProfile, v: string) {
   g.roles = v.split(/[,،]/).map((x) => x.trim()).filter(Boolean);
 }
 
+// client-side mirror of PATCH /me/profile (ProfileUpdateSchema); empty-gameId rows are dropped, as before
+const tried = ref(false);
+const payload = computed(() => {
+  const f = form.value;
+  if (!f) return null;
+  const rows = f.games.map((g, i) => ({ g, i })).filter(({ g }) => g.gameId.trim());
+  return {
+    rows: rows.map((r) => r.i),
+    body: {
+      nickname: f.nickname.trim(),
+      realName: f.realName?.trim() || null,
+      bio: f.bio?.trim() || null,
+      province: f.province?.trim() || null,
+      city: f.city?.trim() || null,
+      games: rows.map(({ g }) => ({ gameId: g.gameId.trim(), roles: g.roles.map((r) => r.trim()).filter(Boolean), declaredLevel: g.declaredLevel?.trim() || null, equipment: g.equipment?.trim() || null, activityHours: g.activityHours?.trim() || null })),
+      privacy: f.privacy,
+      messagePolicy: f.messagePolicy,
+      lookingForTeam: { active: f.lookingForTeam.active, resume: f.lookingForTeam.resume?.trim() || null, gameIds: f.lookingForTeam.gameIds },
+      expectedVersion: f.version,
+    },
+  };
+});
+const errs = computed(() => (tried.value && payload.value ? contractErrors(ProfileUpdateSchema, payload.value.body) : {}));
+const gameErr = (i: number, key: string) => {
+  const k = payload.value?.rows.indexOf(i) ?? -1;
+  if (k < 0) return undefined;
+  const hit = Object.keys(errs.value).find((p) => p === `games.${k}.${key}` || p.startsWith(`games.${k}.${key}.`));
+  return hit ? errs.value[hit] : undefined;
+};
+
 async function save() {
-  if (!form.value) return;
+  tried.value = true;
+  if (!form.value || !payload.value || saving.value) return;
+  if (Object.keys(contractErrors(ProfileUpdateSchema, payload.value.body)).length) return;
   saving.value = true;
   failure.value = null;
   notice.value = '';
-  const f = form.value;
   try {
-    const updated = await esp02.updateProfile({
-      nickname: f.nickname,
-      realName: f.realName || null,
-      bio: f.bio || null,
-      province: f.province || null,
-      city: f.city || null,
-      games: f.games.filter((g) => g.gameId.trim()).map(({ gameId, roles, declaredLevel, equipment, activityHours }) => ({ gameId: gameId.trim(), roles, declaredLevel: declaredLevel || null, equipment: equipment || null, activityHours: activityHours || null })),
-      privacy: f.privacy,
-      messagePolicy: f.messagePolicy,
-      lookingForTeam: { active: f.lookingForTeam.active, resume: f.lookingForTeam.resume || null, gameIds: f.lookingForTeam.gameIds },
-      expectedVersion: f.version,
-    });
+    const updated = await esp02.updateProfile(payload.value.body);
     profile.data.value = updated;
     notice.value = t('profile.saved');
   } catch (e) {
@@ -74,16 +96,25 @@ async function save() {
 const gid = ref({ gameId: '', platform: '', value: '', visibility: 'public' as Privacy });
 const gidFailure = ref<ApiClientError | null>(null);
 const lastDisputed = ref(false);
+const gidTried = ref(false);
+const gidBusy = ref(false);
+const gidBody = computed(() => ({ gameId: gid.value.gameId.trim(), platform: clean(gid.value.platform), value: gid.value.value.trim(), visibility: gid.value.visibility }));
+const gidErrs = computed(() => (gidTried.value ? contractErrors(GameIdentityCreateSchema, gidBody.value) : {}));
 async function addIdentity() {
-  if (!gid.value.gameId.trim() || !gid.value.platform.trim() || !gid.value.value.trim()) return;
+  gidTried.value = true;
+  if (gidBusy.value || Object.keys(contractErrors(GameIdentityCreateSchema, gidBody.value)).length) return;
+  gidBusy.value = true;
   gidFailure.value = null;
   try {
-    const r: GameIdentity = await esp02.addGameIdentity({ ...gid.value });
+    const r: GameIdentity = await esp02.addGameIdentity({ ...gidBody.value });
     lastDisputed.value = r.verification.state === 'disputed';
     gid.value = { gameId: '', platform: '', value: '', visibility: 'public' };
+    gidTried.value = false;
     await ids.load();
   } catch (e) {
     gidFailure.value = toClientError(e);
+  } finally {
+    gidBusy.value = false;
   }
 }
 const { push } = useToast();
@@ -107,11 +138,11 @@ const gidState = (s: string) => (['verified', 'pending', 'unverified', 'rejected
         <QSection id="identity" small :title="t('pf.identity')">
           <QCard>
             <div class="p-profile-grid">
-              <QTextField id="nick" v-model="form.nickname" :label="t('profile.nickname')" required />
-              <QTextField id="rn" v-model="str(form, 'realName').value" :label="t('profile.realName')" />
-              <QTextField id="prov" v-model="str(form, 'province').value" :label="t('profile.province')" />
-              <QTextField id="city" v-model="str(form, 'city').value" :label="t('profile.city')" />
-              <div class="p-profile-span"><QTextField id="bio" v-model="str(form, 'bio').value" :label="t('profile.bio')" multiline :rows="3" /></div>
+              <QTextField id="nick" v-model="form.nickname" :label="t('profile.nickname')" required :error="errs.nickname" />
+              <QTextField id="rn" v-model="str(form, 'realName').value" :label="t('profile.realName')" :error="errs.realName" />
+              <QTextField id="prov" v-model="str(form, 'province').value" :label="t('profile.province')" :error="errs.province" />
+              <QTextField id="city" v-model="str(form, 'city').value" :label="t('profile.city')" :error="errs.city" />
+              <div class="p-profile-span"><QTextField id="bio" v-model="str(form, 'bio').value" :label="t('profile.bio')" multiline :rows="3" :error="errs.bio" /></div>
             </div>
           </QCard>
         </QSection>
@@ -127,9 +158,9 @@ const gidState = (s: string) => (['verified', 'pending', 'unverified', 'rejected
           <QCard>
             <div class="k-stack">
               <div v-for="(g, i) in form.games" :key="i" class="p-profile-game">
-                <QTextField :id="`g-${i}`" v-model="g.gameId" :label="t('profile.gameId')" ltr />
-                <QTextField :id="`gr-${i}`" :model-value="rolesText(g)" :label="t('profile.roles')" @update:model-value="(v) => setRoles(g, v ?? '')" />
-                <QTextField :id="`gl-${i}`" v-model="str(g, 'declaredLevel').value" :label="t('profile.declaredLevel')" />
+                <QTextField :id="`g-${i}`" v-model="g.gameId" :label="t('profile.gameId')" ltr :error="gameErr(i, 'gameId')" />
+                <QTextField :id="`gr-${i}`" :model-value="rolesText(g)" :label="t('profile.roles')" :error="gameErr(i, 'roles')" @update:model-value="(v) => setRoles(g, v ?? '')" />
+                <QTextField :id="`gl-${i}`" v-model="str(g, 'declaredLevel').value" :label="t('profile.declaredLevel')" :error="gameErr(i, 'declaredLevel')" />
                 <p v-if="g.verifiedLevel" class="p-profile-muted">{{ t('profile.verifiedLevel') }}: <bdi>{{ g.verifiedLevel.value }}</bdi></p>
               </div>
               <div><QButton variant="secondary" size="sm" icon="plus" @click="addGame">{{ t('profile.addGame') }}</QButton></div>
@@ -140,7 +171,7 @@ const gidState = (s: string) => (['verified', 'pending', 'unverified', 'rejected
           <QCard>
             <div class="k-stack">
               <QCheckbox v-model="lft" :label="t('profile.lft')" />
-              <QTextField id="resume" v-model="str(form.lookingForTeam, 'resume').value" :label="t('profile.resume')" multiline :rows="3" />
+              <QTextField id="resume" v-model="str(form.lookingForTeam, 'resume').value" :label="t('profile.resume')" multiline :rows="3" :error="errs['lookingForTeam.resume']" />
             </div>
           </QCard>
         </QSection>
@@ -157,11 +188,11 @@ const gidState = (s: string) => (['verified', 'pending', 'unverified', 'rejected
             </div>
             <QAlert v-if="lastDisputed" tone="warning">{{ t('gid.disputedNote') }}</QAlert>
             <form class="p-profile-gid" novalidate @submit.prevent="addIdentity">
-              <QTextField id="gid-game" v-model="gid.gameId" :label="t('profile.gameId')" ltr />
-              <QTextField id="gid-plat" v-model="gid.platform" :label="t('gid.platform')" ltr />
-              <QTextField id="gid-val" v-model="gid.value" :label="t('gid.value')" ltr />
+              <QTextField id="gid-game" v-model="gid.gameId" :label="t('profile.gameId')" ltr :error="gidErrs.gameId" />
+              <QTextField id="gid-plat" v-model="gid.platform" :label="t('gid.platform')" ltr :error="gidErrs.platform" />
+              <QTextField id="gid-val" v-model="gid.value" :label="t('gid.value')" ltr :error="gidErrs.value" />
               <QSelect id="gid-vis" v-model="gid.visibility" :label="t('profile.privacy')" :options="levelOptions" />
-              <QButton type="submit" variant="green" icon="plus">{{ t('gid.add') }}</QButton>
+              <QButton type="submit" variant="green" icon="plus" :loading="gidBusy">{{ t('gid.add') }}</QButton>
             </form>
             <QAlert v-if="gidFailure" tone="danger">{{ gidFailure.message }}</QAlert>
           </div>

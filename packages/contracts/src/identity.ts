@@ -42,7 +42,8 @@ export const OtpChallengeResponseSchema = z.object({
 });
 
 export const PasswordSchema = z.string().min(10).max(200);
-export const EmailSchema = z.string().email().max(254).transform((v) => v.trim().toLowerCase());
+// trim/lowercase are zod 4 overwrite checks, so they run before the format check (a pasted ' User@X.com ' is accepted)
+export const EmailSchema = z.string().trim().toLowerCase().email().max(254);
 
 export const EmailRegisterSchema = z.object({ email: EmailSchema, password: PasswordSchema });
 export const EmailLoginSchema = z.object({ email: EmailSchema, password: PasswordSchema, totpCode: z.string().optional() });

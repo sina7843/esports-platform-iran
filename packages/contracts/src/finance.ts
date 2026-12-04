@@ -4,7 +4,11 @@ import { UtcInstantSchema } from './time.js';
 
 /** Chapter 11 — orders, payments, ledger, refunds, prizes, subscriptions, tickets, sponsors (FIN-001..012). */
 
-export const ProductKinds = ['entry', 'ticket', 'subscription', 'organizer_service'] as const;
+/** Reference to an approval, evidence file or order: never empty. */
+export const RefId = z.string().trim().min(1).max(64);
+const ProviderRef = z.string().trim().min(1).max(120);
+
+export const ProductKinds =['entry', 'ticket', 'subscription', 'organizer_service'] as const;
 
 export const PriceListCreateSchema = z.object({
   productKey: z.string().min(1).max(80).regex(/^[a-z_]+:[A-Za-z0-9_-]+$/),
@@ -22,7 +26,9 @@ export const DiscountCreateSchema = z.object({
   maxUses: z.number().int().min(1).max(1000000),
   validFrom: UtcInstantSchema.nullable().default(null),
   validTo: UtcInstantSchema.nullable().default(null),
-});
+})
+  .refine((d) => d.kind !== 'percent' || d.value <= 100, { path: ['value'], message: 'a percent discount is at most 100' })
+  .refine((d) => !d.validFrom || !d.validTo || Date.parse(d.validTo) > Date.parse(d.validFrom), { path: ['validTo'], message: 'validTo must be after validFrom' });
 
 export const CheckoutSchema = z.object({ discountCode: z.string().max(30).nullable().default(null) });
 export const PaySchema = z.object({ returnUrl: z.string().url().max(500) });
@@ -41,15 +47,15 @@ export const RefundRequestSchema = z.object({
   amountRial: RialSchema.refine((v) => v > 0, 'must be positive'),
   reason: z.enum(['withdrawal', 'event_cancelled', 'disqualification', 'postponement', 'capacity_unavailable', 'manual']),
   idempotencyKey: z.string().min(8).max(80),
-  approvalId: z.string().nullable().default(null),
+  approvalId: RefId.nullable().default(null),
   /** Required when refunding a manual payment (FIN-005): the refund is executed outside the PSP. */
-  evidenceFileId: z.string().nullable().default(null),
+  evidenceFileId: RefId.nullable().default(null),
 });
 
 export const ManualPaymentSchema = z.object({
-  orderId: z.string(),
-  evidenceFileId: z.string(),
-  approvalId: z.string(),
+  orderId: RefId,
+  evidenceFileId: RefId,
+  approvalId: RefId,
   note: z.string().min(3).max(1000),
 });
 
@@ -62,8 +68,8 @@ export const PrizeRecipientSchema = z.object({
   approvalId: z.string().nullable().default(null),
 });
 export const PrizeReleaseSchema = z.object({ resultRef: z.object({ matchOrStandingId: z.string(), resultVersion: z.number().int(), final: z.literal(true) }), expectedVersion: z.number().int() });
-export const PrizePayoutSchema = z.object({ approvalId: z.string(), evidenceFileId: z.string().nullable().default(null), providerRef: z.string().nullable().default(null), expectedVersion: z.number().int() });
-export const PrizeConfirmPaidSchema = z.object({ evidenceFileId: z.string().nullable().default(null), providerRef: z.string().nullable().default(null), expectedVersion: z.number().int() });
+export const PrizePayoutSchema = z.object({ approvalId: RefId, evidenceFileId: RefId.nullable().default(null), providerRef: ProviderRef.nullable().default(null), expectedVersion: z.number().int() });
+export const PrizeConfirmPaidSchema = z.object({ evidenceFileId: RefId.nullable().default(null), providerRef: ProviderRef.nullable().default(null), expectedVersion: z.number().int() });
 
 export const SubscriptionPlans = {
   player_pro: { holder: 'player', priceKey: 'subscription:player_pro', days: 30, features: ['profile_highlight', 'advanced_stats_view'] },

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { patchOf } from './partial.js';
 
 /**
  * Chapter 6.2 — rules packages (RULE-001..012, BASE-005/006/009).
@@ -47,7 +48,7 @@ export const RulesPackageCreateSchema = z.object({
   adaptedFrom: z.object({ packageId: z.string(), differences: z.string().min(1).max(4000) }).nullable().default(null),
   testOnly: z.boolean().default(false),
 });
-export const RulesPackageUpdateSchema = RulesPackageCreateSchema.omit({ gameId: true, scope: true }).partial().extend({ expectedVersion: z.number().int() });
+export const RulesPackageUpdateSchema = patchOf(RulesPackageCreateSchema.omit({ gameId: true, scope: true })).extend({ expectedVersion: z.number().int() });
 
 const OrganizerSettingsBase = () => z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number()]))]));
 export const ConflictSchema = z.object({ description: z.string().min(1).max(2000), resolution: z.string().min(1).max(2000) });

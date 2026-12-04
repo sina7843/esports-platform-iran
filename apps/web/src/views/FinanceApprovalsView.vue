@@ -16,11 +16,12 @@ const selected = ref<Approval | null>(null);
 const busy = ref(false);
 const failure = ref<ApiClientError | null>(null);
 async function decide(decision: 'approve' | 'reject', reason: string) {
-  if (!selected.value || !reason.trim()) return;
+  const r = reason.trim();
+  if (busy.value || !selected.value || !r || r.length > 1000) return; // contract: reason 1..1000; no double submits
   busy.value = true;
   failure.value = null;
   try {
-    await api.decideApproval(selected.value.id, decision, reason.trim(), selected.value.version);
+    await api.decideApproval(selected.value.id, decision, r, selected.value.version);
     push({ tone: 'success', message: t('fin.decided'), duration: 4000 });
     selected.value = null;
     await load();
@@ -51,7 +52,7 @@ const cols = computed<QDataTableColumn<Approval>[]>(() => [
         </QDataTable>
         <QDecisionBox
           v-if="selected" :title="t('fin.decide')" :action="selected.action" :requested-by="selected.requestedBy" :requested-at="formatJalali(selected.requestedAt)"
-          state="pending" :note="failure?.message"
+          state="pending" :busy="busy" :note="failure?.message"
           @approve="(r) => decide('approve', r)" @reject="(r) => decide('reject', r)" @cancel="selected = null"
         />
       </div>

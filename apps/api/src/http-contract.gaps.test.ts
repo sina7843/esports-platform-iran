@@ -313,10 +313,7 @@ describe('ACL and approvals over HTTP', () => {
     expectEnvelope(res, 'PRECONDITION_FAILED');
   });
 
-  // BUG: DELETE /acl/grants/:id declares its body optional (RevokeGrantRequestSchema.optional()), but a body-less DELETE
-  // (the normal shape of a DELETE from fetch/curl) reaches validation as null and is rejected. Expected: 204 revoke with
-  // reason null. Actual: 400 VALIDATION_FAILED "Invalid input: expected object, received null".
-  it.skip('revoking a grant with a body-less DELETE succeeds', async () => {
+  it('revoking a grant with a body-less DELETE succeeds', async () => {
     const admin = await cookieOf(seedIds.admin);
     const g = await app.inject({ method: 'POST', url: '/api/v1/acl/grants', headers: { cookie: admin, ...F }, payload: { principalId: seedIds.captain, role: 'reporter', scope: { type: 'event', id: seedIds.eventA } } });
     expect(g.statusCode).toBe(201);
@@ -494,11 +491,7 @@ describe('partner API error contract', () => {
     expectEnvelope(res, 'VALIDATION_FAILED');
   });
 
-  // BUG: partner routes call Zod `.parse()` directly (HookBody/EventQuery in routes/partner.ts); a ZodError is neither a
-  // DomainError nor a fastify validation error, so the error handler maps it to 500 INTERNAL. Expected: 400
-  // VALIDATION_FAILED for a request whose query is out of contract. Actual: 500 INTERNAL (EventQuery is parsed before
-  // authentication, so even an unsigned request triggers a logged 500).
-  it.skip('a signed request with an out-of-contract query is 400, not 500', async () => {
+  it('a signed request with an out-of-contract query is 400, not 500', async () => {
     const res = await call('GET', `/partner/v1/events/${seedIds.eventA}/results?view=${'x'.repeat(100)}`);
     expect(res.statusCode).toBe(400);
     expectEnvelope(res, 'VALIDATION_FAILED');

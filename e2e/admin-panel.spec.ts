@@ -90,11 +90,7 @@ test.describe('admin panel', () => {
     await expect(page.locator('#audit .q-data-state--error')).toHaveCount(0);
   });
 
-  // BUG: AdminPrivacyView.vue listState() returns 'content' on the first render (useLoad starts with loading=false,
-  // data=null until onMounted), so the template dereferences holds.data.value!.items on null and the whole /admin/privacy
-  // page renders blank (TypeError: Cannot read properties of null (reading 'items'), AdminPrivacyView.vue:81).
-  // AdminIntegrationsView's state() treats !data as 'loading' and is fine. Un-skip once fixed.
-  test.skip('privacy: renders and a retention dry run reports without deleting', async ({ page }) => {
+test('privacy: renders and a retention dry run reports without deleting', async ({ page }) => {
     await loginAs(page, 'admin', '/admin/privacy');
     await visit(page, '/admin/privacy', 'حریم خصوصی و نگهداری داده');
     const run = page.waitForResponse((r) => r.url().includes('/retention') && r.request().method() === 'POST');

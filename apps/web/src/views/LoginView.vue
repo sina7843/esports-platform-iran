@@ -26,7 +26,7 @@ const devTouched = ref(false);
 const devError = ref<ApiClientError | null>(null);
 async function devSubmit() {
   devTouched.value = true;
-  if (!principalId.value.trim() || !devCode.value) return;
+  if (busy.value || !principalId.value.trim() || !devCode.value) return;
   busy.value = true;
   devError.value = null;
   try {
@@ -61,7 +61,7 @@ const local = computed(() => {
 
 async function send() {
   touched.value = true;
-  if (!norm.value) return;
+  if (!norm.value || busy.value) return; // no duplicate OTP request while one is in flight
   busy.value = true;
   sendError.value = null;
   try {
@@ -79,7 +79,8 @@ async function send() {
 
 async function verify(value?: string) {
   const v = value ?? code.value;
-  if (!norm.value || v.length < CODE_LENGTH || codeError.value === 'locked') return;
+  // busy guard: the sixth digit auto-submits (@complete) and Enter must not send a second verify for the same code
+  if (busy.value || !norm.value || v.length < CODE_LENGTH || codeError.value === 'locked') return;
   busy.value = true;
   try {
     await esp02.otpVerify(norm.value, v);

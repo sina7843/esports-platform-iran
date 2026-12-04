@@ -64,11 +64,7 @@ describe('sanction issue validation and authority (REF-004, INT-003/004)', () =>
     expect(await t.c.sanctions.countDocuments({})).toBe(before);
   });
 
-  // BUG: SanctionService.issue inserts the sanction BEFORE checking that the forfeiting participant is a side of the
-  // match. Expected: an invalid forfeit is rejected and nothing is stored. Actual: VALIDATION_FAILED is thrown but an
-  // `active` forfeit sanction for a non-participant remains in the collection (no audit/outbox), and it would show up
-  // in sanction lists and appeals.
-  it.skip('an invalid forfeit (subject not a side of the match) leaves no sanction behind', async () => {
+  it('an invalid forfeit (subject not a side of the match) leaves no sanction behind', async () => {
     const ref = 'ptc_not_in_match';
     await expect(sanctions.issue(base({ type: 'forfeit', scope: { kind: 'match', id: seedIds.matchA }, subject: { kind: 'participation', ref, displayName: 'x' } }), seedIds.referee, rid())).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
     expect(await t.c.sanctions.countDocuments({ 'subject.ref': ref })).toBe(0);

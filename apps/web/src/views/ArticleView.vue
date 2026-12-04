@@ -10,6 +10,7 @@ import { session } from '../session';
 import { settings } from '../settings';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
+import { textError } from '../validators';
 
 /**
  * EDIT-006 article page: title/description/canonical, Open Graph share image and NewsArticle structured data are
@@ -49,15 +50,25 @@ onBeforeUnmount(clearHead);
 watch(slug, () => void load());
 const text = ref('');
 const failure = ref<ApiClientError | null>(null);
+// client-side mirror of the comment contract (text 1–1000)
+const tried = ref(false);
+const busy = ref(false);
+const textErr = computed(() => (tried.value ? textError(text.value, 1, 1000) : undefined));
 async function send() {
   if (!data.value) return;
+  tried.value = true;
+  if (busy.value || textError(text.value, 1, 1000)) return;
+  busy.value = true;
   failure.value = null;
   try {
-    await esp06.comment(data.value.post.id, text.value);
+    await esp06.comment(data.value.post.id, text.value.trim());
     text.value = '';
+    tried.value = false;
     data.value.comments = (await esp06.comments(data.value.post.id)).items;
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
 const ds = useDataState({ loading: computed(() => loading.value && !data.value), error });
@@ -65,11 +76,16 @@ const sent = ref('');
 watch(failure, (f) => { sent.value = f ? f.message : ''; });
 const images = computed(() => (data.value?.post.media ?? []).filter((m) => m.kind === 'image' && m.url));
 const fmtLabel = (f: string) => t(`news.fmt.${f}` as MessageKey);
+const reporting = ref(false);
 async function report(id: string) {
+  if (reporting.value) return;
+  reporting.value = true;
   try {
     await esp06.report('comment', id, 'reported by reader');
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    reporting.value = false;
   }
 }
 </script>
@@ -117,12 +133,12 @@ async function report(id: string) {
               <li v-for="c in data.comments" :key="c._id">
                 <strong><bdi>{{ c.nickname ?? '—' }}</bdi></strong>
                 <span v-if="c.removed" class="p-article-muted">{{ t('live.removed') }}</span><span v-else dir="auto">{{ c.text }}</span>
-                <QButton v-if="session.me && !c.removed" variant="ghost" size="sm" icon="flag" @click="report(c._id)">{{ t('live.report') }}</QButton>
+                <QButton v-if="session.me && !c.removed" variant="ghost" size="sm" icon="flag" :disabled="reporting" @click="report(c._id)">{{ t('live.report') }}</QButton>
               </li>
             </ul>
             <form v-if="session.me" class="p-article-form" novalidate @submit.prevent="send">
-              <QTextField id="cm-t" v-model="text" :label="t('news.comment')" hide-label :placeholder="t('news.comment')" :max-length="1000" />
-              <QButton type="submit" variant="green" icon="send" :disabled="!text.trim()">{{ t('live.send') }}</QButton>
+              <QTextField id="cm-t" v-model="text" :label="t('news.comment')" hide-label :placeholder="t('news.comment')" :max-length="1000" :error="textErr" />
+              <QButton type="submit" variant="green" icon="send" :loading="busy">{{ t('live.send') }}</QButton>
             </form>
           </div>
         </QCard>

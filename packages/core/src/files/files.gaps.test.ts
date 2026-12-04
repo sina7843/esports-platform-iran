@@ -205,9 +205,7 @@ describe('csv gaps', () => {
 });
 
 describe('csv row limit without trailing newline', () => {
-  // BUG: parseCsv checks maxRows only when a newline is read; a final row without a trailing newline is pushed
-  // after the loop with no check, so maxRows+1 data rows are accepted (expected: VALIDATION_FAILED "more than 3 rows").
-  it.skip('counts the final unterminated row against maxRows', () => {
+  it('counts the final unterminated row against maxRows', () => {
     expect(() => parseCsv(Buffer.from('a,b\n1,2\n3,4\n5,6\n7,8'), { maxBytes: 10_000, maxRows: 3, maxCols: 2 })).toThrow(/more than 3 rows/);
   });
 });

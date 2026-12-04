@@ -8,6 +8,7 @@ import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
+import { compact, textError } from '../validators';
 
 /** Spec docs/redesign/03-specs/calendar.md — SCH-004/005: my matches with confirmed vs estimated times, .ics export, reschedule requests. */
 const esp04: typeof esp04Api = esp04Api;
@@ -15,7 +16,10 @@ const { push } = useToast();
 const { data, loading, error, load } = useLoad(async () => ({ cal: (await esp04.calendar()).items, reqs: (await esp04.myRescheduleRequests()).items }));
 const ds = useDataState({ loading: computed(() => loading.value && !data.value), error, empty: () => !!data.value && !data.value.cal.length });
 const failure = ref<ApiClientError | null>(null);
+const busy = ref(false);
 async function act(fn: () => Promise<unknown>, ok: string) {
+  if (busy.value) return;
+  busy.value = true;
   failure.value = null;
   try {
     await fn();
@@ -23,10 +27,25 @@ async function act(fn: () => Promise<unknown>, ok: string) {
     await load();
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
 const req = reactive<Record<string, { at: string | null; reason: string }>>({});
 const form = (id: string) => (req[id] ??= { at: null, reason: '' });
+// RescheduleRequestSchema: proposedAt a valid future instant, reason 5–2000
+const tried = reactive<Record<string, boolean>>({});
+const utc = (local: string | null) => { try { return local ? zonedWallTimeToUtc(local) : null; } catch { return null; } };
+const reqErrs = (id: string) => {
+  if (!tried[id]) return {};
+  const at = utc(form(id).at);
+  return compact({ at: !form(id).at ? t('fv.required') : !at ? t('fv.date') : Date.parse(at) <= Date.now() ? t('cl.errFuture') : undefined, reason: textError(form(id).reason, 5, 2000) });
+};
+function requestChange(id: string) {
+  tried[id] = true;
+  if (Object.keys(reqErrs(id)).length) return;
+  void act(async () => { await esp04.reschedule(id, utc(form(id).at)!, form(id).reason.trim()); tried[id] = false; delete req[id]; }, t('cl.sent'));
+}
 watch(failure, (f) => { if (f) push({ tone: 'danger', message: f.message }); });
 
 const dayKey = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
@@ -59,10 +78,10 @@ const OPEN = ['scheduled', 'awaiting_sides', 'awaiting_readiness'];
               <QBadge :tone="m.estimated ? 'warning' : 'success'">{{ m.estimated ? t('cal.estimated') : t('cal.confirmed') }}</QBadge>
               <details v-if="OPEN.includes(m.state)" class="p-cal-more">
                 <summary>{{ t('cal.requestChange') }}</summary>
-                <form class="p-cal-form" novalidate @submit.prevent="act(() => esp04.reschedule(m.matchId, zonedWallTimeToUtc(form(m.matchId).at ?? ''), form(m.matchId).reason), t('cl.sent'))">
-                  <QDateField :id="`rq-at-${m.matchId}`" v-model="form(m.matchId).at" :label="t('cal.newTime')" with-time />
-                  <QTextField :id="`rq-r-${m.matchId}`" v-model="form(m.matchId).reason" :label="t('evm.reason')" />
-                  <QButton type="submit" variant="secondary" size="sm" :disabled="!form(m.matchId).at || form(m.matchId).reason.length < 5">{{ t('cal.send') }}</QButton>
+                <form class="p-cal-form" novalidate @submit.prevent="requestChange(m.matchId)">
+                  <QDateField :id="`rq-at-${m.matchId}`" v-model="form(m.matchId).at" :label="t('cal.newTime')" with-time required :error="reqErrs(m.matchId).at" />
+                  <QTextField :id="`rq-r-${m.matchId}`" v-model="form(m.matchId).reason" :label="t('evm.reason')" required :max-length="2000" :error="reqErrs(m.matchId).reason" />
+                  <QButton type="submit" variant="secondary" size="sm" :loading="busy">{{ t('cal.send') }}</QButton>
                 </form>
               </details>
             </div>

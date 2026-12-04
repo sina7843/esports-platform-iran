@@ -11,7 +11,8 @@ export type Locale = 'fa' | 'en';
 export const UtcInstantSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/, 'must be an ISO-8601 UTC instant ending with Z')
-  .refine((s) => !Number.isNaN(Date.parse(s)), 'invalid instant');
+  // Date.parse rolls impossible dates over (02-30 -> 03-02), so require the parsed instant to round-trip to the same fields
+  .refine((s) => { const t = Date.parse(s); return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 19) === s.slice(0, 19); }, 'invalid instant');
 
 export const TimeZoneSchema = z.string().refine((tz) => {
   try {

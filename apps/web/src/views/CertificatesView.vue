@@ -28,15 +28,19 @@ const errs = computed(() => {
   const y = normalizeDigits(f.year).trim();
   if (f.title.trim().length < 3) e.title = t('ct.errTitle');
   if (f.event.trim().length < 3) e.event = t('ct.errEvent');
+  if (f.title.trim().length > 120) e.title = t('fv.maxLen', { n: fa(120) });
+  if (f.event.trim().length > 160) e.event = t('fv.maxLen', { n: fa(160) });
   if (y && (!/^\d{4}$/.test(y) || +y < YEAR_MIN || +y > YEAR_MAX)) e.year = t('ct.errYear', { from: fa(YEAR_MIN), to: fa(YEAR_MAX) });
   return e;
 });
+const declaring = ref(false);
 const shown = (k: string) => (touched.value ? errs.value[k] : undefined);
 async function declare() {
   touched.value = true;
   ok.value = false;
   submitError.value = '';
-  if (Object.keys(errs.value).length) return;
+  if (declaring.value || Object.keys(errs.value).length) return;
+  declaring.value = true;
   try {
     const y = normalizeDigits(f.year).trim();
     await esp05.declare({ owner: { kind: 'principal', ref: me() }, title: f.title.trim(), eventName: f.event.trim(), year: y ? Number(y) : null, evidenceFileIds: [] });
@@ -46,6 +50,8 @@ async function declare() {
     await load();
   } catch (e) {
     submitError.value = toClientError(e).message;
+  } finally {
+    declaring.value = false;
   }
 }
 
@@ -117,7 +123,7 @@ const grouped = (code: string) => code.match(/.{1,4}/g)?.join(' ') ?? code;
                   <QTextField id="dc-t" v-model="f.title" :label="t('ct.achievement')" required :max-length="120" :error="shown('title')" />
                   <QTextField id="dc-e" v-model="f.event" :label="t('ct.competition')" required :max-length="120" :error="shown('event')" />
                   <QTextField id="dc-y" v-model="f.year" :label="t('ct.year')" input-mode="numeric" ltr :max-length="4" :placeholder="fa(YEAR_MAX - 2)" :error="shown('year')" />
-                  <div class="p-certificates-span"><QButton variant="secondary" type="submit" icon="send">{{ t('ct.submit') }}</QButton></div>
+                  <div class="p-certificates-span"><QButton variant="secondary" type="submit" icon="send" :loading="declaring">{{ t('ct.submit') }}</QButton></div>
                 </form>
               </div>
             </QCard>

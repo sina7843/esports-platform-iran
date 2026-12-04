@@ -17,3 +17,4 @@ export * from './operations.js';
 export * from './integrity.js';
 export * from './live.js';
 export * from './redirect.js';
+export * from './partial.js';

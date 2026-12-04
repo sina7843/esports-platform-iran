@@ -1,6 +1,7 @@
 import { DomainError, type Scope } from '@esp/contracts';
 import type { Container } from '../container.js';
 import type { IntegrityReportDoc, SanctionDoc } from '../db/collections-esp05.js';
+import type { MatchDoc } from '../db/collections.js';
 import { newId } from '../ids.js';
 import { StructureService } from '../competition/structure.js';
 
@@ -35,6 +36,10 @@ export class SanctionService {
     requestId: string,
   ): Promise<SanctionDoc> {
     if (input.reason.trim().length < 5) throw new DomainError('VALIDATION_FAILED', 'a sanction needs a reason');
+    if (input.type === 'point_penalty' && (!Number.isInteger(input.points) || (input.points ?? 0) <= 0 || !input.stageId)) throw new DomainError('VALIDATION_FAILED', 'a point penalty needs whole points > 0 and a stage');
+    if (input.type === 'suspension_temporary' && (!input.until || Date.parse(input.until) <= Date.now())) throw new DomainError('VALIDATION_FAILED', 'a temporary suspension needs a future end');
+    if (input.type === 'forfeit' && input.scope.kind !== 'match') throw new DomainError('VALIDATION_FAILED', 'a forfeit applies to a match');
+    if (input.type === 'disqualification' && (input.scope.kind !== 'event' || input.subject.kind !== 'participation')) throw new DomainError('VALIDATION_FAILED', 'a disqualification applies to a participation in an event');
     let eventId = input.eventId ?? null;
     if (input.scope.kind === 'match') eventId = (await this.c.matches.findOne({ _id: input.scope.id }, { projection: { eventId: 1 } }))?.eventId ?? null;
     if (input.scope.kind === 'event') eventId = input.scope.id;
@@ -51,20 +56,19 @@ export class SanctionService {
       await this.ct.acl.require(actor, 'dispute.decide_first', { type: input.scope.kind, id: input.scope.id }, requestId);
       rulesRef = await citeClause(this.ct, eventId, input.clauseKey);
     }
-    if (input.type === 'point_penalty' && (!Number.isInteger(input.points) || (input.points ?? 0) <= 0 || !input.stageId)) throw new DomainError('VALIDATION_FAILED', 'a point penalty needs whole points > 0 and a stage');
-    if (input.type === 'suspension_temporary' && (!input.until || Date.parse(input.until) <= Date.now())) throw new DomainError('VALIDATION_FAILED', 'a temporary suspension needs a future end');
-    if (input.type === 'forfeit' && input.scope.kind !== 'match') throw new DomainError('VALIDATION_FAILED', 'a forfeit applies to a match');
-    if (input.type === 'disqualification' && (input.scope.kind !== 'event' || input.subject.kind !== 'participation')) throw new DomainError('VALIDATION_FAILED', 'a disqualification applies to a participation in an event');
+    // validate the forfeit target before anything is written, so a rejected forfeit leaves no orphan sanction
+    let forfeit: { match: MatchDoc; winnerSide: 0 | 1 } | null = null;
+    if (input.type === 'forfeit') {
+      const match = await this.c.matches.findOne({ _id: input.scope.id });
+      const side = match?.participantIds?.indexOf(input.subject.ref) ?? -1;
+      if (!match || side < 0) throw new DomainError('VALIDATION_FAILED', 'the forfeiting participant is not a side of this match');
+      forfeit = { match, winnerSide: side === 0 ? 1 : 0 };
+    }
     const doc: SanctionDoc = { _id: newId('snc'), subject: input.subject, scope: input.scope, type: input.type, points: input.points, stageId: input.stageId, from: iso(), until: input.until, reason: input.reason, rulesRef, issuedBy: actor, caseId: input.caseId, extension, state: 'active', appeal: null, createdAt: iso(), version: 0 };
     await this.c.sanctions.insertOne(doc);
     // effects through the competition machinery, never by editing results directly
     const structure = new StructureService(this.ct);
-    if (input.type === 'forfeit') {
-      const m = (await this.c.matches.findOne({ _id: input.scope.id }))!;
-      const side = m.participantIds?.indexOf(input.subject.ref) ?? -1;
-      if (side < 0) throw new DomainError('VALIDATION_FAILED', 'the forfeiting participant is not a side of this match');
-      await structure.recordForfeit(m, side === 0 ? 1 : 0, `sanction ${doc._id}: ${input.reason}`, actor, requestId);
-    }
+    if (forfeit) await structure.recordForfeit(forfeit.match, forfeit.winnerSide, `sanction ${doc._id}: ${input.reason}`, actor, requestId);
     if (input.type === 'disqualification') {
       for (const st of await this.c.stageStructures.find({ eventId: input.scope.id, seeds: input.subject.ref, state: 'active' }).toArray()) {
         await structure.withdraw(st._id, input.subject.ref, `disqualification (sanction ${doc._id}): ${input.reason}`, actor, requestId).catch(() => undefined);

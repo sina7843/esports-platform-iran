@@ -8,6 +8,7 @@ import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
+import { cleanOrNull, compact, textError } from '../validators';
 
 /** ADM-008 requester side: open a ticket (optionally linked to my payment/match/registration), follow replies. */
 const esp07: typeof esp07Api = esp07Api;
@@ -15,17 +16,30 @@ const { data, loading, error, load } = useLoad(() => esp07.myTickets());
 const failure = ref<ApiClientError | null>(null);
 const notice = ref('');
 const f = reactive({ subject: '', text: '', category: 'other', priority: 'normal', paymentId: '', matchId: '', registrationId: '' });
+// client-side mirror of POST /support/tickets (subject 3–200, text 5–4000, link ids ≤ 64)
+const tried = ref(false);
+const busy = ref(false);
+const errs = computed(() => (tried.value ? compact({
+  subject: textError(f.subject, 3, 200), text: textError(f.text, 5, 4000),
+  paymentId: textError(f.paymentId, 0, 64), matchId: textError(f.matchId, 0, 64), registrationId: textError(f.registrationId, 0, 64),
+}) : {}));
 async function open() {
+  tried.value = true;
+  if (busy.value || Object.keys(errs.value).length) return;
+  busy.value = true;
   failure.value = null;
   notice.value = '';
   try {
-    const links = { paymentId: f.paymentId || null, matchId: f.matchId || null, registrationId: f.registrationId || null };
-    await esp07.openTicket({ subject: f.subject, text: f.text, category: f.category, priority: f.priority, links });
+    const links = { paymentId: cleanOrNull(f.paymentId), matchId: cleanOrNull(f.matchId), registrationId: cleanOrNull(f.registrationId) };
+    await esp07.openTicket({ subject: f.subject.trim(), text: f.text.trim(), category: f.category, priority: f.priority, links });
+    tried.value = false;
     Object.assign(f, { subject: '', text: '', paymentId: '', matchId: '', registrationId: '' });
     notice.value = t('a7.support.opened');
     await load();
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
 const current = ref<Awaited<ReturnType<typeof esp07.ticket>> | null>(null);
@@ -38,16 +52,21 @@ async function show(id: string) {
     failure.value = toClientError(e);
   }
 }
+const replyErr = computed(() => (reply.value ? textError(reply.value, 1, 4000) : undefined));
+const replying = ref(false);
 async function send() {
-  if (!current.value) return;
+  if (!current.value || replying.value || !reply.value.trim() || replyErr.value) return;
+  replying.value = true;
   failure.value = null;
   try {
-    await esp07.reply(current.value._id, reply.value, false);
+    await esp07.reply(current.value._id, reply.value.trim(), false);
     reply.value = '';
     await show(current.value._id);
     await load();
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    replying.value = false;
   }
 }
 const CATS = ['account', 'payment', 'registration', 'match', 'result', 'content', 'technical', 'other'];
@@ -91,8 +110,8 @@ if (route.query['topic'] === 'broken-link') {
                 <li v-for="(m, i) in current.messages" :key="i"><span class="p-sup-meta">{{ formatJalali(m.at) }}</span><p dir="auto">{{ m.text }}</p></li>
               </ol>
               <form v-if="current.state !== 'closed'" class="p-sup-reply" novalidate @submit.prevent="send">
-                <QTextField v-model="reply" :label="t('a7.support.reply')" hide-label multiline :rows="2" />
-                <QButton type="submit" variant="green" icon="send" :disabled="!reply.trim()">{{ t('a7.support.reply') }}</QButton>
+                <QTextField id="st-reply" v-model="reply" :label="t('a7.support.reply')" hide-label multiline :rows="2" :max-length="4000" :error="replyErr" />
+                <QButton type="submit" variant="green" icon="send" :loading="replying" :disabled="!reply.trim() || !!replyErr">{{ t('a7.support.reply') }}</QButton>
               </form>
             </div>
           </QCard>
@@ -100,19 +119,19 @@ if (route.query['topic'] === 'broken-link') {
         <QSection id="new" small :title="t('a7.support.new')">
           <QCard>
             <form class="k-stack" novalidate @submit.prevent="open">
-              <QTextField id="st-s" v-model="f.subject" :label="t('a7.support.subject')" :max-length="200" required />
+              <QTextField id="st-s" v-model="f.subject" :label="t('a7.support.subject')" :max-length="200" required :error="errs.subject" />
               <QSelect id="st-c" v-model="f.category" :label="t('a7.support.category')" :options="CATS.map((c) => ({ value: c, label: t(`a7.cat.${c}` as never) }))" />
               <QSelect id="st-p" v-model="f.priority" :label="t('a7.priority')" :hint="t('a7.support.prioHint')" :options="['low', 'normal', 'high'].map((p) => ({ value: p, label: t(`a7.prio.${p}` as never) }))" />
-              <QTextField id="st-t" v-model="f.text" :label="t('a7.support.text')" multiline :rows="4" :max-length="4000" required />
-              <details class="p-sup-more">
+              <QTextField id="st-t" v-model="f.text" :label="t('a7.support.text')" multiline :rows="4" :max-length="4000" required :error="errs.text" />
+              <details class="p-sup-more" :open="!!(errs.paymentId || errs.matchId || errs.registrationId) || undefined">
                 <summary>{{ t('a7.support.links') }}</summary>
                 <div class="k-stack">
-                  <QTextField id="st-pay" v-model="f.paymentId" :label="t('a7.support.payment')" ltr />
-                  <QTextField id="st-m" v-model="f.matchId" :label="t('a7.support.match')" ltr />
-                  <QTextField id="st-r" v-model="f.registrationId" :label="t('a7.support.registration')" ltr />
+                  <QTextField id="st-pay" v-model="f.paymentId" :label="t('a7.support.payment')" ltr :error="errs.paymentId" />
+                  <QTextField id="st-m" v-model="f.matchId" :label="t('a7.support.match')" ltr :error="errs.matchId" />
+                  <QTextField id="st-r" v-model="f.registrationId" :label="t('a7.support.registration')" ltr :error="errs.registrationId" />
                 </div>
               </details>
-              <div><QButton type="submit" variant="primary" icon="send" :disabled="f.subject.trim().length < 3 || f.text.trim().length < 5">{{ t('a7.support.send') }}</QButton></div>
+              <div><QButton type="submit" variant="primary" icon="send" :loading="busy">{{ t('a7.support.send') }}</QButton></div>
             </form>
           </QCard>
         </QSection>

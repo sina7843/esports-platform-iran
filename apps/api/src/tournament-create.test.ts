@@ -74,11 +74,8 @@ describe('tournament creation over HTTP', () => {
     // duplicate slug is a conflict
     expect((await call(seedIds.organizer, 'POST', '/events', { ...body, name: 'دیگر' })).statusCode).toBe(409);
 
-    // optimistic concurrency: a stale expectedVersion is rejected.
-    // The full body is resent on purpose: a partial PATCH currently wipes other fields (see BUG test below).
-    const { organizerOrgId: _o, ...full } = body;
-    void _o;
-    const up = await call(seedIds.organizer, 'PATCH', `/events/${ev.id}`, { ...full, name: 'جام قهرمانی (ویرایش)', expectedVersion: 0 });
+    // optimistic concurrency: a stale expectedVersion is rejected
+    const up = await call(seedIds.organizer, 'PATCH', `/events/${ev.id}`, { name: 'جام قهرمانی (ویرایش)', expectedVersion: 0 });
     expect(up.statusCode).toBe(200);
     expect(up.json().version).toBe(1);
     const stale = await call(seedIds.organizer, 'PATCH', `/events/${ev.id}`, { name: 'رقیب', expectedVersion: 0 });
@@ -162,18 +159,18 @@ describe('tournament creation over HTTP', () => {
     expect((await call(seedIds.organizer, 'POST', `/events/${d.id}/disciplines`, { ...disciplineBody('rpk_x'), registrationOpensAt: hours(3), registrationClosesAt: hours(2) })).statusCode).toBe(400);
   });
 
-  // BUG: neither EventCreateSchema nor EventsService.create/update checks endsAt > startsAt; an event that ends
-  // before it starts is accepted (201) and can be published. Unskip once a date-order check is added.
-  it.skip('BUG: rejects an event whose end is before its start', async () => {
+  it('rejects an event whose end is before its start, on create and on update against stored values', async () => {
     const res = await call(seedIds.organizer, 'POST', '/events', eventBody({ startsAt: hours(8), endsAt: hours(4) }));
     expect(res.statusCode).toBe(400);
+    expect(JSON.stringify(res.json().error.details)).toContain('endsAt');
+    const ev = (await call(seedIds.organizer, 'POST', '/events', eventBody())).json();
+    // only endsAt is sent; the stored startsAt (+4h) makes +2h invalid
+    expect((await call(seedIds.organizer, 'PATCH', `/events/${ev.id}`, { endsAt: hours(2), expectedVersion: 0 })).statusCode).toBe(400);
+    expect((await call(seedIds.organizer, 'PATCH', `/events/${ev.id}`, { startsAt: hours(9), expectedVersion: 0 })).statusCode).toBe(400);
+    expect((await call(seedIds.organizer, 'PATCH', `/events/${ev.id}`, { endsAt: hours(12), expectedVersion: 0 })).statusCode).toBe(200);
   });
 
-  // BUG: EventUpdateSchema = EventCreateSchema.partial(); with zod 4 `.partial()` still applies the inner
-  // `.default(...)`s, so PATCH /events/:id { name } also sends startsAt/endsAt/description/cancellationTerms/
-  // disputeTerms/refundPolicy = null, prizes = [], visibility = 'public' ... and EventsService.update writes them.
-  // A partial edit (e.g. the organizer page's poster upload: { posterFileId, expectedVersion }) silently erases a draft.
-  it.skip('BUG: a partial PATCH keeps the fields it does not mention', async () => {
+  it('a partial PATCH keeps the fields it does not mention', async () => {
     const body = eventBody();
     const ev = (await call(seedIds.organizer, 'POST', '/events', body)).json();
     expect((await call(seedIds.organizer, 'PATCH', `/events/${ev.id}`, { name: 'فقط نام', expectedVersion: 0 })).statusCode).toBe(200);
@@ -181,17 +178,32 @@ describe('tournament creation over HTTP', () => {
     expect(doc!.startsAt).toBe(body.startsAt);
     expect(doc!.config.cancellationTerms).toBe(body.cancellationTerms);
     expect(doc!.config.description).toBe(body.description);
+    expect(doc!.visibility).toBe('public');
   });
 
-  // BUG (same root cause): after publication a presentation-only PATCH ({ description } or { posterFileId }) is
-  // rejected with 412 because the injected defaults count as touched competitive fields.
-  it.skip('BUG: a published event accepts a presentation-only PATCH', async () => {
+  it('a partial discipline PATCH keeps the fields it does not mention', async () => {
+    const ev = (await call(seedIds.organizer, 'POST', '/events', eventBody())).json();
+    const body = { ...disciplineBody('rpk_x'), feeRial: 250_000, minParticipants: 4, registrationOpensAt: hours(1) };
+    const d = (await call(seedIds.organizer, 'POST', `/events/${ev.id}/disciplines`, body)).json();
+    const up = await call(seedIds.organizer, 'PATCH', `/disciplines/${d.id}`, { name: 'نام تازه', expectedVersion: d.version });
+    expect(up.statusCode).toBe(200);
+    const doc = (await container.c.disciplines.findOne({ _id: d.id }))!;
+    expect(doc.name).toBe('نام تازه');
+    expect(doc.config).toMatchObject({ feeRial: 250_000, minParticipants: 4, registrationOpensAt: body.registrationOpensAt, registrationClosesAt: body.registrationClosesAt, rulesPackageId: 'rpk_x' });
+    // the window is checked against the stored opening time
+    expect((await call(seedIds.organizer, 'PATCH', `/disciplines/${d.id}`, { registrationClosesAt: hours(0.5), expectedVersion: up.json().version })).statusCode).toBe(400);
+  });
+
+  it('a published event accepts a presentation-only PATCH and names the frozen fields otherwise', async () => {
     const pkg = await preparePublishable(container, [clause('roster.min', 1)]);
     const ev = (await call(seedIds.organizer, 'POST', '/events', eventBody())).json();
     await call(seedIds.organizer, 'POST', `/events/${ev.id}/disciplines`, disciplineBody(pkg));
     const pub = (await call(seedIds.organizer, 'POST', `/events/${ev.id}/publish`)).json();
     const r = await call(seedIds.organizer, 'PATCH', `/events/${ev.id}`, { description: 'توضیح تازه', expectedVersion: pub.version });
     expect(r.statusCode).toBe(200);
+    const frozen = await call(seedIds.organizer, 'PATCH', `/events/${ev.id}`, { name: 'نام', expectedVersion: r.json().version });
+    expect(frozen.statusCode).toBe(412);
+    expect(frozen.json().error.details.blocked).toEqual(['name']);
   });
 
   it('permission: anonymous 401, player/other organizer 403 (denial audited); platform_admin has no event.manage', async () => {

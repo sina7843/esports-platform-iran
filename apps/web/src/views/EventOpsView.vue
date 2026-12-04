@@ -10,6 +10,7 @@ import { esp07 as esp07Api, type BulkItem, type BulkJob } from '../api/esp07';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useLoad } from '../useLoad';
+import { clean, compact, intError, textError, toInt } from '../validators';
 /**
  * ADM-005 event operations dashboard (registration, check-in, live and delayed matches, cases, resources, alerts)
  * refreshed every 30 s, ADM-006 bulk actions with a preview and a per-item result, and the sponsor export (ADM-011).
@@ -28,13 +29,31 @@ const failure = ref<ApiClientError | null>(null);
 const job = ref<BulkJob | null>(null);
 const f = reactive({ kind: 'registration.approve', refs: '', minutes: 15, title: '', body: '', reason: '' });
 const busy = ref(false);
+// client-side mirror of POST /admin/bulk/preview (1..500 refs) and the bulk service (shift: non-zero whole minutes ≤ 1440; notify: title ≥ 3)
+const tried = ref(false);
+const refList = () => [...new Set(clean(f.refs).split(/[\s,;]+/).filter(Boolean))];
+const errs = computed(() => {
+  if (!tried.value) return {};
+  const n = refList().length;
+  const shift = f.kind === 'match.shift';
+  const mins = toInt(minutes.value, -1440, 1440);
+  return compact({
+    refs: !n ? t('fv.required') : n > 500 ? t('fv.maxItems', { n: num(500) }) : refList().some((r) => r.length > 64) ? t('fv.format') : undefined,
+    minutes: shift ? (intError(minutes.value, -1440, 1440) ?? (mins === 0 ? t('fv.format') : undefined)) : undefined,
+    title: f.kind === 'notify' ? textError(f.title, 3, 200) : undefined,
+    body: f.kind === 'notify' ? textError(f.body, 0, 2000) : undefined,
+    reason: f.kind === 'registration.reject' ? textError(f.reason, 2, 500) : shift ? (f.reason.trim().length === 1 ? t('fv.minLen', { n: num(2) }) : textError(f.reason, 0, 500)) : undefined,
+  });
+});
 async function preview() {
+  tried.value = true;
+  if (busy.value || Object.keys(errs.value).length) return;
   busy.value = true;
   failure.value = null;
   job.value = null;
   try {
-    const refs = f.refs.split(/[\s,;]+/).filter(Boolean);
-    const params = f.kind === 'match.shift' ? { minutes: f.minutes, reason: f.reason || 'bulk shift' } : f.kind === 'notify' ? { title: f.title, body: f.body } : f.kind === 'registration.reject' ? { reason: f.reason } : {};
+    const refs = refList();
+    const params = f.kind === 'match.shift' ? { minutes: toInt(minutes.value, -1440, 1440), reason: f.reason.trim() || 'bulk shift' } : f.kind === 'notify' ? { title: f.title.trim(), body: f.body.trim() } : f.kind === 'registration.reject' ? { reason: f.reason.trim() } : {};
     job.value = await esp07.bulkPreview({ kind: f.kind, eventId: eventId.value, refs, params });
   } catch (e) {
     failure.value = toClientError(e);
@@ -43,7 +62,7 @@ async function preview() {
   }
 }
 async function run() {
-  if (!job.value) return;
+  if (!job.value || busy.value) return;
   busy.value = true;
   failure.value = null;
   try {
@@ -59,7 +78,7 @@ const tally = (m: Record<string, number>) => Object.entries(m);
 const counts = computed(() => (job.value ? { ok: job.value.items.filter((i) => i.status === 'ok').length, failed: job.value.items.filter((i) => i.status === 'failed').length, skipped: job.value.items.filter((i) => i.status === 'skipped').length, pending: job.value.items.filter((i) => i.status === 'pending').length } : null));
 const { push } = useToast();
 watch(failure, (e) => { if (e) push({ tone: 'danger', message: e.message }); });
-const minutes = computed({ get: () => String(f.minutes), set: (v: string) => { f.minutes = Number(v) || 0; } });
+const minutes = ref('15');
 const confirming = ref(false);
 const KINDS = ['registration.approve', 'registration.reject', 'match.shift', 'notify'];
 const bulkCols = computed<QDataTableColumn<BulkItem>[]>(() => [
@@ -131,13 +150,13 @@ const bulkCols = computed<QDataTableColumn<BulkItem>[]>(() => [
             <form class="k-stack" novalidate @submit.prevent="preview">
               <div class="p-eops-form">
                 <QSelect id="bk-k" v-model="f.kind" :label="t('a7.bulk.kind')" :options="KINDS.map((k) => ({ value: k, label: t(`a7.bulk.k.${k}` as never) }))" />
-                <QTextField v-if="f.kind === 'match.shift'" id="bk-m" v-model="minutes" :label="t('a7.bulk.minutes')" :hint="t('a7.bulk.minutesHint')" type="number" ltr />
-                <QTextField v-if="f.kind === 'notify'" id="bk-nt" v-model="f.title" :label="t('a7.bulk.notifTitle')" />
-                <QTextField v-if="f.kind === 'registration.reject' || f.kind === 'match.shift'" id="bk-r" v-model="f.reason" :label="t('a7.reason')" />
+                <QTextField v-if="f.kind === 'match.shift'" id="bk-m" v-model="minutes" :label="t('a7.bulk.minutes')" :hint="t('a7.bulk.minutesHint')" input-mode="numeric" ltr :error="errs.minutes" />
+                <QTextField v-if="f.kind === 'notify'" id="bk-nt" v-model="f.title" :label="t('a7.bulk.notifTitle')" :max-length="200" :error="errs.title" />
+                <QTextField v-if="f.kind === 'registration.reject' || f.kind === 'match.shift'" id="bk-r" v-model="f.reason" :label="t('a7.reason')" :max-length="500" :error="errs.reason" />
               </div>
-              <QTextField v-if="f.kind === 'notify'" id="bk-nb" v-model="f.body" :label="t('a7.bulk.notifBody')" multiline :rows="2" />
-              <QTextField id="bk-refs" v-model="f.refs" :label="t('a7.bulk.refs')" :hint="t('a7.bulk.refsHint')" multiline :rows="3" ltr />
-              <div><QButton type="submit" variant="secondary" icon="eye" :loading="busy" :disabled="!f.refs.trim()">{{ t('a7.bulk.preview') }}</QButton></div>
+              <QTextField v-if="f.kind === 'notify'" id="bk-nb" v-model="f.body" :label="t('a7.bulk.notifBody')" multiline :rows="2" :max-length="2000" :error="errs.body" />
+              <QTextField id="bk-refs" v-model="f.refs" :label="t('a7.bulk.refs')" :hint="t('a7.bulk.refsHint')" multiline :rows="3" ltr :error="errs.refs" />
+              <div><QButton type="submit" variant="secondary" icon="eye" :loading="busy">{{ t('a7.bulk.preview') }}</QButton></div>
             </form>
             <div v-if="job" class="k-stack" aria-live="polite">
               <h3 class="h4 p-eops-h">{{ job.state === 'done' ? t('a7.bulk.result') : t('a7.bulk.previewTitle') }}</h3>

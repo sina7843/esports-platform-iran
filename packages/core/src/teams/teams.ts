@@ -427,7 +427,7 @@ export class TeamService {
     const team = await this.getTeam(teamId);
     const m = await this.c.teamMemberships.findOne({ teamId, principalId, to: null });
     if (!m) throw new DomainError('NOT_FOUND', 'member not found');
-    if (m.role === 'owner') throw new DomainError('FORBIDDEN', 'the owner role changes only through ownership transfer');
+    if (m.role === 'owner' || role === 'owner') throw new DomainError('FORBIDDEN', 'the owner role changes only through ownership transfer');
     if (m.role === role) return;
     await this.requireRosterRight(me, teamId, role, rid);
     if (m.role === 'manager') await this.requireRosterRight(me, teamId, 'manager', rid);

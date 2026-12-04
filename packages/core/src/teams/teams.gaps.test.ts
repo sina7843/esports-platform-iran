@@ -118,10 +118,7 @@ describe('roster rules and escalation limits', () => {
 });
 
 describe('service-level owner guard', () => {
-  // BUG (defense in depth): TeamService.changeRole accepts role 'owner' for a non-owner member, creating a second
-  // active 'owner' membership and team_owner grant without an ownership transfer. Only the HTTP schema
-  // (MembershipRoleChangeSchema) blocks it today; any internal caller bypasses TEAM-005. Expected FORBIDDEN/VALIDATION_FAILED, actual OK.
-  it.skip('changeRole refuses promotion to owner outside ownership transfer', async () => {
+  it('changeRole refuses promotion to owner outside ownership transfer', async () => {
     const owner = await mk('own');
     const pl = await mk('pl');
     const tm = await newTeam(owner);

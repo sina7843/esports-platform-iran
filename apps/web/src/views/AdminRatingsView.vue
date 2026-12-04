@@ -6,6 +6,8 @@ import { esp05 as esp05Api } from '../api/esp05';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useLoad } from '../useLoad';
+import { clean, compact, contractErrors, textError } from '../validators';
+import { RatingSystemSchema } from '@esp/contracts';
 /**
  * RANK-001/002/005/006 rating systems: draft → publish (starts a resumable build) → owner approval by someone other
  * than the author. Also the review queue for declared achievements (AWD-004).
@@ -17,7 +19,10 @@ const { data, error, load } = useLoad(async () => ({
 }));
 const failure = ref<ApiClientError | null>(null);
 const notice = ref('');
+const busy = ref(false);
 async function act(fn: () => Promise<unknown>, ok = t('case.saved')) {
+  if (busy.value) return;
+  busy.value = true;
   failure.value = null;
   notice.value = '';
   try {
@@ -26,14 +31,16 @@ async function act(fn: () => Promise<unknown>, ok = t('case.saved')) {
     await load();
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
 const f = reactive({ gameId: '', mode: '', platform: '', subject: 'player', model: 'glicko2', initialRating: 1500, initialRd: 350, vol: 0.06, tau: 0.5, periodDays: 7, placement: '', kill: 1, source: '', inactivityDays: 180, regionBasis: '', eligibility: '', weight: 1 });
 const approveRef = reactive<Record<string, string>>({});
 const builds = ref<Record<string, Array<Record<string, unknown>>>>({});
 const body = () => ({
-  gameId: f.gameId.trim(), mode: f.mode.trim(), platform: f.platform.trim() || null, subject: f.subject, model: f.model,
-  params: f.model === 'glicko2' ? { initialRating: f.initialRating, initialRd: f.initialRd, initialVolatility: f.vol, tau: f.tau, periodDays: f.periodDays } : { placementPoints: f.placement.split(/[,،\s]+/).filter(Boolean).map(Number), killPoints: f.kill, source: f.source.trim() },
+  gameId: clean(f.gameId), mode: clean(f.mode), platform: clean(f.platform) || null, subject: f.subject, model: f.model,
+  params: f.model === 'glicko2' ? { initialRating: f.initialRating, initialRd: f.initialRd, initialVolatility: f.vol, tau: f.tau, periodDays: f.periodDays } : { placementPoints: clean(f.placement).split(/[,،\s]+/).filter(Boolean).map(Number), killPoints: f.kill, source: f.source.trim() },
   seasonId: null, carry: { kind: 'reset', factor: null }, inactivityDays: f.inactivityDays, tiebreak: ['games'], regionBasis: f.regionBasis.trim(), eventWeights: { standard: f.weight }, eligibility: f.eligibility.trim(),
 });
 async function showBuilds(id: string) {
@@ -43,10 +50,36 @@ async function showBuilds(id: string) {
     failure.value = toClientError(e);
   }
 }
+// client-side mirror of POST /ratings/systems (RatingSystemSchema)
+const tried = ref(false);
+const errs = computed(() => {
+  if (!tried.value) return {} as Record<string, string>;
+  const c = contractErrors(RatingSystemSchema, body());
+  const rng = (v: number, min: number, max: number, int = false, exMin = false, exMax = false) =>
+    !Number.isFinite(v) || (int && !Number.isInteger(v)) ? t('fv.int') : v < min || (exMin && v === min) ? t('fv.min', { n: num(min) }) : v > max || (exMax && v === max) ? t('fv.max', { n: num(max) }) : undefined;
+  const glicko = f.model === 'glicko2';
+  const pts = clean(f.placement).split(/[,،\s]+/).filter(Boolean).map(Number);
+  return compact({
+    gameId: c['gameId'], mode: c['mode'], platform: c['platform'], inactivityDays: c['inactivityDays'], regionBasis: c['regionBasis'], eligibility: c['eligibility'],
+    weight: rng(f.weight, 0, 3, false, true),
+    initialRating: glicko ? rng(f.initialRating, 0, 5000) : undefined, initialRd: glicko ? rng(f.initialRd, 0, 500, false, true) : undefined,
+    vol: glicko ? rng(f.vol, 0, 1, false, true, true) : undefined, tau: glicko ? rng(f.tau, 0.2, 1.2) : undefined, periodDays: glicko ? rng(f.periodDays, 1, 365, true) : undefined,
+    placement: glicko ? undefined : !pts.length ? t('fv.required') : pts.length > 100 ? t('fv.maxItems', { n: num(100) }) : pts.some((v) => !Number.isInteger(v) || v < 0) ? t('fv.int') : undefined,
+    kill: glicko ? undefined : rng(f.kill, 0, Number.MAX_SAFE_INTEGER, true), source: glicko ? undefined : textError(f.source, 3, 300),
+  });
+});
+async function create() {
+  tried.value = true;
+  if (busy.value || Object.keys(errs.value).length) return;
+  await act(() => esp05.createSystem(body()));
+}
+const apRefErr = (id: string) => ((approveRef[id] ?? '').trim() ? textError(approveRef[id], 5, 300) : undefined);
 const { push } = useToast();
 watch(notice, (n) => { if (n) push({ tone: 'success', message: n, duration: 3000 }); });
 type NumKey = 'initialRating' | 'initialRd' | 'vol' | 'tau' | 'periodDays' | 'kill' | 'inactivityDays' | 'weight';
-const nf = (k: NumKey) => computed({ get: () => String(f[k]), set: (v: string) => { f[k] = Number(v) || 0; } });
+// keep what was typed (a half-typed "0." must stay editable); an unparsable value becomes NaN so validation reports it
+const rawNum = reactive<Partial<Record<NumKey, string>>>({});
+const nf = (k: NumKey) => computed({ get: () => rawNum[k] ?? String(f[k]), set: (v: string) => { rawNum[k] = v; const n = clean(v); f[k] = n === '' ? Number.NaN : Number(n); } });
 const N = { initialRating: nf('initialRating'), initialRd: nf('initialRd'), vol: nf('vol'), tau: nf('tau'), periodDays: nf('periodDays'), kill: nf('kill'), inactivityDays: nf('inactivityDays'), weight: nf('weight') };
 </script>
 
@@ -71,10 +104,10 @@ const N = { initialRating: nf('initialRating'), initialRd: nf('initialRd'), vol:
                   <span v-if="s.approval" dir="auto"> {{ s.approval.reference }}</span>
                 </p>
                 <div class="k-row">
-                  <QButton v-if="s.state === 'draft'" size="sm" variant="primary" @click="act(() => esp05.publishSystem(s.id))">{{ t('rsys.publish') }}</QButton>
+                  <QButton v-if="s.state === 'draft'" size="sm" variant="primary" :disabled="busy" @click="act(() => esp05.publishSystem(s.id))">{{ t('rsys.publish') }}</QButton>
                   <template v-if="s.state === 'published' && !s.approval">
-                    <QTextField :id="`ap-${s.id}`" v-model="approveRef[s.id]" :label="t('rsys.reference')" hide-label :placeholder="t('rsys.reference')" />
-                    <QButton size="sm" variant="green" :disabled="(approveRef[s.id] ?? '').length < 5" @click="act(() => esp05.approveSystem(s.id, approveRef[s.id] ?? ''))">{{ t('rsys.approve') }}</QButton>
+                    <QTextField :id="`ap-${s.id}`" v-model="approveRef[s.id]" :label="t('rsys.reference')" hide-label :placeholder="t('rsys.reference')" :error="apRefErr(s.id)" />
+                    <QButton size="sm" variant="green" :disabled="busy || (approveRef[s.id] ?? '').trim().length < 5 || !!apRefErr(s.id)" @click="act(() => esp05.approveSystem(s.id, (approveRef[s.id] ?? '').trim()))">{{ t('rsys.approve') }}</QButton>
                   </template>
                   <QButton size="sm" variant="ghost" @click="showBuilds(s.id)">{{ t('rsys.builds') }}</QButton>
                 </div>
@@ -88,31 +121,31 @@ const N = { initialRating: nf('initialRating'), initialRd: nf('initialRd'), vol:
 
         <QSection id="create" small :title="t('rsys.create')" :description="t('rsys.createHint')">
           <QCard>
-            <form class="k-stack" novalidate @submit.prevent="act(() => esp05.createSystem(body()))">
+            <form class="k-stack" novalidate @submit.prevent="create">
               <div class="p-rsys-form">
-                <QTextField id="rs-g" v-model="f.gameId" :label="t('rsys.game')" ltr />
-                <QTextField id="rs-m" v-model="f.mode" :label="t('rsys.mode')" ltr />
-                <QTextField id="rs-p" v-model="f.platform" :label="t('rsys.platform')" ltr />
+                <QTextField id="rs-g" v-model="f.gameId" :label="t('rsys.game')" ltr :error="errs.gameId" />
+                <QTextField id="rs-m" v-model="f.mode" :label="t('rsys.mode')" ltr :error="errs.mode" />
+                <QTextField id="rs-p" v-model="f.platform" :label="t('rsys.platform')" ltr :error="errs.platform" />
                 <QSelect id="rs-s" v-model="f.subject" :label="t('rsys.subject')" :options="[{ value: 'player', label: t('rank.subject.player') }, { value: 'team', label: t('rank.subject.team') }]" />
                 <QSelect id="rs-mo" v-model="f.model" :label="t('rsys.model')" :options="[{ value: 'glicko2', label: 'Glicko-2' }, { value: 'lobby_points', label: t('rsys.lobbyPoints') }]" />
                 <template v-if="f.model === 'glicko2'">
-                  <QTextField id="rs-r" v-model="N.initialRating.value" :label="t('rsys.initialRating')" type="number" ltr />
-                  <QTextField id="rs-rd" v-model="N.initialRd.value" label="RD" type="number" ltr />
-                  <QTextField id="rs-v" v-model="N.vol.value" :label="t('rsys.volatility')" type="number" ltr />
-                  <QTextField id="rs-t" v-model="N.tau.value" label="τ" type="number" ltr />
-                  <QTextField id="rs-pd" v-model="N.periodDays.value" :label="t('rsys.periodDays')" type="number" ltr />
+                  <QTextField id="rs-r" v-model="N.initialRating.value" :label="t('rsys.initialRating')" input-mode="numeric" ltr :error="errs.initialRating" />
+                  <QTextField id="rs-rd" v-model="N.initialRd.value" label="RD" input-mode="numeric" ltr :error="errs.initialRd" />
+                  <QTextField id="rs-v" v-model="N.vol.value" :label="t('rsys.volatility')" input-mode="decimal" ltr :error="errs.vol" />
+                  <QTextField id="rs-t" v-model="N.tau.value" label="τ" input-mode="decimal" ltr :error="errs.tau" />
+                  <QTextField id="rs-pd" v-model="N.periodDays.value" :label="t('rsys.periodDays')" input-mode="numeric" ltr :error="errs.periodDays" />
                 </template>
                 <template v-else>
-                  <QTextField id="rs-pp" v-model="f.placement" :label="t('rsys.placementPoints')" :hint="t('rsys.placementHint')" ltr />
-                  <QTextField id="rs-k" v-model="N.kill.value" :label="t('rsys.killPoints')" type="number" ltr />
-                  <QTextField id="rs-src" v-model="f.source" :label="t('rsys.source')" />
+                  <QTextField id="rs-pp" v-model="f.placement" :label="t('rsys.placementPoints')" :hint="t('rsys.placementHint')" ltr :error="errs.placement" />
+                  <QTextField id="rs-k" v-model="N.kill.value" :label="t('rsys.killPoints')" input-mode="numeric" ltr :error="errs.kill" />
+                  <QTextField id="rs-src" v-model="f.source" :label="t('rsys.source')" :error="errs.source" />
                 </template>
-                <QTextField id="rs-in" v-model="N.inactivityDays.value" :label="t('rsys.inactivity')" type="number" ltr />
-                <QTextField id="rs-w" v-model="N.weight.value" :label="t('rsys.weight')" type="number" ltr />
-                <QTextField id="rs-rb" v-model="f.regionBasis" :label="t('rsys.regionBasis')" />
-                <QTextField id="rs-el" v-model="f.eligibility" :label="t('rank.eligibility')" />
+                <QTextField id="rs-in" v-model="N.inactivityDays.value" :label="t('rsys.inactivity')" input-mode="numeric" ltr :error="errs.inactivityDays" />
+                <QTextField id="rs-w" v-model="N.weight.value" :label="t('rsys.weight')" input-mode="numeric" ltr :error="errs.weight" />
+                <QTextField id="rs-rb" v-model="f.regionBasis" :label="t('rsys.regionBasis')" :error="errs.regionBasis" />
+                <QTextField id="rs-el" v-model="f.eligibility" :label="t('rank.eligibility')" :error="errs.eligibility" />
               </div>
-              <div><QButton type="submit" variant="primary" :disabled="!f.gameId || !f.mode || f.regionBasis.length < 3 || f.eligibility.length < 3">{{ t('rsys.save') }}</QButton></div>
+              <div><QButton type="submit" variant="primary" :loading="busy">{{ t('rsys.save') }}</QButton></div>
             </form>
           </QCard>
         </QSection>
@@ -124,8 +157,8 @@ const N = { initialRating: nf('initialRating'), initialRd: nf('initialRd'), vol:
               <li v-for="d in data.queue" :key="d._id">
                 <span><bdi>{{ d.title }}</bdi> — <bdi>{{ d.eventName }}</bdi> (<bdi class="q-ltr">{{ d.owner.ref }}</bdi>)</span>
                 <span class="k-row">
-                  <QButton size="sm" variant="green" @click="act(() => esp05.reviewDeclared(d._id, 'verified', null))">{{ t('rsys.verify') }}</QButton>
-                  <QButton size="sm" variant="secondary" @click="act(() => esp05.reviewDeclared(d._id, 'rejected', null))">{{ t('rsys.reject') }}</QButton>
+                  <QButton size="sm" variant="green" :disabled="busy" @click="act(() => esp05.reviewDeclared(d._id, 'verified', null))">{{ t('rsys.verify') }}</QButton>
+                  <QButton size="sm" variant="secondary" :disabled="busy" @click="act(() => esp05.reviewDeclared(d._id, 'rejected', null))">{{ t('rsys.reject') }}</QButton>
                 </span>
               </li>
             </ul>

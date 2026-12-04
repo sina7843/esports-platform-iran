@@ -6,6 +6,7 @@ import { api, type ApiClientError } from '../api/client';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { session } from '../session';
+import { compact, textError, toInstant } from '../validators';
 
 /**
  * ACL grants for one scope: list (filter by person/role, show revoked), create with optional expiry, revoke with a reason.
@@ -25,7 +26,7 @@ const loading = ref(false);
 const listError = ref<ApiClientError | null>(null);
 
 async function loadGrants() {
-  if (!scopeId.value.trim()) return;
+  if (loading.value || !scopeId.value.trim() || scopeId.value.trim().length > 64) return;
   loading.value = true;
   listError.value = null;
   try {
@@ -63,9 +64,19 @@ function openCreate() {
   principalId.value = ''; role.value = ''; expiresAt.value = null; reason.value = ''; submitted.value = false;
   createOpen.value = true;
 }
+// GrantRequestSchema: principalId 1–64, role required, expiresAt a future instant or null, reason ≤ 500
+const createErrs = computed(() => {
+  if (!submitted.value) return {} as Record<string, string>;
+  const exp = toInstant(expiresAt.value);
+  return compact({
+    principalId: textError(principalId.value, 1, 64), role: role.value ? undefined : t('common.required'),
+    expiresAt: !expiresAt.value ? undefined : !exp ? t('fv.date') : Date.parse(exp) <= Date.now() ? t('oa.errPast') : undefined,
+    reason: textError(reason.value, 0, 500),
+  });
+});
 async function create() {
   submitted.value = true;
-  if (!loaded.value || !principalId.value.trim() || !role.value) return;
+  if (busy.value || !loaded.value || !role.value || Object.keys(createErrs.value).length) return;
   if (grants.value.some((g) => !g.revokedAt && g.principalId === principalId.value.trim() && g.role === role.value)) {
     push({ tone: 'danger', message: t('oa.duplicate') });
     return;
@@ -76,7 +87,7 @@ async function create() {
       principalId: principalId.value.trim(),
       role: role.value,
       scope: loaded.value,
-      expiresAt: expiresAt.value ? new Date(expiresAt.value).toISOString() : null,
+      expiresAt: toInstant(expiresAt.value),
       reason: reason.value.trim() || null,
     });
     push({ tone: 'success', message: t('org.access.created') });
@@ -93,7 +104,8 @@ async function create() {
 const revoking = ref<Grant | null>(null);
 async function confirmRevoke(r: string) {
   const g = revoking.value;
-  if (!g) return;
+  if (!g || busy.value) return;
+  if (r.trim().length > 500) { push({ tone: 'danger', message: t('fv.maxLen', { n: fa(500) }) }); return; }
   busy.value = true;
   try {
     await api.revokeGrant(g.id, r.trim());
@@ -126,7 +138,7 @@ const cols = computed<QDataTableColumn<Grant>[]>(() => [
       <QCard>
         <form class="p-oa-scope" novalidate @submit.prevent="loadGrants">
           <QSelect id="a-type" v-model="scopeType" :label="t('org.access.scopeType')" :options="scopeTypes" />
-          <QTextField id="a-scope" v-model="scopeId" :label="t('org.access.scopeId')" required ltr />
+          <QTextField id="a-scope" v-model="scopeId" :label="t('org.access.scopeId')" required ltr :max-length="64" />
           <QButton type="submit" variant="secondary" :loading="loading" :disabled="!scopeId.trim()">{{ t('org.access.load') }}</QButton>
         </form>
       </QCard>
@@ -166,10 +178,10 @@ const cols = computed<QDataTableColumn<Grant>[]>(() => [
 
     <QDialog :open="createOpen" size="md" :title="t('org.access.create')" @close="createOpen = false">
       <form id="oa-create" class="k-stack" novalidate @submit.prevent="create">
-        <QTextField id="c-pid" v-model="principalId" :label="t('org.access.principalId')" required ltr :error="submitted && !principalId.trim() ? t('common.required') : ''" />
-        <QSelect id="c-role" v-model="role" :label="t('org.access.role')" required :placeholder="'—'" :options="roleOptions.map((r) => ({ value: r, label: r }))" :error="submitted && !role ? t('common.required') : ''" />
-        <QDateField id="c-exp" v-model="expiresAt" :label="t('org.access.expiresAt')" with-time disable-past />
-        <QTextField id="c-reason" v-model="reason" :label="t('org.access.reason')" :max-length="500" />
+        <QTextField id="c-pid" v-model="principalId" :label="t('org.access.principalId')" required ltr :max-length="64" :error="createErrs.principalId" />
+        <QSelect id="c-role" v-model="role" :label="t('org.access.role')" required :placeholder="'—'" :options="roleOptions.map((r) => ({ value: r, label: r }))" :error="createErrs.role" />
+        <QDateField id="c-exp" v-model="expiresAt" :label="t('org.access.expiresAt')" with-time disable-past :error="createErrs.expiresAt" />
+        <QTextField id="c-reason" v-model="reason" :label="t('org.access.reason')" :max-length="500" :error="createErrs.reason" />
       </form>
       <template #footer>
         <QButton variant="secondary" @click="createOpen = false">{{ t('common.cancel') }}</QButton>

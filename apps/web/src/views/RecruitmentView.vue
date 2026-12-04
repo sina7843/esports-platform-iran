@@ -10,6 +10,7 @@ import { t } from '../i18n';
 import { session } from '../session';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
+import { cleanOrNull, textError, toInstant } from '../validators';
 
 /** Spec docs/redesign/03-specs/recruitment.md — REC-001..005 ads, looking-for-team players and scrim requests (friendly, never ranked). */
 const { push } = useToast();
@@ -54,21 +55,31 @@ const myTeamIds = computed(() => new Set((myTeams.data.value?.items ?? []).map((
 const applied = ref(new Set<string>());
 const applying = ref<RecruitmentAd | null>(null);
 const message = ref('');
+const applyTried = ref(false);
+const applyBusy = ref(false);
+// ApplicationCreateSchema: message <= 2000
+const applyErr = computed(() => (applyTried.value ? textError(message.value, 0, 2000) : undefined));
 async function sendApply() {
   const ad = applying.value;
-  if (!ad) return;
+  applyTried.value = true;
+  if (!ad || applyBusy.value || applyErr.value) return;
+  applyBusy.value = true;
   try {
-    await esp02.apply(ad.id, message.value.trim() || null);
+    await esp02.apply(ad.id, cleanOrNull(message.value));
     applied.value = new Set([...applied.value, ad.id]);
     push({ tone: 'success', message: t('rc.sent'), duration: 4000 });
     applying.value = null;
     message.value = '';
+    applyTried.value = false;
   } catch (e) {
     push({ tone: 'danger', message: toClientError(e).message });
+  } finally {
+    applyBusy.value = false;
   }
 }
 function startApply(ad: RecruitmentAd) {
   if (!session.me) { push({ tone: 'info', message: t('rc.signIn'), duration: 4000 }); return; }
+  applyTried.value = false;
   applying.value = ad;
 }
 
@@ -76,22 +87,38 @@ const proposed = ref(new Set<string>());
 const proposing = ref<Scrim | null>(null);
 const proposeTeam = ref('');
 const proposeAt = ref<string | null>(null);
+const proposeTried = ref(false);
+const proposeBusy = ref(false);
+const proposeErrs = computed(() => {
+  if (!proposeTried.value || !proposing.value) return {} as Record<string, string | undefined>;
+  const at = toInstant(proposeAt.value);
+  const s = proposing.value;
+  return {
+    team: proposeTeam.value ? undefined : t('fv.required'),
+    at: !proposeAt.value ? t('fv.required') : !at ? t('fv.date') : Date.parse(at) < Date.parse(s.windowStart) || Date.parse(at) > Date.parse(s.windowEnd) ? t('rc.outOfWindow') : undefined,
+  };
+});
 async function sendPropose() {
   const s = proposing.value;
-  if (!s || !proposeTeam.value || !proposeAt.value) return;
+  proposeTried.value = true;
+  if (!s || proposeBusy.value || proposeErrs.value.team || proposeErrs.value.at) return;
+  proposeBusy.value = true;
   try {
-    await esp02.proposeScrim(s.id, proposeTeam.value, new Date(proposeAt.value).toISOString()); // REC-004: inside the window (server-checked)
+    await esp02.proposeScrim(s.id, proposeTeam.value, toInstant(proposeAt.value)!); // REC-004: inside the window (server-checked too)
     proposed.value = new Set([...proposed.value, s.id]);
     push({ tone: 'success', message: t('rc.proposedOk'), duration: 4000 });
     proposing.value = null;
   } catch (e) {
     push({ tone: 'danger', message: toClientError(e).message });
+  } finally {
+    proposeBusy.value = false;
   }
 }
 function startPropose(s: Scrim) {
   if (!session.me) { push({ tone: 'info', message: t('rc.signIn'), duration: 4000 }); return; }
   proposeTeam.value = myTeams.data.value?.items[0]?.teamId ?? '';
   proposeAt.value = null;
+  proposeTried.value = false;
   proposing.value = s;
 }
 const weekday = (iso: string) => new Intl.DateTimeFormat(dateTag(), { timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(iso));
@@ -170,21 +197,21 @@ const scrimState = (s: Scrim) => (proposed.value.has(s.id) ? { tone: 'success' a
       </div>
     </div>
     <QDialog :open="!!applying" size="md" icon="send" tone="success" :title="applying ? t('rc.applyTitle', { team: applying.team.name }) : ''" :description="applying ? [applying.kind, applying.role, applying.gameId].filter(Boolean).join(' · ') : ''" @close="applying = null">
-      <QTextField v-model="message" multiline :rows="5" :max-length="2000" :label="t('rc.message')" :hint="t('rc.messageHint')" />
+      <QTextField v-model="message" multiline :rows="5" :max-length="2000" :label="t('rc.message')" :hint="t('rc.messageHint')" :error="applyErr" />
       <template #footer>
         <QButton variant="secondary" @click="applying = null">{{ t('rc.cancel') }}</QButton>
-        <QButton variant="primary" icon="send" @click="sendApply">{{ t('rc.send') }}</QButton>
+        <QButton variant="primary" icon="send" :loading="applyBusy" @click="sendApply">{{ t('rc.send') }}</QButton>
       </template>
     </QDialog>
     <QDialog :open="!!proposing" size="md" icon="clock" tone="success" :title="proposing ? t('rc.proposeTitle', { team: proposing.requester.name }) : ''" :description="t('rec.friendly')" @close="proposing = null">
       <div v-if="proposing" class="k-stack">
         <div class="p-recruitment-window">{{ t('rc.windowBox', { when: windowText(proposing) }) }}</div>
-        <QSelect v-model="proposeTeam" :label="t('rc.fromTeam')" required :hint="t('rc.fromTeamHint')" :options="(myTeams.data.value?.items ?? []).map((x) => ({ value: x.teamId, label: x.name }))" />
-        <QDateField v-model="proposeAt" :label="t('rc.time')" with-time required :min="proposing.windowStart.slice(0, 10)" :max="proposing.windowEnd.slice(0, 10)" />
+        <QSelect v-model="proposeTeam" :label="t('rc.fromTeam')" required :hint="t('rc.fromTeamHint')" :error="proposeErrs.team" :options="(myTeams.data.value?.items ?? []).map((x) => ({ value: x.teamId, label: x.name }))" />
+        <QDateField v-model="proposeAt" :label="t('rc.time')" with-time required :min="proposing.windowStart.slice(0, 10)" :max="proposing.windowEnd.slice(0, 10)" :error="proposeErrs.at" />
       </div>
       <template #footer>
         <QButton variant="secondary" @click="proposing = null">{{ t('rc.cancel') }}</QButton>
-        <QButton variant="green" icon="clock" :disabled="!proposeTeam || !proposeAt" @click="sendPropose">{{ t('rc.proposeSend') }}</QButton>
+        <QButton variant="green" icon="clock" :loading="proposeBusy" @click="sendPropose">{{ t('rc.proposeSend') }}</QButton>
       </template>
     </QDialog>
   </QContainer>

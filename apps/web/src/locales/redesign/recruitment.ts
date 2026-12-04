@@ -40,6 +40,7 @@ export const fa = {
   'rc.proposeSend': "ارسال پیشنهاد",
   'rc.proposedOk': "پیشنهاد زمان ثبت شد.",
   'rc.signIn': "برای این کار وارد شوید.",
+  'rc.outOfWindow': "زمان باید داخل بازه‌ی پیشنهادی باشد.",
 } satisfies Record<string, string>;
 
 export const en: Record<keyof typeof fa, string> = {
@@ -83,4 +84,5 @@ export const en: Record<keyof typeof fa, string> = {
   'rc.proposeSend': "Send proposal",
   'rc.proposedOk': "Proposal sent.",
   'rc.signIn': "Sign in to do this.",
+  'rc.outOfWindow': "The time must fall inside the proposed window.",
 };

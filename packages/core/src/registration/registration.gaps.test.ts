@@ -109,7 +109,9 @@ describe('entry codes and quotas (REG-005)', () => {
     const ev = new EventsService(t);
     const owner = await player();
     const [bound] = await ev.createEntryCodes(d!, { quotaKind: 'invite', holderKey: `player:${owner}`, maxUses: 1, expiresAt: null }, 1, seedIds.organizer, rid());
-    const [expired] = await ev.createEntryCodes(d!, { quotaKind: 'invite', holderKey: null, maxUses: 5, expiresAt: new Date(Date.now() - 1000).toISOString() }, 1, seedIds.organizer, rid());
+    const [expired] = await ev.createEntryCodes(d!, { quotaKind: 'invite', holderKey: null, maxUses: 5, expiresAt: new Date(Date.now() + 60_000).toISOString() }, 1, seedIds.organizer, rid());
+    // creation refuses past expiries, so backdate the stored code to simulate one that has since expired
+    await t.c.entryCodes.updateOne({ _id: expired!._id }, { $set: { expiresAt: new Date(Date.now() - 1000).toISOString() } });
     await expect(register(d!, await player(), { entryCode: bound!._id })).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
     await expect(register(d!, await player(), { entryCode: expired!._id })).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
     expect((await register(d!, owner, { entryCode: bound!._id })).quotaKind).toBe('invite');

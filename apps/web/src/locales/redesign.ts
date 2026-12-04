@@ -67,6 +67,7 @@ import * as pAdminReports from './redesign/admin-reports';
 import * as pForbidden from './redesign/forbidden';
 import * as pOffline from './redesign/offline';
 import * as pNotFound from './redesign/not-found';
+import * as pForms from './redesign/forms';
 
 export const faRedesign = {
   ...pShell.fa,
@@ -137,6 +138,7 @@ export const faRedesign = {
   ...pForbidden.fa,
   ...pOffline.fa,
   ...pNotFound.fa,
+  ...pForms.fa,
 };
 
 export const enRedesign: Record<keyof typeof faRedesign, string> = {
@@ -208,4 +210,5 @@ export const enRedesign: Record<keyof typeof faRedesign, string> = {
   ...pForbidden.en,
   ...pOffline.en,
   ...pNotFound.en,
+  ...pForms.en,
 };

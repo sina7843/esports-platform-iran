@@ -9,6 +9,8 @@ import { t, type MessageKey } from '../i18n';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
 import { session } from '../session';
+import { TeamCreateSchema } from '@esp/contracts';
+import { clean, cleanOrNull, contractErrors } from '../validators';
 
 /** TEAM-001/002/003: my teams, team creation and pending invitations (membership starts only on acceptance). */
 const router = useRouter();
@@ -16,7 +18,10 @@ const teams = useLoad(() => esp02.myTeams());
 const invites = useLoad(() => esp02.myInvitations());
 const transfers = useLoad(() => esp02.myTransfers());
 const applications = useLoad(() => esp02.myApplications());
+const acting = ref(false);
 async function transferAct(id: string, action: 'accept' | 'decline') {
+  if (acting.value) return;
+  acting.value = true;
   failure.value = null;
   try {
     if (action === 'accept') await esp02.acceptTransfer(id); // TEAM-005: explicit acceptance of responsibilities
@@ -24,15 +29,21 @@ async function transferAct(id: string, action: 'accept' | 'decline') {
     await Promise.all([transfers.load(), teams.load()]);
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    acting.value = false;
   }
 }
 async function withdraw(id: string) {
+  if (acting.value) return;
+  acting.value = true;
   failure.value = null;
   try {
     await esp02.withdrawApplication(id);
     await applications.load();
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    acting.value = false;
   }
 }
 const failure = ref<ApiClientError | null>(null);
@@ -40,14 +51,17 @@ const busy = ref(false);
 const form = ref({ name: '', tag: '', gameId: '', organizationId: '', city: '' });
 const touched = ref(false);
 
+// client-side mirror of POST /teams (TeamCreateSchema): tag 2-6 latin letters/digits, name 2-60, city <= 60
+const body = computed(() => ({ name: form.value.name.trim(), tag: clean(form.value.tag), gameId: clean(form.value.gameId), organizationId: cleanOrNull(form.value.organizationId), city: cleanOrNull(form.value.city) }));
+const errs = computed(() => (touched.value ? contractErrors(TeamCreateSchema, body.value) : {}));
+
 async function create() {
   touched.value = true;
-  const f = form.value;
-  if (!f.name.trim() || !f.tag.trim() || !f.gameId.trim()) return;
+  if (busy.value || Object.keys(contractErrors(TeamCreateSchema, body.value)).length) return;
   busy.value = true;
   failure.value = null;
   try {
-    const team = await esp02.createTeam({ name: f.name.trim(), tag: f.tag.trim(), gameId: f.gameId.trim(), organizationId: f.organizationId.trim() || null, city: f.city.trim() || null });
+    const team = await esp02.createTeam(body.value);
     await router.push(`/teams/${team.id}`);
   } catch (e) {
     failure.value = toClientError(e);
@@ -57,18 +71,21 @@ async function create() {
 }
 
 async function decide(id: string, action: 'accept' | 'decline') {
+  if (acting.value) return;
+  acting.value = true;
   failure.value = null;
   try {
     await esp02.invitationAction(id, action);
     await Promise.all([invites.load(), teams.load()]);
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    acting.value = false;
   }
 }
 const ds = useDataState({ loading: computed(() => teams.loading.value && !teams.data.value), error: teams.error });
 const pendingInvites = computed(() => (invites.data.value?.items ?? []).filter((i) => i.state === 'pending'));
 const pendingTransfers = computed(() => (transfers.data.value?.items ?? []).filter((x) => x.state === 'pending'));
-const req = (v: string) => (touched.value && !v.trim() ? t('common.required') : undefined);
 </script>
 
 <template>
@@ -139,11 +156,11 @@ const req = (v: string) => (touched.value && !v.trim() ? t('common.required') : 
       <QSection id="new" small :title="t('teams.create')">
         <QCard>
           <form class="p-myteams-form" novalidate @submit.prevent="create">
-            <QTextField id="t-name" v-model="form.name" :label="t('teams.name')" required :error="req(form.name)" />
-            <QTextField id="t-tag" v-model="form.tag" :label="t('teams.tag')" required ltr :max-length="6" :error="req(form.tag)" />
-            <QTextField id="t-game" v-model="form.gameId" :label="t('teams.gameId')" required ltr :error="req(form.gameId)" />
-            <QTextField id="t-org" v-model="form.organizationId" :label="t('teams.orgId')" ltr />
-            <QTextField id="t-city" v-model="form.city" :label="t('profile.city')" />
+            <QTextField id="t-name" v-model="form.name" :label="t('teams.name')" required :error="errs.name" />
+            <QTextField id="t-tag" v-model="form.tag" :label="t('teams.tag')" required ltr :max-length="6" :error="errs.tag" />
+            <QTextField id="t-game" v-model="form.gameId" :label="t('teams.gameId')" required ltr :error="errs.gameId" />
+            <QTextField id="t-org" v-model="form.organizationId" :label="t('teams.orgId')" ltr :error="errs.organizationId" />
+            <QTextField id="t-city" v-model="form.city" :label="t('profile.city')" :error="errs.city" />
             <div class="p-myteams-span"><QButton type="submit" variant="primary" icon="plus" :loading="busy">{{ t('teams.create') }}</QButton></div>
           </form>
         </QCard>

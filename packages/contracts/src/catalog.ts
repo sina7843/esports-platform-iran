@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { patchOf } from './partial.js';
 
 /**
  * Chapter 6.1 — game catalog (GAME-001..006) and game modules.
@@ -38,7 +39,7 @@ export const GameCreateSchema = z.object({
   capabilities: CapabilityMatrixSchema.default(defaultCapabilities),
   logoFileId: z.string().nullable().default(null),
 });
-export const GameUpdateSchema = GameCreateSchema.omit({ slug: true }).partial().extend({ expectedVersion: z.number().int() });
+export const GameUpdateSchema = patchOf(GameCreateSchema.omit({ slug: true })).extend({ expectedVersion: z.number().int() });
 
 export const GameStateTransitionSchema = z.object({
   to: z.enum(GameStates),

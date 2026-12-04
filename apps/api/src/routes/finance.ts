@@ -13,6 +13,7 @@ import {
   PrizePayoutSchema,
   PrizeRecipientSchema,
   PrizeReleaseSchema,
+  RefId,
   RefundRequestSchema,
   SITE_SCOPE,
   SponsorPlacementSchema,
@@ -146,7 +147,7 @@ export function financeRoutes(app: FastifyInstance, container: Container): void 
     if (!(await container.acl.can(me(req), 'finance.read', SITE_SCOPE))) await req.requirePermission('organization.manage', { type: 'organization', id: req.params.id });
     return { organizationId: req.params.id, payableRial: await commerce.organizerBalance(req.params.id) };
   });
-  r.post('/organizations/:id/settlements', { schema: { tags: ['finance'], params: Id, body: z.object({ amountRial: z.number().int().positive(), approvalId: z.string(), evidenceFileId: z.string(), idempotencyKey: z.string().min(8).max(80) }), response: { 201: z.object({ txId: z.string() }), ...errors } } }, async (req, reply) => reply.status(201).send({ txId: await commerce.settleOrganizer(req.params.id, req.body.amountRial, req.body.approvalId, req.body.evidenceFileId, req.body.idempotencyKey, me(req), req.id) }));
+  r.post('/organizations/:id/settlements', { schema: { tags: ['finance'], params: Id, body: z.object({ amountRial: z.number().int().positive(), approvalId: RefId, evidenceFileId: RefId, idempotencyKey: z.string().min(8).max(80) }), response: { 201: z.object({ txId: z.string() }), ...errors } } }, async (req, reply) => reply.status(201).send({ txId: await commerce.settleOrganizer(req.params.id, req.body.amountRial, req.body.approvalId, req.body.evidenceFileId, req.body.idempotencyKey, me(req), req.id) }));
   r.get('/finance/ledger.csv', { schema: { tags: ['finance'], querystring: z.object({ from: z.string().optional(), to: z.string().optional(), account: z.string().max(120).optional() }) } }, async (req, reply) => {
     const csv = await commerce.ledgerCsv(req.query, me(req), req.id);
     return reply.header('Content-Type', 'text/csv; charset=utf-8').header('Content-Disposition', 'attachment; filename="ledger.csv"').header('Cache-Control', 'private, no-store').send(csv);

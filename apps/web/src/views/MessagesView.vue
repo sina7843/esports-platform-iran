@@ -6,6 +6,7 @@ import type { ApiClientError } from '../api/client';
 import { esp06 as esp06Api } from '../api/esp06';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
+import { textError } from '../validators';
 import { session } from '../session';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
@@ -30,22 +31,37 @@ async function open(id: string) {
     msgs.value = [];
   }
 }
+// client-side mirror of the room message contract (text 1–1000)
+const tried = ref(false);
+const busy = ref(false);
+const textErr = computed(() => (tried.value ? textError(text.value, 1, 1000) : undefined));
 async function send() {
   if (!active.value) return;
+  tried.value = true;
+  if (busy.value || textError(text.value, 1, 1000)) return;
+  busy.value = true;
   failure.value = null;
   try {
-    await esp06.sendRoom(active.value, text.value);
+    await esp06.sendRoom(active.value, text.value.trim());
     text.value = '';
+    tried.value = false;
     await open(active.value);
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
+const reporting = ref(false);
 async function report(id: string) {
+  if (reporting.value) return;
+  reporting.value = true;
   try {
     await esp06.report('chat', id, 'reported from messages');
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    reporting.value = false;
   }
 }
 onMounted(async () => {
@@ -95,12 +111,12 @@ const activeRoom = computed(() => rooms.value?.find((r) => r.id === active.value
                 <p v-if="m.removed" class="p-msg-muted">{{ t('live.removed') }}</p>
                 <p v-else-if="m.blocked" class="p-msg-muted">{{ t('msg.blocked') }}</p>
                 <p v-else class="p-msg-bubble" dir="auto">{{ m.text }}</p>
-                <QButton v-if="m.principalId !== me() && !m.removed" variant="ghost" size="sm" icon="flag" @click="report(m._id)">{{ t('live.report') }}</QButton>
+                <QButton v-if="m.principalId !== me() && !m.removed" variant="ghost" size="sm" icon="flag" :disabled="reporting" @click="report(m._id)">{{ t('live.report') }}</QButton>
               </li>
             </ol>
             <form class="p-msg-form" novalidate @submit.prevent="send">
-              <QTextField id="msg-t" v-model="text" :label="t('msg.write')" hide-label multiline :rows="2" :max-length="1000" @keydown.enter.exact.prevent="send" />
-              <QButton type="submit" variant="primary" icon="send" :disabled="!text.trim()">{{ t('live.send') }}</QButton>
+              <QTextField id="msg-t" v-model="text" :label="t('msg.write')" hide-label multiline :rows="2" :max-length="1000" :error="textErr" @keydown.enter.exact.prevent="send" />
+              <QButton type="submit" variant="primary" icon="send" :loading="busy">{{ t('live.send') }}</QButton>
             </form>
           </section>
         </QCard>

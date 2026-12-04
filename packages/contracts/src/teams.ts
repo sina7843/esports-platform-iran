@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { patchOf } from './partial.js';
 import { LinkSchema, RecordSources } from './identity.js';
 
 /** Chapter 5 — organizations, teams (one competitive lineup per game), membership, recruitment, scrims. */
@@ -17,7 +18,7 @@ export const OrganizationCreateSchema = z.object({
   sponsors: z.array(SponsorSchema).max(20).default([]),
   logoFileId: z.string().nullable().default(null),
 });
-export const OrganizationUpdateSchema = OrganizationCreateSchema.partial().extend({ expectedVersion: z.number().int() });
+export const OrganizationUpdateSchema = patchOf(OrganizationCreateSchema).extend({ expectedVersion: z.number().int() });
 
 export const TeamCreateSchema = z.object({
   name: z.string().min(2).max(60),
@@ -31,7 +32,7 @@ export const TeamCreateSchema = z.object({
   logoFileId: z.string().nullable().default(null),
   coverFileId: z.string().nullable().default(null),
 });
-export const TeamUpdateSchema = TeamCreateSchema.omit({ gameId: true, organizationId: true }).partial().extend({ expectedVersion: z.number().int() });
+export const TeamUpdateSchema = patchOf(TeamCreateSchema.omit({ gameId: true, organizationId: true })).extend({ expectedVersion: z.number().int() });
 
 export const InvitationStates = ['pending', 'accepted', 'declined', 'cancelled', 'expired'] as const;
 export const TeamInviteSchema = z.object({ principalId: z.string().min(1).max(64), role: z.enum(TeamRoles).exclude(['owner']), message: z.string().max(500).nullable().default(null) });

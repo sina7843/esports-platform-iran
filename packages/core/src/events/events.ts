@@ -3,6 +3,7 @@ import type { ClientSession } from 'mongodb';
 import type { z } from 'zod';
 import {
   DomainError,
+  eventEditableFields,
   eventMachine,
   type DisciplineCreateSchema,
   type DisciplineUpdateSchema,
@@ -34,7 +35,9 @@ import { defaultDisciplineConfig, defaultEventConfig } from './defaults.js';
  * quotas, prize responsibility, fee/refund/cancellation/dispute terms. Status only moves by named transitions.
  */
 const iso = () => new Date().toISOString();
-const EDITABLE: EventDoc['state'][] = ['draft', 'in_review'];
+const EDITABLE: EventDoc['state'][] = ['draft', 'in_review']; // = EVENT_EDITABLE_STATES (contracts)
+/** b strictly after a (or equal when allowed); unset values are not compared. Parsed, since '…00Z' and '…00.000Z' sort differently as strings. */
+const after = (a: string | null | undefined, b: string | null | undefined, allowEqual = false) => !a || !b || (allowEqual ? Date.parse(b) >= Date.parse(a) : Date.parse(b) > Date.parse(a));
 const ACTIVE_STATES: EventDoc['state'][] = ['published', 'registration_open', 'registration_closed', 'preparing', 'active', 'paused'];
 
 export interface PublishCheck {
@@ -71,6 +74,7 @@ export class EventsService {
   // ------------------------------------------------------------------ create / edit
   async create(input: z.infer<typeof EventCreateSchema>, actor: string, requestId: string): Promise<EventDoc> {
     await this.ct.acl.require(actor, 'event.manage', { type: 'organization', id: input.organizerOrgId }, requestId);
+    if (!after(input.startsAt, input.endsAt)) throw new DomainError('VALIDATION_FAILED', 'event must end after it starts', { field: 'endsAt' });
     const now = iso();
     const { organizerOrgId, name, slug, visibility, timeZone, startsAt, endsAt, ...cfg } = input;
     const e: EventDoc = {
@@ -105,12 +109,13 @@ export class EventsService {
     await this.ct.acl.require(actor, 'event.manage', this.scope(e._id), requestId);
     const { expectedVersion, name, slug, visibility, timeZone, startsAt, endsAt, ...cfg } = input;
     // after publication only presentation fields may change; competitive terms are frozen (RULE-007, EVT-005)
-    const presentation = ['description', 'posterFileId', 'contact'];
-    if (!EDITABLE.includes(e.state)) {
-      const touched = [...Object.keys(cfg), ...(name !== undefined ? ['name'] : []), ...(slug !== undefined ? ['slug'] : []), ...(visibility !== undefined ? ['visibility'] : []), ...(startsAt !== undefined ? ['startsAt'] : []), ...(endsAt !== undefined ? ['endsAt'] : []), ...(timeZone !== undefined ? ['timeZone'] : [])];
-      const blocked = touched.filter((k) => !presentation.includes(k));
-      if (blocked.length) throw new DomainError('PRECONDITION_FAILED', 'published events only allow presentation changes; use an amendment/cancellation flow', { blocked });
+    const allowed = eventEditableFields(e.state);
+    if (allowed) {
+      const blocked = Object.keys(input).filter((k) => k !== 'expectedVersion' && input[k as keyof typeof input] !== undefined && !(allowed as readonly string[]).includes(k));
+      if (blocked.length) throw new DomainError('PRECONDITION_FAILED', 'published events only allow presentation changes; use an amendment/cancellation flow', { blocked, allowed });
     }
+    // checked against the stored value of whichever side is not being changed
+    if (!after(startsAt !== undefined ? startsAt : e.startsAt, endsAt !== undefined ? endsAt : e.endsAt)) throw new DomainError('VALIDATION_FAILED', 'event must end after it starts', { field: 'endsAt' });
     const set: Record<string, unknown> = { updatedAt: iso() };
     if (name !== undefined) set['name'] = name;
     if (slug !== undefined) set['slug'] = slug;
@@ -134,7 +139,7 @@ export class EventsService {
     if (!EDITABLE.includes(e.state)) throw new DomainError('PRECONDITION_FAILED', 'disciplines can only be added before publication');
     const { name, gameId, gameVersion, platform, mode, ...cfg } = input;
     const d: DisciplineDoc = { _id: newId('dsc'), eventId: e._id, gameId, gameVersion, platform, mode, name, rulesSnapshot: null, config: { ...defaultDisciplineConfig(), ...cfg }, createdAt: iso(), version: 0 };
-    this.validateDiscipline(d);
+    this.validateDiscipline(d, e);
     await this.c.disciplines.insertOne(d);
     await this.audit(actor, 'event.discipline.add', e._id, requestId, { disciplineId: d._id });
     return d;
@@ -148,20 +153,23 @@ export class EventsService {
     if (!EDITABLE.includes(e.state)) throw new DomainError('PRECONDITION_FAILED', 'discipline settings are frozen after publication');
     const { expectedVersion, name, gameVersion, platform, mode, ...cfg } = input;
     const next: DisciplineDoc = { ...d, ...(name ? { name } : {}), ...(gameVersion ? { gameVersion } : {}), ...(platform ? { platform } : {}), ...(mode ? { mode } : {}), config: { ...d.config, ...Object.fromEntries(Object.entries(cfg).filter(([, v]) => v !== undefined)) } };
-    this.validateDiscipline(next);
+    this.validateDiscipline(next, e);
     const r = await this.c.disciplines.findOneAndUpdate({ _id: d._id, version: expectedVersion }, { $set: { name: next.name, gameVersion: next.gameVersion, platform: next.platform, mode: next.mode, config: next.config }, $inc: { version: 1 } }, { returnDocument: 'after' });
     if (!r) throw new DomainError('VERSION_CONFLICT', 'discipline changed since it was read');
     await this.audit(actor, 'event.discipline.update', e._id, requestId, { disciplineId: d._id });
     return r;
   }
 
-  private validateDiscipline(d: DisciplineDoc) {
+  private validateDiscipline(d: DisciplineDoc, e: EventDoc) {
     const c = d.config;
     if (c.minParticipants > c.capacity) throw new DomainError('VALIDATION_FAILED', 'minimum participants exceed capacity');
     const reserved = c.quotas.filter((q) => q.kind !== 'public').reduce((a, q) => a + q.size, 0);
     if (reserved > c.capacity) throw new DomainError('VALIDATION_FAILED', 'quotas exceed capacity');
-    if (c.registrationOpensAt && c.registrationClosesAt && c.registrationOpensAt >= c.registrationClosesAt) throw new DomainError('VALIDATION_FAILED', 'registration window is empty');
-    if (c.lateRegistrationUntil && c.registrationClosesAt && c.lateRegistrationUntil < c.registrationClosesAt) throw new DomainError('VALIDATION_FAILED', 'late registration must end after the regular window');
+    if (!after(c.registrationOpensAt, c.registrationClosesAt)) throw new DomainError('VALIDATION_FAILED', 'registration window is empty');
+    if (!after(c.registrationClosesAt, c.lateRegistrationUntil, true)) throw new DomainError('VALIDATION_FAILED', 'late registration must end after the regular window');
+    if (!after(c.registrationClosesAt, e.startsAt, true)) throw new DomainError('VALIDATION_FAILED', 'registration must close before the event starts', { field: 'registrationClosesAt' });
+    if (!after(c.withdrawalDeadline, e.startsAt, true)) throw new DomainError('VALIDATION_FAILED', 'the withdrawal deadline must be before the event starts', { field: 'withdrawalDeadline' });
+    if (c.checkin && c.checkin.closesMinutesBefore >= c.checkin.opensMinutesBefore) throw new DomainError('VALIDATION_FAILED', 'check-in must open before it closes');
     if (c.checkin?.policy === 'min_members' && !c.checkin.minMembers) throw new DomainError('VALIDATION_FAILED', 'min_members check-in needs minMembers');
   }
 
@@ -424,7 +432,7 @@ export class EventsService {
   // ------------------------------------------------------------------ seasons, slots, entry codes (STG-005, REG-005)
   async createSeason(input: z.infer<typeof SeasonCreateSchema>, actor: string, requestId: string): Promise<SeasonDoc> {
     await this.ct.acl.require(actor, 'catalog.manage', { type: 'site', id: 'site' }, requestId);
-    if (input.from >= input.to) throw new DomainError('VALIDATION_FAILED', 'season must end after it starts');
+    if (!after(input.from, input.to)) throw new DomainError('VALIDATION_FAILED', 'season must end after it starts');
     const s: SeasonDoc = { _id: newId('sea'), ...input, createdAt: iso(), version: 0 };
     await this.c.seasons.insertOne(s);
     return s;
@@ -458,6 +466,7 @@ export class EventsService {
     if (!d) throw new DomainError('NOT_FOUND', 'discipline not found');
     await this.ct.acl.require(actor, 'event.manage', this.scope(d.eventId), requestId);
     if (count < 1 || count > 500) throw new DomainError('VALIDATION_FAILED', 'between 1 and 500 codes per request');
+    if (input.expiresAt && !after(iso(), input.expiresAt)) throw new DomainError('VALIDATION_FAILED', 'entry codes must expire in the future');
     const now = iso();
     const codes: EntryCodeDoc[] = Array.from({ length: count }, () => ({ _id: randomBytes(6).toString('base64url').toUpperCase().replace(/[^A-Z0-9]/g, 'X'), disciplineId, quotaKind: input.quotaKind, holderKey: input.holderKey, maxUses: input.maxUses, used: 0, expiresAt: input.expiresAt, createdBy: actor, createdAt: now }));
     await this.c.entryCodes.insertMany(codes);

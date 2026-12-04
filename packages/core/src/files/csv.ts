@@ -65,6 +65,7 @@ export function parseCsv(input: Buffer, limits = { maxBytes: 1024 * 1024, maxRow
   if (quoted) throw new DomainError('VALIDATION_FAILED', 'unterminated quoted field');
   row.push(cell);
   if (row.some((c) => c !== '')) rows.push(row);
+  if (rows.length > limits.maxRows + 1) throw new DomainError('VALIDATION_FAILED', `more than ${limits.maxRows} rows`); // final row may lack a newline
   if (!rows.length) throw new DomainError('VALIDATION_FAILED', 'empty CSV');
   const header = rows[0]!.map((h) => h.trim());
   if (header.length > limits.maxCols) throw new DomainError('VALIDATION_FAILED', `more than ${limits.maxCols} columns`);

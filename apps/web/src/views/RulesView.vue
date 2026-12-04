@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { RulesScopeKinds } from '@esp/contracts';
+import { RulesPackageCreateSchema, RulesScopeKinds } from '@esp/contracts';
 import { QAlert, QBadge, QButton, QCard, QCheckbox, QContainer, QDataState, QIcon, QPageHeader, QSection, QSegmentedControl, QSelect, QTextField, formatJalali } from '@esp/ui';
 import { esp02 } from '../api/esp02';
 import { toClientError } from '../errors';
@@ -9,6 +9,7 @@ import { stateLabel, t } from '../i18n';
 import { can, session } from '../session';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
+import { clean, cleanOrNull, compact, contractErrors, isHttpsUrl } from '../validators';
 
 /** Spec docs/redesign/03-specs/rules.md — RULE-003/006: published packages are public; drafts stay with their scope managers and rules officers. */
 const route = useRoute();
@@ -26,20 +27,44 @@ async function setState(v: string | undefined) {
 // RULE-003/004: new package (draft). Clauses carry kind, allowed bounds and a citation; no global defaults exist.
 const failure = ref('');
 const n = reactive({ gameId: '', scopeKind: 'catalog', scopeRef: '', title: '', version: '', sourceUrl: '', applicability: '', clauses: '[]', testOnly: false as boolean | null });
-async function create() {
-  failure.value = '';
-  let clauses: unknown;
+// mirror of POST /rules/packages (RulesPackageCreateSchema); clauses must be valid JSON that satisfies the clause contract
+const tried = ref(false);
+const busy = ref(false);
+function build(): { body: Record<string, unknown>; jsonBad: boolean } {
+  let clauses: unknown = [];
+  let jsonBad = false;
   try {
-    clauses = JSON.parse(n.clauses);
+    clauses = JSON.parse(n.clauses.trim() || '[]');
   } catch {
-    failure.value = t('adm.invalidJson');
-    return;
+    jsonBad = true;
   }
+  const gameId = clean(n.gameId);
+  return { jsonBad, body: { gameId, scope: { kind: n.scopeKind, ref: clean(n.scopeRef) || gameId }, title: n.title.trim(), version: clean(n.version), sourceUrl: cleanOrNull(n.sourceUrl), applicability: n.applicability.trim(), clauses, testOnly: !!n.testOnly } };
+}
+const errs = computed(() => {
+  if (!tried.value) return {} as Record<string, string>;
+  const { body, jsonBad } = build();
+  const c = contractErrors(RulesPackageCreateSchema, body);
+  const first = (k: string) => c[k] ?? Object.entries(c).find(([p]) => p.startsWith(`${k}.`))?.[1];
+  return compact({
+    gameId: first('gameId'), scopeRef: first('scope.ref'), title: first('title'), version: first('version'),
+    sourceUrl: n.sourceUrl.trim() && !isHttpsUrl(n.sourceUrl) ? t('fv.https') : first('sourceUrl'),
+    applicability: !n.applicability.trim() ? t('fv.required') : first('applicability'),
+    clauses: jsonBad ? t('fv.json') : first('clauses'),
+  });
+});
+async function create() {
+  tried.value = true;
+  if (busy.value || Object.keys(errs.value).length) return;
+  busy.value = true;
+  failure.value = '';
   try {
-    const p = await esp02.createRules({ gameId: n.gameId.trim(), scope: { kind: n.scopeKind, ref: n.scopeRef.trim() || n.gameId.trim() }, title: n.title, version: n.version, sourceUrl: n.sourceUrl || null, applicability: n.applicability, clauses, testOnly: !!n.testOnly });
+    const p = await esp02.createRules(build().body as never);
     await router.push(`/rules/${p.id}`);
   } catch (e) {
     failure.value = toClientError(e).message;
+  } finally {
+    busy.value = false;
   }
 }
 </script>
@@ -83,18 +108,18 @@ async function create() {
         <QCard>
           <form class="k-stack" novalidate @submit.prevent="create">
             <div class="p-rules-form">
-              <QTextField id="nr-game" v-model="n.gameId" :label="t('adm.gameId')" ltr />
+              <QTextField id="nr-game" v-model="n.gameId" :label="t('adm.gameId')" ltr :error="errs.gameId" />
               <QSelect id="nr-kind" v-model="n.scopeKind" :label="t('adm.scopeKind')" :options="RulesScopeKinds.map((k) => ({ value: k, label: k }))" />
-              <QTextField id="nr-ref" v-model="n.scopeRef" :label="t('adm.scopeRef')" ltr />
-              <QTextField id="nr-title" v-model="n.title" :label="t('adm.title')" />
-              <QTextField id="nr-ver" v-model="n.version" :label="t('rules.version')" ltr />
-              <QTextField id="nr-src" v-model="n.sourceUrl" :label="t('adm.sourceUrl')" type="url" ltr />
+              <QTextField id="nr-ref" v-model="n.scopeRef" :label="t('adm.scopeRef')" ltr :error="errs.scopeRef" />
+              <QTextField id="nr-title" v-model="n.title" :label="t('adm.title')" :error="errs.title" />
+              <QTextField id="nr-ver" v-model="n.version" :label="t('rules.version')" ltr :error="errs.version" />
+              <QTextField id="nr-src" v-model="n.sourceUrl" :label="t('adm.sourceUrl')" type="url" ltr :error="errs.sourceUrl" />
             </div>
-            <QTextField id="nr-app" v-model="n.applicability" :label="t('rules.applicability')" multiline :rows="2" />
-            <QTextField id="nr-cl" v-model="n.clauses" :label="t('adm.clausesJson')" :hint="t('adm.clausesHint')" multiline :rows="6" ltr />
+            <QTextField id="nr-app" v-model="n.applicability" :label="t('rules.applicability')" multiline :rows="2" :error="errs.applicability" />
+            <QTextField id="nr-cl" v-model="n.clauses" :label="t('adm.clausesJson')" :hint="t('adm.clausesHint')" multiline :rows="6" ltr :error="errs.clauses" />
             <QCheckbox v-model="n.testOnly" :label="t('adm.testOnly')" />
             <QAlert v-if="failure" tone="danger">{{ failure }}</QAlert>
-            <div><QButton type="submit" variant="green" icon="plus" :disabled="!n.gameId || !n.title || !n.version || !n.applicability">{{ t('adm.newRules') }}</QButton></div>
+            <div><QButton type="submit" variant="green" icon="plus" :loading="busy">{{ t('adm.newRules') }}</QButton></div>
           </form>
         </QCard>
       </QSection>

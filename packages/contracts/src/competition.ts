@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { UtcInstantSchema } from './time.js';
 import { RialSchema } from './money.js';
+import { patchOf } from './partial.js';
 
 /** Chapter 7.1–7.5: event setup, stages and links, registration, roster, check-in (EVT, STG, REG, ROS, CHK). */
 
@@ -27,7 +28,32 @@ export const RefundPolicySchema = z.object({
   text: z.string().min(5).max(4000),
 });
 
-export const EventCreateSchema = z.object({
+/** Cross-field rules shared by the API (create and patch) and the web forms; `params.rule` keys the UI message. */
+const ms = (v: string | null | undefined) => (v ? Date.parse(v) : NaN);
+type Ctx = z.RefinementCtx;
+function order(ctx: Ctx, a: string | null | undefined, b: string | null | undefined, path: string, rule: string, allowEqual = false) {
+  const x = ms(a);
+  const y = ms(b);
+  if (Number.isNaN(x) || Number.isNaN(y)) return;
+  if (allowEqual ? y < x : y <= x) ctx.addIssue({ code: 'custom', path: [path], message: `${path} is out of order (${rule})`, params: { rule } });
+}
+export function checkEventDates(v: { startsAt?: string | null | undefined; endsAt?: string | null | undefined }, ctx: Ctx) {
+  order(ctx, v.startsAt, v.endsAt, 'endsAt', 'endsAfterStart');
+}
+export function checkDisciplineConfig(
+  v: { registrationOpensAt?: string | null | undefined; registrationClosesAt?: string | null | undefined; lateRegistrationUntil?: string | null | undefined; capacity?: number | undefined; minParticipants?: number | undefined; checkin?: { opensMinutesBefore: number; closesMinutesBefore: number; policy: string; minMembers?: number | null | undefined } | null | undefined },
+  ctx: Ctx,
+) {
+  order(ctx, v.registrationOpensAt, v.registrationClosesAt, 'registrationClosesAt', 'closesAfterOpens');
+  order(ctx, v.registrationClosesAt, v.lateRegistrationUntil, 'lateRegistrationUntil', 'lateAfterClose', true);
+  if (v.capacity !== undefined && v.minParticipants !== undefined && v.minParticipants > v.capacity) ctx.addIssue({ code: 'custom', path: ['minParticipants'], message: 'minimum participants exceed capacity', params: { rule: 'minAboveCapacity' } });
+  if (v.checkin) {
+    if (v.checkin.closesMinutesBefore >= v.checkin.opensMinutesBefore) ctx.addIssue({ code: 'custom', path: ['checkin', 'closesMinutesBefore'], message: 'check-in must open before it closes', params: { rule: 'checkinWindow' } });
+    if (v.checkin.policy === 'min_members' && !v.checkin.minMembers) ctx.addIssue({ code: 'custom', path: ['checkin', 'minMembers'], message: 'min_members check-in needs minMembers', params: { rule: 'required' } });
+  }
+}
+
+const EventFields = z.object({
   organizerOrgId: z.string().min(1).max(64),
   name: z.string().min(2).max(160),
   slug: z.string().min(2).max(60).regex(/^[a-z0-9-]+$/),
@@ -49,7 +75,17 @@ export const EventCreateSchema = z.object({
   isTemplate: z.boolean().default(false),
   seasonId: z.string().nullable().default(null),
 });
-export const EventUpdateSchema = EventCreateSchema.omit({ organizerOrgId: true }).partial().extend({ expectedVersion: z.number().int() });
+export const EventCreateSchema = EventFields.superRefine(checkEventDates);
+/** Only the keys sent are written; endsAt > startsAt is checked here when both are sent and by the service against stored values. */
+export const EventUpdateSchema = patchOf(EventFields.omit({ organizerOrgId: true })).extend({ expectedVersion: z.number().int() }).superRefine(checkEventDates);
+export type EventField = Exclude<keyof z.infer<typeof EventUpdateSchema>, 'expectedVersion'>;
+/** States in which the whole event (and its disciplines and stages) can still be edited. */
+export const EVENT_EDITABLE_STATES = ['draft', 'in_review'] as const;
+/** After publication only presentation changes; competitive terms go through amendment/cancellation (RULE-007, EVT-005). */
+export const EVENT_PRESENTATION_FIELDS = ['description', 'posterFileId', 'contact'] as const satisfies readonly EventField[];
+export const isEventStructureEditable = (state: string) => (EVENT_EDITABLE_STATES as readonly string[]).includes(state);
+/** Fields an organizer may PATCH in this event state; `null` means every field. */
+export const eventEditableFields = (state: string): readonly EventField[] | null => (isEventStructureEditable(state) ? null : EVENT_PRESENTATION_FIELDS);
 export const EventScheduleSchema = z.object({ publishAt: Instant, expectedVersion: z.number().int() });
 export const EventDuplicateSchema = z.object({ slug: z.string().min(2).max(60).regex(/^[a-z0-9-]+$/), name: z.string().min(2).max(160), asTemplate: z.boolean().default(false) });
 
@@ -70,7 +106,7 @@ const CheckinConfigSchema = z.object({
   minMembers: z.number().int().min(1).max(100).nullable().default(null),
 });
 
-export const DisciplineCreateSchema = z.object({
+const DisciplineFields = z.object({
   name: z.string().min(1).max(120),
   gameId: z.string().min(1).max(64),
   gameVersion: z.string().min(1).max(40),
@@ -96,7 +132,8 @@ export const DisciplineCreateSchema = z.object({
   presence: Presence.default('online'),
   regions: z.array(z.string().max(60)).max(30).default([]),
 });
-export const DisciplineUpdateSchema = DisciplineCreateSchema.omit({ gameId: true }).partial().extend({ expectedVersion: z.number().int() });
+export const DisciplineCreateSchema = DisciplineFields.superRefine(checkDisciplineConfig);
+export const DisciplineUpdateSchema = patchOf(DisciplineFields.omit({ gameId: true })).extend({ expectedVersion: z.number().int() }).superRefine(checkDisciplineConfig);
 
 export const StageLinkSchema = z.object({
   fromStageId: z.string().nullable(),
@@ -104,6 +141,8 @@ export const StageLinkSchema = z.object({
   slots: z.number().int().min(1).max(10000),
   points: z.enum(['carry', 'reset', 'factor']),
   factor: z.number().min(0).max(10).nullable().default(null),
+}).superRefine((l, ctx) => {
+  if (l.points === 'factor' && l.factor === null) ctx.addIssue({ code: 'custom', path: ['factor'], message: 'factor links need a factor', params: { rule: 'required' } });
 });
 export const StageCreateSchema = z.object({
   name: z.string().min(1).max(120),
@@ -122,7 +161,7 @@ export const SeasonCreateSchema = z.object({
   to: Instant,
   pointsPolicy: z.string().min(1).max(2000),
   nextEventQuotas: z.array(z.object({ targetEventId: z.string(), slots: z.number().int().min(1).max(10000) })).max(20).default([]),
-});
+}).superRefine((v, ctx) => order(ctx, v.from, v.to, 'to', 'endsAfterStart'));
 export const QualificationSlotCreateSchema = z.object({
   targetStageId: z.string().nullable().default(null),
   source: z.object({ kind: z.enum(['stage', 'event', 'invite', 'season']), ref: z.string().min(1), rank: z.number().int().min(1).nullable().default(null) }),

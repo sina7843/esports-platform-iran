@@ -7,6 +7,7 @@ import { esp07 } from '../api/esp07';
 import { toClientError } from '../errors';
 import { t, type MessageKey } from '../i18n';
 import { can } from '../session';
+import { dateToIso } from '../validators';
 
 /**
  * Spec docs/redesign/03-specs/admin-reports.md — ADM-011 reports for a Tehran-time date range, open obligations always
@@ -24,8 +25,13 @@ const range = ref({ from: '', to: '' });
 const busy = ref(false);
 const failure = ref<ApiClientError | null>(null);
 
+// mirror of GET /admin/reports: both days valid, from not after to, not in the future
+const tried = ref(false);
+const fromErr = computed(() => (!tried.value ? undefined : !from.value || !dateToIso(from.value) ? t('fv.date') : from.value > (to.value ?? today) ? t('fv.dateOrder') : undefined));
+const toErr = computed(() => (!tried.value ? undefined : !to.value || !dateToIso(to.value) ? t('fv.date') : to.value > today ? t('fv.max', { n: today }) : undefined));
 async function run() {
-  if (!from.value || !to.value) return;
+  tried.value = true;
+  if (busy.value || !from.value || !to.value || !dateToIso(from.value) || !dateToIso(to.value) || from.value > to.value || to.value > today) return;
   busy.value = true;
   failure.value = null;
   try {
@@ -83,8 +89,8 @@ onMounted(async () => {
       <QPageHeader compact :title="t('a7.reports.title')" :description="t('a7.reports.lead')" :breadcrumb="can('platform.settings') ? [{ label: t('shell.platform_admin'), href: '/admin' }, { label: t('a7.reports.title') }] : undefined" />
       <QCard>
         <form class="p-admin-reports-form" @submit.prevent="run">
-          <QDateField id="rp-f" v-model="from" :label="t('a7.reports.from')" :max="to ?? today" />
-          <QDateField id="rp-t" v-model="to" :label="t('a7.reports.to')" :max="today" />
+          <QDateField id="rp-f" v-model="from" :label="t('a7.reports.from')" :max="to ?? today" :error="fromErr" />
+          <QDateField id="rp-t" v-model="to" :label="t('a7.reports.to')" :max="today" :error="toErr" />
           <QButton variant="primary" type="submit" icon="chart" :loading="busy">{{ t('a7.reports.run') }}</QButton>
         </form>
         <div class="p-admin-reports-quick">

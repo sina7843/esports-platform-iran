@@ -36,6 +36,7 @@ async function lookup() {
   const v = code.value;
   err.value = validate(v);
   if (err.value) { res.value = null; return; }
+  if (busy.value) return;
   if (route.params['code'] !== v) void router.replace(`/verify/${v}`);
   busy.value = true;
   failure.value = null;

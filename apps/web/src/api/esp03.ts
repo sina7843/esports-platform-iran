@@ -38,7 +38,7 @@ export interface Order {
   payments: { id: string; state: string; amountRial: number; manual: boolean; refundedRial: number; verifiedAt: string | null }[];
 }
 export interface ManageView {
-  event: { id: string; name: string; slug: string; state: string; visibility: string; startsAt: string | null; organizerOrgId: string; config: Obj & { linkToken: string | null; prizes: unknown[]; posterFileId: string | null; affiliation?: { kind: string; body: string; state: string; note: string | null } | null }; version: number };
+  event: { id: string; name: string; slug: string; state: string; visibility: string; startsAt: string | null; endsAt: string | null; organizerOrgId: string; config: Obj & { linkToken: string | null; prizes: unknown[]; posterFileId: string | null; affiliation?: { kind: string; body: string; state: string; note: string | null } | null }; version: number };
   disciplines: { id: string; name: string; gameId: string; gameVersion: string; platform: string; mode: string; config: Obj & { capacity: number; feeRial: number; participantKind: string }; rulesFrozen: boolean; version: number }[];
   stages: { id: string; disciplineId: string; name: string; order: number; format: string; state: string; presence: string; dependsOnStageIds: string[]; links: { fromStageId: string | null; kind: string; slots: number; points: string; factor: number | null }[]; startException: Obj | null }[];
   publishCheck: { ok: boolean; problems: { code: string; message: string; ref: string | null }[] };

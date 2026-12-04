@@ -85,10 +85,7 @@ test('captain creates a team with a Persian name and lands on its public page', 
   await expect(page).toHaveURL(new RegExp(`/teams/${teamId}$`));
 });
 
-// BUG: /account/profile never renders the edit form. ProfileView.vue:25 calls structuredClone() on the
-// reactive Proxy from useLoad (DataCloneError: #<Object> could not be cloned), so `form` stays null and the
-// page shows only its data-state placeholder. Fix: structuredClone(toRaw(p)) (or JSON round-trip). Un-skip after fixing.
-test.skip('player views and can edit own profile', async ({ page }) => {
+test('player views and can edit own profile', async ({ page }) => {
   await loginAs(page, 'player', '/account/profile');
   await expectRtl(page);
   await expect(page.getByRole('heading', { level: 1, name: 'پروفایل من' })).toBeVisible();

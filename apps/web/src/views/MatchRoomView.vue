@@ -9,6 +9,7 @@ import { esp05 as esp05Api } from '../api/esp05';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { secondsLeft, watchChannels } from '../live';
+import { compact, fileProblem, intError, textError, toInt } from '../validators';
 /**
  * ROOM-001..004, CFG-003/004, RUN-001..006: the match room. Spectators see the public part only (state, sides,
  * schedule, selection progress, safe timeline). The two sides and officials additionally get readiness, the server-timed
@@ -62,7 +63,10 @@ watch(id, () => {
   stopWatch = watchChannels([`match:${id.value}`, `match:${id.value}:room`], () => void load());
 });
 
+const busy = ref(false);
 async function act(fn: () => Promise<unknown>, msg = '✓') {
+  if (busy.value) return;
+  busy.value = true;
   failure.value = null;
   notice.value = '';
   try {
@@ -71,8 +75,36 @@ async function act(fn: () => Promise<unknown>, msg = '✓') {
     await load();
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
+// client-side mirror of the match contracts (operations.ts / integrity.ts): errors show after the first submit of each form
+const tried = reactive<Record<string, boolean>>({});
+type Build = () => Record<string, string | undefined>;
+const shown = (key: string, build: Build) => (tried[key] ? compact(build()) : {});
+function guard(key: string, build: Build, fn: () => Promise<unknown>, msg?: string) {
+  tried[key] = true;
+  if (busy.value || Object.keys(compact(build())).length) return;
+  tried[key] = false;
+  return act(fn, msg);
+}
+const EVIDENCE_TYPES = ['image/png', 'image/jpeg', 'application/pdf', 'video/mp4'];
+const EVIDENCE_MAX = 25 * 1024 * 1024; // UPLOAD_MAX_BYTES_PRIVATE
+const vResult: Build = () => {
+  const fp = evidence.value ? fileProblem(evidence.value, EVIDENCE_TYPES, EVIDENCE_MAX) : null;
+  return {
+    winnerSide: result.winnerSide === '0' || result.winnerSide === '1' ? undefined : t('fv.choose'),
+    a: intError(result.a, 0, 1000), b: intError(result.b, 0, 1000),
+    evidence: fp === 'type' ? t('fv.fileType') : fp === 'size' ? t('fv.fileSize') : undefined,
+  };
+};
+const vContest: Build = () => ({ claim: textError(contestClaim.value, 10, 5000) });
+const vPause: Build = () => ({ reason: runForm.reason.trim() ? textError(runForm.reason, 2, 300) : undefined });
+const vDecision: Build = () => ({ reason: textError(runForm.reason, 5, 2000) });
+const vLobby: Build = () => ({ host: textError(runForm.lobbyHost, 1, 200), password: textError(runForm.lobbyPassword, 4, 100) });
+const vCall: Build = () => ({ reason: textError(callReason.value, 3, 500) });
+const vChat: Build = () => ({ text: textError(chat.text, 1, 1000) });
 const pub = computed(() => room.value?.public);
 const priv = computed(() => room.value?.private ?? null);
 const isSide = computed(() => (priv.value?.side ?? -1) >= 0);
@@ -101,9 +133,9 @@ async function loadLobby() {
 }
 // ROOM-003: evidence is uploaded private to this match, then referenced by the submission
 const evidence = ref<File | null>(null);
-const submit = () => act(async () => {
+const submit = () => guard('result', vResult, async () => {
   const ids = evidence.value ? [(await esp03.uploadFile(evidence.value, { visibility: 'private', scopeType: 'match', scopeId: id.value, retentionClass: 'dispute_evidence' })).id] : [];
-  await esp04.submitResult(id.value, { kind: 'win', winnerSide: Number(result.winnerSide), maps: [Number(result.a), Number(result.b)] }, ids);
+  await esp04.submitResult(id.value, { kind: 'win', winnerSide: Number(result.winnerSide), maps: [toInt(result.a)!, toInt(result.b)!] }, ids);
   evidence.value = null;
 }, t('room.submitted'));
 // RES-002 confirmation / contest and AWD-002 lineup presence
@@ -215,9 +247,9 @@ const toggleLineup = (si: number, pid: string, on: boolean | null) => {
                 <QAlert v-if="priv.openCaseId" tone="warning"><RouterLink :to="`/cases/${priv.openCaseId}`">{{ t('room.openCase') }}</RouterLink></QAlert>
                 <div v-else-if="isSide && pub.state === 'provisional'" class="k-stack">
                   <div v-if="otherSubmitted"><QButton variant="green" @click="act(() => esp05.confirm(id), t('room.confirmed'))">{{ t('room.confirm') }}</QButton></div>
-                  <form class="p-room-inline" novalidate @submit.prevent="act(async () => { const c = await esp05.contest(id, contestClaim); contestClaim = ''; return c; }, t('room.contested'))">
-                    <QTextField id="rc-claim" v-model="contestClaim" :label="t('room.contestClaim')" multiline :rows="2" />
-                    <QButton type="submit" variant="danger" icon="gavel" :disabled="contestClaim.trim().length < 10">{{ t('room.contest') }}</QButton>
+                  <form class="p-room-inline" novalidate @submit.prevent="guard('contest', vContest, async () => { const c = await esp05.contest(id, contestClaim.trim()); contestClaim = ''; return c; }, t('room.contested'))">
+                    <QTextField id="rc-claim" v-model="contestClaim" :label="t('room.contestClaim')" multiline :rows="2" :max-length="5000" :error="shown('contest', vContest).claim" />
+                    <QButton type="submit" variant="danger" icon="gavel" :loading="busy">{{ t('room.contest') }}</QButton>
                   </form>
                 </div>
               </section>
@@ -225,12 +257,12 @@ const toggleLineup = (si: number, pid: string, on: boolean | null) => {
               <form v-if="(isSide || official) && (['live', 'paused'].includes(pub.state) || (isSide && pub.state === 'provisional' && !mySubmitted && !priv.openCaseId)) && pub.kind === 'head_to_head'" class="k-stack p-room-block" novalidate @submit.prevent="submit">
                 <h3 class="p-room-h3">{{ t('room.submitResult') }}</h3>
                 <div class="p-room-grid">
-                  <QSelect id="res-w" v-model="result.winnerSide" :label="t('room.winnerSide')" :options="sideOpts" />
-                  <QTextField id="res-a" v-model="result.a" :label="pub.sides[0]?.displayName ?? 'A'" type="number" ltr />
-                  <QTextField id="res-b" v-model="result.b" :label="pub.sides[1]?.displayName ?? 'B'" type="number" ltr />
+                  <QSelect id="res-w" v-model="result.winnerSide" :label="t('room.winnerSide')" :options="sideOpts" :error="shown('result', vResult).winnerSide" />
+                  <QTextField id="res-a" v-model="result.a" :label="pub.sides[0]?.displayName ?? 'A'" input-mode="numeric" ltr :error="shown('result', vResult).a" />
+                  <QTextField id="res-b" v-model="result.b" :label="pub.sides[1]?.displayName ?? 'B'" input-mode="numeric" ltr :error="shown('result', vResult).b" />
                 </div>
-                <QFileUpload id="res-ev" :label="t('room.evidence')" :hint="t('reg.docPrivate')" accept="image/png,image/jpeg,application/pdf,video/mp4" :multiple="false" :files="evidence ? [{ name: evidence.name, size: evidence.size, scanState: 'pending' }] : []" @files="(fs) => (evidence = fs[0] ?? null)" />
-                <div><QButton type="submit">{{ t('room.submit') }}</QButton></div>
+                <QFileUpload id="res-ev" :error="shown('result', vResult).evidence" :label="t('room.evidence')" :hint="t('reg.docPrivate')" accept="image/png,image/jpeg,application/pdf,video/mp4" :multiple="false" :files="evidence ? [{ name: evidence.name, size: evidence.size, scanState: 'pending' }] : []" @files="(fs) => (evidence = fs[0] ?? null)" />
+                <div><QButton type="submit" :loading="busy">{{ t('room.submit') }}</QButton></div>
                 <p class="p-room-muted">{{ t('room.resultHint') }}</p>
               </form>
               <div v-if="isSide && ['live', 'paused'].includes(pub.state)" class="k-row">
@@ -251,20 +283,20 @@ const toggleLineup = (si: number, pid: string, on: boolean | null) => {
                 <QButton v-if="pub.state === 'paused'" icon="play" @click="act(() => esp04.run(id, 'resume'))">{{ t('room.resume') }}</QButton>
                 <QButton v-if="pub.state === 'provisional'" variant="green" @click="act(() => esp04.finalize(id))">{{ t('room.finalize') }}</QButton>
               </div>
-              <form v-if="pub.state === 'live'" class="p-room-grid p-room-block" novalidate @submit.prevent="act(() => esp04.pause(id, { kind: runForm.pauseKind, side: null, reason: runForm.reason || 'official' }))">
+              <form v-if="pub.state === 'live'" class="p-room-grid p-room-block" novalidate @submit.prevent="guard('pause', vPause, () => esp04.pause(id, { kind: runForm.pauseKind, side: null, reason: runForm.reason.trim() || 'official' }))">
                 <QSelect id="rf-pk" v-model="pauseKind" :label="t('room.pauseKind')" :options="[{ value: 'technical', label: t('room.technical') }, { value: 'tactical', label: t('room.tactical') }]" />
-                <QTextField id="rf-pr" v-model="runForm.reason" :label="t('evm.reason')" />
-                <div><QButton type="submit" size="sm" variant="secondary" icon="pause">{{ t('room.pause') }}</QButton></div>
+                <QTextField id="rf-pr" v-model="runForm.reason" :label="t('evm.reason')" :max-length="300" :error="shown('pause', vPause).reason" />
+                <div><QButton type="submit" size="sm" variant="secondary" icon="pause" :loading="busy">{{ t('room.pause') }}</QButton></div>
               </form>
-              <form v-if="['live', 'paused'].includes(pub.state)" class="p-room-grid p-room-block" novalidate @submit.prevent="act(() => esp04.decide(id, runForm.decision, runForm.reason))">
+              <form v-if="['live', 'paused'].includes(pub.state)" class="p-room-grid p-room-block" novalidate @submit.prevent="guard('decision', vDecision, () => esp04.decide(id, runForm.decision, runForm.reason.trim()))">
                 <QSelect id="rf-d" v-model="runForm.decision" :label="t('room.decision')" :options="DECISIONS" />
-                <QTextField id="rf-dr" v-model="runForm.reason" :label="t('evm.reason')" />
-                <div><QButton type="submit" size="sm" variant="secondary" :disabled="runForm.reason.length < 5">{{ t('room.record') }}</QButton></div>
+                <QTextField id="rf-dr" v-model="runForm.reason" :label="t('evm.reason')" :max-length="2000" :error="shown('decision', vDecision).reason" />
+                <div><QButton type="submit" size="sm" variant="secondary" :loading="busy">{{ t('room.record') }}</QButton></div>
               </form>
-              <form class="p-room-grid p-room-block" novalidate @submit.prevent="act(() => esp04.setLobby(id, runForm.lobbyHost, runForm.lobbyPassword))">
-                <QTextField id="rf-lh" v-model="runForm.lobbyHost" :label="t('match.lobbyHost')" ltr />
-                <QTextField id="rf-lp" v-model="runForm.lobbyPassword" :label="t('match.lobbyPassword')" ltr />
-                <div><QButton type="submit" size="sm" variant="secondary" :disabled="!runForm.lobbyHost || runForm.lobbyPassword.length < 4">{{ t('room.setLobby') }}</QButton></div>
+              <form class="p-room-grid p-room-block" novalidate @submit.prevent="guard('lobby', vLobby, () => esp04.setLobby(id, runForm.lobbyHost.trim(), runForm.lobbyPassword.trim()))">
+                <QTextField id="rf-lh" v-model="runForm.lobbyHost" :label="t('match.lobbyHost')" ltr :max-length="200" :error="shown('lobby', vLobby).host" />
+                <QTextField id="rf-lp" v-model="runForm.lobbyPassword" :label="t('match.lobbyPassword')" ltr :max-length="100" :error="shown('lobby', vLobby).password" />
+                <div><QButton type="submit" size="sm" variant="secondary" :loading="busy">{{ t('room.setLobby') }}</QButton></div>
               </form>
             </div>
           </QCard>
@@ -311,9 +343,9 @@ const toggleLineup = (si: number, pid: string, on: boolean | null) => {
             <QCard>
               <div class="k-stack">
                 <h2 class="h4 p-room-p">{{ t('room.callReferee') }}</h2>
-                <form v-if="isSide" class="k-stack" novalidate @submit.prevent="act(async () => { await esp04.callReferee(id, callReason); callReason = ''; }, t('room.called'))">
-                  <QTextField id="call-r" v-model="callReason" :label="t('evm.reason')" />
-                  <div><QButton type="submit" size="sm" variant="secondary" icon="bell" :disabled="callReason.trim().length < 3">{{ t('room.call') }}</QButton></div>
+                <form v-if="isSide" class="k-stack" novalidate @submit.prevent="guard('call', vCall, async () => { await esp04.callReferee(id, callReason.trim()); callReason = ''; }, t('room.called'))">
+                  <QTextField id="call-r" v-model="callReason" :label="t('evm.reason')" :max-length="500" :error="shown('call', vCall).reason" />
+                  <div><QButton type="submit" size="sm" variant="secondary" icon="bell" :loading="busy">{{ t('room.call') }}</QButton></div>
                 </form>
                 <ul v-if="priv.calls.length" class="p-room-list">
                   <li v-for="c in priv.calls" :key="c._id"><bdi>{{ c.reason }}</bdi> <QStatusBadge :state="c.state" />
@@ -325,11 +357,11 @@ const toggleLineup = (si: number, pid: string, on: boolean | null) => {
               <div class="k-stack">
                 <h2 class="h4 p-room-p">{{ t('room.chat') }} ({{ fa(messages.length) }})</h2>
                 <ul class="p-room-chat" aria-live="polite"><li v-for="m in messages" :key="m._id"><span class="p-room-muted">{{ formatJalali(m.at, 'time') }}</span> <bdi>{{ m.text }}</bdi></li></ul>
-                <form class="k-stack" novalidate @submit.prevent="act(async () => { await esp04.send(id, chat.text, chat.channel); chat.text = ''; }, '')">
-                  <QTextField id="chat-text" v-model="chat.text" :label="t('room.message')" hide-label :placeholder="t('room.message')" :max-length="1000" />
+                <form class="k-stack" novalidate @submit.prevent="guard('chat', vChat, async () => { await esp04.send(id, chat.text.trim(), chat.channel); chat.text = ''; }, '')">
+                  <QTextField id="chat-text" v-model="chat.text" :label="t('room.message')" hide-label :placeholder="t('room.message')" :max-length="1000" :error="shown('chat', vChat).text" />
                   <div class="p-room-inline">
                     <QSelect id="chat-ch" v-model="chatChannel" :label="t('room.channel')" hide-label :options="[{ value: 'private', label: t('room.toAll') }, { value: 'officials', label: t('room.toOfficials') }]" />
-                    <QButton type="submit" size="sm" icon="send" :disabled="!chat.text.trim()">{{ t('room.send') }}</QButton>
+                    <QButton type="submit" size="sm" icon="send" :loading="busy">{{ t('room.send') }}</QButton>
                   </div>
                 </form>
               </div>

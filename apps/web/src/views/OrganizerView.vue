@@ -9,6 +9,7 @@ import { stateLabel, t } from '../i18n';
 import { settings } from '../settings';
 import { session } from '../session';
 import { useDataState } from '../useDataState';
+import { compact, textError } from '../validators';
 const failure = ref<ApiClientError | null>(null);
 const notice = ref('');
 // ADM-003: organizer staff edit their page; the server checks organizer.profile.manage in this organization
@@ -23,29 +24,50 @@ async function openEdit() {
     failure.value = toClientError(e);
   }
 }
+// client mirror of OrganizerProfileUpdateSchema / OrganizerRatingSchema
+const saving = ref(false);
+const editTried = ref(false);
+const facilityList = () => edit.facilities.split(/[,،]/).map((x) => x.trim()).filter(Boolean);
+const editErrs = computed(() => (editTried.value ? compact({
+  intro: textError(edit.intro, 0, 4000), venue: textError(edit.venue, 0, 300), venueAddressText: textError(edit.venueAddressText, 0, 500),
+  facilities: facilityList().length > 30 ? t('fv.maxItems', { n: fa(30) }) : facilityList().some((x) => x.length > 80) ? t('fv.maxLen', { n: fa(80) }) : undefined,
+}) : {}));
 async function saveEdit() {
-  if (!o.value) return;
+  editTried.value = true;
+  if (!o.value || saving.value || Object.keys(editErrs.value).length) return;
+  saving.value = true;
   failure.value = null;
   try {
-    await esp02.updateOrganizerProfile(o.value.id, { intro: edit.intro || null, venue: edit.venue || null, venueAddressText: edit.venueAddressText || null, facilities: edit.facilities.split(/[,،]/).map((x) => x.trim()).filter(Boolean), expectedVersion: edit.version });
+    await esp02.updateOrganizerProfile(o.value.id, { intro: edit.intro.trim() || null, venue: edit.venue.trim() || null, venueAddressText: edit.venueAddressText.trim() || null, facilities: facilityList(), expectedVersion: edit.version });
     edit.open = false;
+    editTried.value = false;
     await load();
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    saving.value = false;
   }
 }
 // ADM-010: only an eligible participant of a finished event can rate; the server enforces eligibility
 const rate = reactive({ eventId: '', score: 5, comment: '' });
+const rateTried = ref(false);
+const rating = ref(false);
+const rateErrs = computed(() => (rateTried.value ? compact({ eventId: textError(rate.eventId, 1, 64), comment: textError(rate.comment, 0, 2000) }) : {}));
 async function submitRating() {
-  if (!o.value || !rate.eventId) return;
+  rateTried.value = true;
+  if (!o.value || rating.value || Object.keys(rateErrs.value).length || !(rate.score >= 1 && rate.score <= 5)) return;
+  rating.value = true;
   failure.value = null;
   notice.value = '';
   try {
-    await esp02.rateOrganizer(o.value.id, rate.eventId, rate.score, rate.comment || null);
+    await esp02.rateOrganizer(o.value.id, rate.eventId.trim(), rate.score, rate.comment.trim() || null);
     notice.value = '✓';
+    rateTried.value = false;
     await load();
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    rating.value = false;
   }
 }
 
@@ -89,11 +111,11 @@ const score = computed({ get: () => String(rate.score), set: (v: string) => { ra
           <p v-if="o.intro" class="p-orgp-intro" dir="auto">{{ o.intro }}</p>
           <QCard v-if="edit.open">
             <form class="k-stack" novalidate @submit.prevent="saveEdit">
-              <QTextField id="oe-intro" v-model="edit.intro" :label="t('org.description')" multiline :rows="3" />
-              <QTextField id="oe-venue" v-model="edit.venue" :label="t('org.venue')" />
-              <QTextField id="oe-addr" v-model="edit.venueAddressText" :label="`${t('org.venue')} — ${t('profile.city')}`" multiline :rows="2" />
-              <QTextField id="oe-fac" v-model="edit.facilities" :label="t('org.facilities')" :hint="t('adm.list')" />
-              <div class="k-row"><QButton type="submit" variant="primary">{{ t('mgmt.save') }}</QButton><QButton variant="secondary" @click="edit.open = false">{{ t('op.cancel') }}</QButton></div>
+              <QTextField id="oe-intro" v-model="edit.intro" :label="t('org.description')" multiline :rows="3" :max-length="4000" :error="editErrs.intro" />
+              <QTextField id="oe-venue" v-model="edit.venue" :label="t('org.venue')" :max-length="300" :error="editErrs.venue" />
+              <QTextField id="oe-addr" v-model="edit.venueAddressText" :label="`${t('org.venue')} — ${t('profile.city')}`" multiline :rows="2" :max-length="500" :error="editErrs.venueAddressText" />
+              <QTextField id="oe-fac" v-model="edit.facilities" :label="t('org.facilities')" :hint="t('adm.list')" :error="editErrs.facilities" />
+              <div class="k-row"><QButton type="submit" variant="primary" :loading="saving">{{ t('mgmt.save') }}</QButton><QButton variant="secondary" @click="edit.open = false">{{ t('op.cancel') }}</QButton></div>
             </form>
           </QCard>
           <QSection id="upcoming" small :title="t('org.upcoming')">
@@ -115,10 +137,10 @@ const score = computed({ get: () => String(rate.score), set: (v: string) => { ra
               <p v-else class="p-orgp-muted">{{ t('org.noRating') }}</p>
               <form v-if="session.me" class="k-stack" novalidate @submit.prevent="submitRating">
                 <!-- OPEN-QUESTION(organizer-page): eligible events for rating need an API listing; the event ID is entered -->
-                <QTextField id="r-ev" v-model="rate.eventId" :label="t('adm.eventId')" ltr />
+                <QTextField id="r-ev" v-model="rate.eventId" :label="t('adm.eventId')" ltr required :max-length="64" :error="rateErrs.eventId" />
                 <QSelect id="r-sc" v-model="score" :label="t('adm.score')" :options="[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: fa(n) }))" />
-                <QTextField id="r-cm" v-model="rate.comment" :label="t('adm.comment')" />
-                <div><QButton type="submit" variant="green" icon="star" :disabled="!rate.eventId">{{ t('adm.rate') }}</QButton></div>
+                <QTextField id="r-cm" v-model="rate.comment" :label="t('adm.comment')" :max-length="2000" :error="rateErrs.comment" />
+                <div><QButton type="submit" variant="green" icon="star" :loading="rating">{{ t('adm.rate') }}</QButton></div>
               </form>
             </div>
           </QCard>

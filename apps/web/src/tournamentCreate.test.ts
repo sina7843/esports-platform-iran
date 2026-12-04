@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory } from 'vue-router';
 import { QDateField } from '@esp/ui';
 import OrganizerEventsView from './views/OrganizerEventsView.vue';
+import OrganizerEventView from './views/OrganizerEventView.vue';
 import { createAppRouter } from './router';
 import { resetSession, setMe } from './session';
 
@@ -111,7 +112,7 @@ describe('organizer create-event form', () => {
     const { fetchMock } = backend(() => json(400, { error: { code: 'VALIDATION_FAILED', message: 'request validation failed', requestId: 'r1', details: [{ path: '/slug', message: 'Invalid string' }] } }));
     const { w, router } = await mountView(fetchMock);
     await w.get('#ev-name').setValue('جام');
-    await w.get('#ev-slug').setValue('Bad Slug');
+    await w.get('#ev-slug').setValue('valid-but-rejected');
     await w.get('form').trigger('submit');
     await flushPromises();
     const alert = w.find('.q-alert');
@@ -134,9 +135,7 @@ describe('organizer create-event form', () => {
     w.unmount();
   });
 
-  // BUG: the form has no client-side (and the API no server-side) check that the end is after the start;
-  // the request goes out and the API accepts it. Unskip once a date-order check exists.
-  it.skip('BUG: blocks an end date before the start date', async () => {
+  it('blocks an end date before the start date', async () => {
     const { calls, fetchMock } = backend(() => json(201, { id: 'evt_x' }));
     const { w } = await mountView(fetchMock);
     await w.get('#ev-name').setValue('جام');
@@ -147,6 +146,127 @@ describe('organizer create-event form', () => {
     await w.get('form').trigger('submit');
     await flushPromises();
     expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/api/v1/events'))).toBe(false);
+    expect(w.text()).toContain('زمان پایان باید پس از زمان شروع باشد.');
+    w.unmount();
+  });
+
+  it('blocks an invalid slug, an out-of-range refund percent and a non-numeric prize without calling the API', async () => {
+    const { calls, fetchMock } = backend(() => json(201, { id: 'evt_x' }));
+    const { w } = await mountView(fetchMock);
+    await w.get('#ev-name').setValue('جام');
+    await w.get('#ev-slug').setValue('Bad Slug');
+    await w.get('#ev-rt').setValue('متن بازپرداخت');
+    await w.get('#ev-rb').setValue('150');
+    await w.get('#ev-pt').setValue('قهرمان');
+    await w.get('#ev-pr').setValue('abc');
+    await w.get('form').trigger('submit');
+    await flushPromises();
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+    for (const id of ['#ev-slug', '#ev-rb', '#ev-pr']) expect(w.get(id).attributes('aria-invalid')).toBe('true');
+    // fixed values (Persian digits included) go out as numbers
+    await w.get('#ev-slug').setValue('cup');
+    await w.get('#ev-rb').setValue('۱۰۰');
+    await w.get('#ev-pr').setValue('۲۰۰۰');
+    await w.get('form').trigger('submit');
+    await flushPromises();
+    const post = calls.find((c) => c.method === 'POST')!;
+    expect(post.body).toMatchObject({ slug: 'cup', refundPolicy: { beforeDeadlinePercent: 100 }, prizes: [{ amountRial: 2000, kind: 'cash' }] });
+    w.unmount();
+  });
+});
+
+describe('organizer event edit form (EVT-001/005)', () => {
+  const manage = (state: string) => ({
+    event: { id: 'evt_1', name: 'جام', slug: 'cup', state, visibility: 'public', timeZone: 'Asia/Tehran', startsAt: '2026-12-20T14:30:00.000Z', endsAt: '2026-12-21T14:30:00.000Z', organizerOrgId: 'org_a', version: 3,
+      config: { linkToken: null, prizes: [], posterFileId: null, presence: 'online', description: 'قدیم', contact: null, cancellationTerms: 'لغو', disputeTerms: 'اعتراض' } },
+    disciplines: [], stages: [], publishCheck: { ok: false, problems: [] },
+  });
+  async function mountEdit(state: string, patch: () => Response = () => json(200, {})) {
+    const calls: Call[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (method === 'PATCH') return patch();
+      if (url.includes('/events/evt_1/manage')) return json(200, manage(state));
+      return json(200, { items: [] });
+    }));
+    setMe(me([grant('organizer', { type: 'organization', id: 'org_a' })]) as never);
+    const router = createAppRouter(createMemoryHistory());
+    await router.push('/organizer/events/evt_1');
+    await router.isReady();
+    const w = mount(OrganizerEventView, { global: { plugins: [router] }, attachTo: document.body });
+    await flushPromises();
+    const date = (id: string) => w.findAllComponents(QDateField).find((c) => c.props('id') === id)!;
+    const patches = () => calls.filter((c) => c.method === 'PATCH');
+    return { w, date, patches };
+  }
+
+  it('published: competitive fields are disabled with a warning, and the PATCH carries only the changed presentation field', async () => {
+    const { w, date, patches } = await mountEdit('published');
+    expect(w.text()).toContain('شرایط رقابتی پس از انتشار قفل شده‌اند');
+    for (const id of ['#ee-name', '#ee-slug', '#ee-ct', '#ee-dt']) expect(w.get(id).attributes('disabled')).toBeDefined();
+    expect(date('ee-start').props('disabled')).toBe(true);
+    expect(w.get('#ee-desc').attributes('disabled')).toBeUndefined();
+    await w.get('#ee-desc').setValue('توضیح تازه');
+    await w.get('#ee-desc').element.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    await flushPromises();
+    expect(patches()).toHaveLength(1);
+    expect(patches()[0]!.body).toEqual({ description: 'توضیح تازه', expectedVersion: 3 });
+    w.unmount();
+  });
+
+  it('published: a server refusal naming frozen fields is shown in Persian', async () => {
+    const { w } = await mountEdit('published', () => json(412, { error: { code: 'PRECONDITION_FAILED', message: 'published events only allow presentation changes', requestId: 'r', details: { blocked: ['name', 'startsAt'] } } }));
+    await w.get('#ee-contact').setValue('info@example.test');
+    await w.get('#ee-contact').element.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    await flushPromises();
+    expect(w.text()).toContain('این فیلدها پس از انتشار قابل تغییر نیستند: نام، زمان شروع');
+    w.unmount();
+  });
+
+  it('disciplines: published hides add forms behind a notice; in draft an invalid discipline is not sent', async () => {
+    const pub = await mountEdit('published');
+    await pub.w.get('[role=tab][data-key=disciplines]').trigger('click');
+    expect(pub.w.text()).toContain('رشته‌ها و مراحل این رویداد پس از انتشار قفل شده‌اند');
+    expect(pub.w.find('#dc-n').exists()).toBe(false);
+    pub.w.unmount();
+
+    const { w, date } = await mountEdit('draft');
+    await w.get('[role=tab][data-key=disciplines]').trigger('click');
+    await w.get('#dc-n').setValue('انفرادی');
+    await w.get('#dc-g').setValue('game_x');
+    await w.get('#dc-gv').setValue('1.0');
+    await w.get('#dc-m').setValue('5v5');
+    await w.get('#dc-f').setValue('-10');
+    await w.get('#dc-mn').setValue('40'); // above capacity 16
+    date('dc-cl').vm.$emit('update:modelValue', '2026-12-21T18:00:00+03:30'); // after the event start
+    await flushPromises();
+    w.get('#dc-n').element.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    await flushPromises();
+    const calls = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'POST');
+    expect(calls).toHaveLength(0);
+    for (const id of ['#dc-f', '#dc-mn']) expect(w.get(id).attributes('aria-invalid')).toBe('true');
+    expect(w.text()).toContain('ثبت‌نام باید پیش از شروع رویداد بسته شود.');
+    expect(w.text()).toContain('حداقل شرکت‌کننده نمی‌تواند بیشتر از ظرفیت باشد.');
+    w.unmount();
+  });
+
+  it('draft: an end before the stored start is blocked; a valid edit sends only what changed', async () => {
+    const { w, date, patches } = await mountEdit('draft');
+    expect(w.text()).not.toContain('شرایط رقابتی پس از انتشار قفل شده‌اند');
+    date('ee-end').vm.$emit('update:modelValue', '2026-12-19T18:00:00+03:30');
+    await flushPromises();
+    const form = w.get('#ee-name').element.closest('form')!;
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    await flushPromises();
+    expect(patches()).toHaveLength(0);
+    expect(w.text()).toContain('زمان پایان باید پس از زمان شروع باشد.');
+    date('ee-end').vm.$emit('update:modelValue', '2026-12-22T18:00:00+03:30');
+    await w.get('#ee-name').setValue('جام تازه');
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    await flushPromises();
+    expect(patches()[0]!.body).toEqual({ name: 'جام تازه', endsAt: '2026-12-22T14:30:00.000Z', expectedVersion: 3 });
     w.unmount();
   });
 });

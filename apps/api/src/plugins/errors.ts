@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyError } from 'fastify';
 import { DomainError, type ApiError, type ErrorCode } from '@esp/contracts';
+import { ZodError } from 'zod';
 import { hasZodFastifySchemaValidationErrors, isResponseSerializationError } from 'fastify-type-provider-zod';
 
 /**
@@ -19,6 +20,10 @@ export function registerErrorHandling(app: FastifyInstance): void {
     }
     if (hasZodFastifySchemaValidationErrors(err)) {
       return send(400, 'VALIDATION_FAILED', 'request validation failed', err.validation.map((v) => ({ path: v.instancePath, message: v.message })));
+    }
+    if (err instanceof ZodError) {
+      // Input parsed in a handler rather than by the route schema is still the client's fault, not a 500.
+      return send(400, 'VALIDATION_FAILED', 'request validation failed', err.issues.map((i) => ({ path: `/${i.path.join('/')}`, message: i.message })));
     }
     if (isResponseSerializationError(err)) {
       req.log.error({ err }, 'response serialization failed');

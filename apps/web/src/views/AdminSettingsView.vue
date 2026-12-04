@@ -6,6 +6,7 @@ import { esp07 as esp07Api } from '../api/esp07';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useLoad } from '../useLoad';
+import { textError } from '../validators';
 
 /** ADM-001 platform settings (versioned, with reason) and ADM-013 / OPS-006 service health with alerts. */
 const esp07: typeof esp07Api = esp07Api;
@@ -16,7 +17,13 @@ const notice = ref('');
 const draft = reactive<Record<string, string>>({});
 const why = reactive<Record<string, string>>({});
 const current = (key: string) => settings.data.value?.items.find((s) => s._id === key);
+const busy = ref(false);
+// mirror of PUT /admin/settings/:key (reason 5–500; the value is validated per key by the server)
+const whyErr = (k: string) => ((why[k] ?? '').trim() ? textError(why[k], 5, 500) : undefined);
+const saveBlocked = (k: string) => busy.value || !(draft[k] ?? '').trim() || !(why[k] ?? '').trim() || !!textError(why[k], 5, 500);
 async function save(key: string) {
+  if (saveBlocked(key)) return;
+  busy.value = true;
   failure.value = null;
   notice.value = '';
   try {
@@ -26,16 +33,20 @@ async function save(key: string) {
     } catch {
       /* plain text value */
     }
-    await esp07.setSetting(key, value, why[key] ?? '');
+    await esp07.setSetting(key, value, (why[key] ?? '').trim());
     notice.value = t('a7.saved');
     draft[key] = '';
     why[key] = '';
     await settings.load();
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
 async function rotate() {
+  if (busy.value) return;
+  busy.value = true;
   failure.value = null;
   notice.value = '';
   try {
@@ -44,6 +55,8 @@ async function rotate() {
 
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
 const mb = (b: number) => num(b / 1_048_576);
@@ -114,8 +127,8 @@ const healthStatus = (s: string) => (['healthy', 'ok', 'configured', 'available'
               <p class="p-aset-muted">{{ t('a7.settings.current') }}: <bdi class="q-ltr">{{ current(k) ? JSON.stringify(current(k)!.value) : t('a7.settings.default') }}</bdi></p>
               <div class="p-aset-form">
                 <QTextField v-model="draft[k]" :label="t('a7.settings.newValue')" ltr />
-                <QTextField v-model="why[k]" :label="t('a7.reason')" />
-                <QButton size="sm" variant="secondary" :disabled="!(draft[k] ?? '').trim() || (why[k] ?? '').trim().length < 5" @click="save(k)">{{ t('a7.save') }}</QButton>
+                <QTextField v-model="why[k]" :label="t('a7.reason')" :error="whyErr(k)" />
+                <QButton size="sm" variant="secondary" :loading="busy" :disabled="saveBlocked(k)" @click="save(k)">{{ t('a7.save') }}</QButton>
               </div>
               <details v-if="current(k)?.history.length" class="p-aset-more">
                 <summary>{{ t('a7.settings.history') }}</summary>
@@ -127,7 +140,7 @@ const healthStatus = (s: string) => (['healthy', 'ok', 'configured', 'available'
       </QSection>
 
       <QSection id="rotate" small :title="t('a7.settings.rotateTitle')" :description="t('a7.settings.rotateLead')">
-        <div><QButton variant="danger" icon="refresh" @click="rotating = true">{{ t('a7.settings.rotate') }}</QButton></div>
+        <div><QButton variant="danger" icon="refresh" :disabled="busy" @click="rotating = true">{{ t('a7.settings.rotate') }}</QButton></div>
       </QSection>
     </div>
     <QConfirmDialog :require-reason="false"

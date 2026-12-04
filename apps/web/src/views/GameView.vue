@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { GameStates, ReadinessStates } from '@esp/contracts';
+import { GameStateTransitionSchema, GameStates, ReadinessStates, ReadinessUpsertSchema } from '@esp/contracts';
+import { clean, cleanOrNull, compact, contractErrors, isHttpsUrl, toInstant } from '../validators';
 import { QAlert, QBadge, QButton, QCard, QContainer, QDataState, QDateField, QFacts, QPageHeader, QSection, QSelect, QTextField, formatJalali } from '@esp/ui';
 import type { ApiClientError } from '../api/client';
 import { esp02, type Game, type GameModule } from '../api/esp02';
@@ -47,25 +48,53 @@ const facts = computed(() => (game.value ? [
 const failure = ref<ApiClientError | null>(null);
 const tr = reactive({ to: 'under_review', reason: '', referenceUrl: '', reviewedAt: '' });
 const rd = reactive({ version: '', platform: '', mode: '', state: 'ready', evidence: '' });
+const busy = ref(false);
 async function admin(fn: () => Promise<unknown>) {
+  if (busy.value) return;
+  busy.value = true;
   failure.value = null;
   try {
     await fn();
     await load();
   } catch (e) {
     failure.value = toClientError(e);
+  } finally {
+    busy.value = false;
   }
 }
-const transition = () =>
-  admin(() =>
-    esp02.transitionGame(game.value!.id, {
-      to: tr.to,
-      reason: tr.reason,
-      ...(tr.referenceUrl ? { evidence: { referenceUrl: tr.referenceUrl, reviewedAt: new Date(tr.reviewedAt || Date.now()).toISOString(), note: null } } : {}),
-      expectedVersion: game.value!.version,
-    }),
-  );
-const saveReadiness = () => admin(() => esp02.upsertReadiness(game.value!.id, { version: rd.version, platform: rd.platform, mode: rd.mode, state: rd.state, evidence: rd.evidence || null }));
+// mirror of POST /games/:id/transition (reason 1–1000, evidence url + valid review date) and PUT readiness (ReadinessUpsertSchema)
+const trTried = ref(false);
+const rdTried = ref(false);
+const trPayload = () => ({
+  to: tr.to, reason: tr.reason.trim(),
+  ...(clean(tr.referenceUrl) ? { evidence: { referenceUrl: clean(tr.referenceUrl), reviewedAt: toInstant(tr.reviewedAt) ?? new Date().toISOString(), note: null } } : {}),
+  expectedVersion: game.value?.version ?? 0,
+});
+const trErrs = computed(() => {
+  if (!trTried.value) return {} as Record<string, string>;
+  const c = contractErrors(GameStateTransitionSchema, trPayload());
+  return compact({
+    reason: c['reason'], referenceUrl: c['evidence.referenceUrl'] ?? (clean(tr.referenceUrl) && !isHttpsUrl(tr.referenceUrl) ? t('fv.https') : undefined),
+    reviewedAt: tr.reviewedAt && !toInstant(tr.reviewedAt) ? t('fv.date') : undefined,
+    evidence: tr.to === 'ready' && !clean(tr.referenceUrl) ? t('fv.required') : undefined,
+  });
+});
+const rdPayload = () => ({ version: clean(rd.version), platform: rd.platform, mode: rd.mode, state: rd.state, evidence: cleanOrNull(rd.evidence) });
+const rdErrs = computed(() => {
+  if (!rdTried.value) return {} as Record<string, string>;
+  const c = contractErrors(ReadinessUpsertSchema, rdPayload());
+  return compact({ version: c['version'], platform: c['platform'], mode: c['mode'], state: c['state'], evidence: c['evidence'] });
+});
+async function transition() {
+  trTried.value = true;
+  if (busy.value || !game.value || Object.keys(trErrs.value).length) return;
+  await admin(() => esp02.transitionGame(game.value!.id, trPayload()));
+}
+async function saveReadiness() {
+  rdTried.value = true;
+  if (busy.value || !game.value || Object.keys(rdErrs.value).length) return;
+  await admin(() => esp02.upsertReadiness(game.value!.id, rdPayload()));
+}
 </script>
 
 <template>
@@ -127,22 +156,22 @@ const saveReadiness = () => admin(() => esp02.upsertReadiness(game.value!.id, { 
             <form class="k-stack" novalidate @submit.prevent="transition">
               <div class="p-game-form">
                 <QSelect id="gt-to" v-model="tr.to" :label="t('adm.state')" :options="GameStates.map((st) => ({ value: st, label: t(`gstate.${st}` as MessageKey) }))" />
-                <QTextField id="gt-reason" v-model="tr.reason" :label="t('adm.reason')" required />
-                <QTextField id="gt-url" v-model="tr.referenceUrl" :label="t('adm.evidenceUrl')" type="url" ltr />
-                <QDateField id="gt-date" v-model="reviewedDate" :label="t('adm.reviewedAt')" />
+                <QTextField id="gt-reason" v-model="tr.reason" :label="t('adm.reason')" required :error="trErrs.reason" />
+                <QTextField id="gt-url" v-model="tr.referenceUrl" :label="t('adm.evidenceUrl')" type="url" ltr :error="trErrs.referenceUrl ?? trErrs.evidence" />
+                <QDateField id="gt-date" v-model="reviewedDate" :label="t('adm.reviewedAt')" :error="trErrs.reviewedAt" />
               </div>
-              <div><QButton type="submit" variant="secondary" :disabled="!tr.reason">{{ t('adm.transition') }}</QButton></div>
+              <div><QButton type="submit" variant="secondary" :loading="busy">{{ t('adm.transition') }}</QButton></div>
             </form>
             <form class="k-stack" novalidate @submit.prevent="saveReadiness">
               <h3 class="h4 p-game-h">{{ t('adm.readiness') }}</h3>
               <div class="p-game-form">
-                <QTextField id="gr-v" v-model="rd.version" :label="t('adm.version')" ltr />
-                <QSelect id="gr-p" v-model="rd.platform" :label="t('gid.platform')" :options="game.platforms.map((pl) => ({ value: pl, label: pl }))" />
-                <QSelect id="gr-m" v-model="rd.mode" :label="t('games.modes')" :options="game.modes.map((md) => ({ value: md, label: md }))" />
+                <QTextField id="gr-v" v-model="rd.version" :label="t('adm.version')" ltr :error="rdErrs.version" />
+                <QSelect id="gr-p" v-model="rd.platform" :label="t('gid.platform')" :options="game.platforms.map((pl) => ({ value: pl, label: pl }))" :error="rdErrs.platform" />
+                <QSelect id="gr-m" v-model="rd.mode" :label="t('games.modes')" :options="game.modes.map((md) => ({ value: md, label: md }))" :error="rdErrs.mode" />
                 <QSelect id="gr-s" v-model="rd.state" :label="t('adm.state')" :options="ReadinessStates.map((st) => ({ value: st, label: st }))" />
-                <QTextField id="gr-e" v-model="rd.evidence" :label="t('adm.evidenceUrl')" />
+                <QTextField id="gr-e" v-model="rd.evidence" :label="t('adm.evidenceUrl')" :error="rdErrs.evidence" />
               </div>
-              <div><QButton type="submit" variant="secondary" :disabled="!rd.version || !rd.platform || !rd.mode">{{ t('adm.readiness') }}</QButton></div>
+              <div><QButton type="submit" variant="secondary" :loading="busy">{{ t('adm.readiness') }}</QButton></div>
             </form>
           </div>
         </QCard>
