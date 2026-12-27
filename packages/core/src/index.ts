@@ -77,7 +77,7 @@ export { CareerService } from './ranking/career.js';
 export { NewsService, publicPost, describe as describeOutcome, normalizeFa } from './news/news.js';
 export { LiveService, channelOf } from './live/live.js';
 export { BroadcastService } from './live/broadcast.js';
-export { resolveView, projectMatches, isVisible, cutoffOf, maxDelaySeconds, type View } from './live/policy.js';
+export { resolveView, projectMatches, isVisible, cutoffOf, maxDelaySeconds, publishMatchProgress, type View } from './live/policy.js';
 export { registerEsp06Consumers, startEsp06Jobs } from './live/consumers.js';
 export { NotificationService, NOTIFICATION_CATEGORIES, quietWait } from './notifications/notifications.js';
 export { CommunityService, REACTIONS } from './community/community.js';

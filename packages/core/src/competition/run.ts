@@ -4,6 +4,7 @@ import type { MatchDoc } from '../db/collections.js';
 import type { IncidentDoc, MatchEventDoc } from '../db/collections-esp04.js';
 import { applyTransition } from '../domain/transition.js';
 import { newId } from '../ids.js';
+import { publishEventNews, publishMatchProgress } from '../live/policy.js';
 import { RoomService } from './room.js';
 import { ScheduleService } from './schedule.js';
 import { StructureService } from './structure.js';
@@ -33,7 +34,7 @@ export class RunService {
   private async log(m: MatchDoc, type: string, side: number | null, detail: Record<string, unknown>, by: string, publicText: string | null): Promise<MatchEventDoc> {
     const e = await this.room.event(m, type, side, detail, by, publicText);
     await this.c.matchEvents.insertOne(e);
-    await this.ct.realtime.publish({ channel: `match:${m._id}`, type: `run.${type}`, audience: { kind: 'public' }, payload: { matchId: m._id, at: e.at, text: publicText } });
+    await publishMatchProgress(this.ct, m, `run.${type}`, { matchId: m._id, at: e.at, text: publicText });
     return e;
   }
   private async official(m: MatchDoc, actor: string, requestId: string) {
@@ -202,7 +203,7 @@ export class RunService {
     }
     const doc: IncidentDoc = { _id: newId('inc'), eventId, kind: input.kind, scope: { disciplineIds: input.disciplineIds, matchIds: [...paused, ...affected.map((m) => m._id)] }, publicNotice: input.publicNotice, internalNote: input.internalNote, state: 'active', pausedMatchIds: paused, proposalId, openedBy: actor, openedAt: iso(), resolvedAt: null };
     await this.c.incidents.insertOne(doc);
-    await this.ct.realtime.publish({ channel: `event:${eventId}:public`, type: 'incident.opened', audience: { kind: 'public' }, payload: { id: doc._id, kind: doc.kind, notice: doc.publicNotice } });
+    await publishEventNews(this.ct, eventId, 'incident.opened', { id: doc._id, kind: doc.kind, notice: doc.publicNotice });
     await this.ct.audit.append({ actorPrincipalId: actor, action: 'incident.open', target: { type: 'event', id: eventId }, scope: { type: 'event', id: eventId }, outcome: 'success', details: { kind: input.kind, paused: paused.length, proposalId }, requestId });
     return doc;
   }
@@ -223,7 +224,7 @@ export class RunService {
     }
     const r = await this.c.incidents.findOneAndUpdate({ _id: incidentId, state: 'active' }, { $set: { state: 'resolved', resolvedAt: iso(), internalNote: [inc.internalNote, note].filter(Boolean).join(' | ') } }, { returnDocument: 'after' });
     if (!r) throw new DomainError('ILLEGAL_TRANSITION', 'incident already resolved');
-    await this.ct.realtime.publish({ channel: `event:${inc.eventId}:public`, type: 'incident.resolved', audience: { kind: 'public' }, payload: { id: incidentId } });
+    await publishEventNews(this.ct, inc.eventId, 'incident.resolved', { id: incidentId });
     return r;
   }
 

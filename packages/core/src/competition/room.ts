@@ -4,6 +4,7 @@ import type { MatchDoc } from '../db/collections.js';
 import type { MatchMessageDoc, RefereeCallDoc } from '../db/collections-esp04.js';
 import { applyTransition } from '../domain/transition.js';
 import { newId } from '../ids.js';
+import { publishMatchProgress } from '../live/policy.js';
 
 const iso = () => new Date().toISOString();
 const LOBBY_STATES = ['ready', 'pre_game_selection', 'live', 'paused'];
@@ -107,7 +108,7 @@ export class RoomService {
       const countdown = m.rulesSnapshot?.clauses.find((c) => c.key === 'match.countdown_seconds')?.value;
       out = (await applyTransition(matchMachine, this.c.matches, r._id, { transition: 'mark_ready', expectedVersion: r.version, actorRoles: ['system'] }, { 'room.countdownTo': typeof countdown === 'number' ? new Date(Date.now() + countdown * 1000).toISOString() : null } as Partial<MatchDoc>)).doc;
     }
-    await this.ct.realtime.publish({ channel: `match:${m._id}`, type: 'room.ready', audience: { kind: 'public' }, payload: { matchId: m._id, state: out.state, readySides: (out.room?.ready ?? []).map((x) => x.side), countdownTo: out.room?.countdownTo ?? null } });
+    await publishMatchProgress(this.ct, m, 'room.ready', { matchId: m._id, state: out.state, readySides: (out.room?.ready ?? []).map((x) => x.side), countdownTo: out.room?.countdownTo ?? null });
     void requestId;
     return out;
   }

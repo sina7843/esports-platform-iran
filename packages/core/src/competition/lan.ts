@@ -3,6 +3,7 @@ import { DomainError, type Scope } from '@esp/contracts';
 import type { Container } from '../container.js';
 import type { AccessCredentialDoc, AdmissionDoc, EquipmentDoc, OfflineImportDoc, PersonalEquipmentDoc, StationDoc, VenueDoc } from '../db/collections-esp04.js';
 import { newId } from '../ids.js';
+import { publishEventNews } from '../live/policy.js';
 import { parseCsv } from '../files/csv.js';
 import { CommerceService } from '../finance/commerce.js';
 import { MatchResultService } from './results.js';
@@ -220,7 +221,7 @@ export class LanService {
     const doc = { _id: matchId, eventId: m.eventId, stationIds: m.resources?.stationId ? [m.resources.stationId] : [], state: 'called' as const, calledAt: iso(), by: actor };
     await this.c.callups.updateOne({ _id: matchId }, { $set: doc }, { upsert: true });
     if (m.principalIds?.length) await this.ct.realtime.publish({ channel: 'notifications', type: 'lan.callup', audience: { kind: 'principals', principalIds: m.principalIds }, payload: { matchId } });
-    await this.ct.realtime.publish({ channel: `event:${m.eventId}:public`, type: 'lan.callup', audience: { kind: 'public' }, payload: { matchId } });
+    await publishEventNews(this.ct, m.eventId, 'lan.callup', { matchId });
     return doc;
   }
   async setCallupState(matchId: string, state: 'at_station' | 'ready', actor: string, requestId: string) {

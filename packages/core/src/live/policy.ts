@@ -1,4 +1,6 @@
+import type { ClientSession } from 'mongodb';
 import { DomainError, type Audience } from '@esp/contracts';
+import type { Container } from '../container.js';
 import type { Collections, MatchDoc } from '../db/collections.js';
 import type { MatchOutcome } from '../db/collections-esp04.js';
 
@@ -117,4 +119,25 @@ export async function projectMatches(c: Collections, matches: MatchDoc[], v: Vie
 export async function liveAudience(c: Collections, eventId: string): Promise<Audience> {
   const e = await c.events.findOne({ _id: eventId }, { projection: { visibility: 1 } });
   return e?.visibility === 'public' ? { kind: 'public' } : { kind: 'scope', scope: { type: 'event', id: eventId }, permission: 'event.read_private' };
+}
+
+type Publisher = Pick<Container, 'c' | 'realtime'>;
+
+/** Schedule, call-up, draw and incident news of one event. Nothing here is result-bearing, so no stream delay applies. */
+export async function publishEventNews(ct: Publisher, eventId: string, type: string, payload: Record<string, unknown>): Promise<void> {
+  await ct.realtime.publish({ channel: `event:${eventId}:public`, type, audience: await liveAudience(ct.c, eventId), payload });
+}
+
+/**
+ * Progress of one match. Spectators get it on `match:ID` with the event's audience and after its longest stream delay;
+ * every type waits equally, so seq order on the channel stays the reveal order. When that hides anything, the players
+ * and officials also get it at once on `match:ID:room`.
+ */
+export async function publishMatchProgress(ct: Publisher, m: MatchDoc, type: string, payload: Record<string, unknown>, session?: ClientSession): Promise<void> {
+  const [audience, delay] = await Promise.all([liveAudience(ct.c, m.eventId), maxDelaySeconds(ct.c, m.eventId)]);
+  await ct.realtime.publish({ channel: `match:${m._id}`, type, audience, payload, ...(delay ? { visibleAt: visibleAtFor(new Date().toISOString(), delay) } : {}) }, session);
+  if (audience.kind === 'public' && !delay) return;
+  const room = { channel: `match:${m._id}:room`, type, payload };
+  if (m.principalIds?.length) await ct.realtime.publish({ ...room, audience: { kind: 'principals', principalIds: m.principalIds } }, session);
+  await ct.realtime.publish({ ...room, audience: { kind: 'scope', scope: { type: 'match', id: m._id }, permission: 'match.read_private' } }, session);
 }
