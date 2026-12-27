@@ -35,6 +35,9 @@ export interface CredentialDoc {
   emailHistory: Array<{ email: string; from: string; to: string | null }>;
   failedLogins: number;
   lockedUntil: string | null;
+  /** The second factor locks on its own: failed passwords never block step-up. */
+  mfaFailures?: number;
+  mfaLockedUntil?: string | null;
   updatedAt: string;
   version: number;
 }
