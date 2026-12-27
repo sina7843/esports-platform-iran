@@ -2,6 +2,8 @@ name: ci
 on:
   push:
   pull_request:
+permissions:
+  contents: read
 jobs:
   check:
     # MongoDB 8.0 cannot start on kernels 6.19–7.0.13 (SERVER-121912).
@@ -19,6 +21,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --prod
       - name: Start MongoDB replica set
         shell: bash
         run: |
