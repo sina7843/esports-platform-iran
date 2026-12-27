@@ -24,7 +24,7 @@
   },
   "dependencies": {
     "@esp/contracts": "workspace:*",
-    "mongodb": "7.7.0",
+    "mongodb": "7.10.1",
     "pino": "10.4.0",
     "zod": "4.6.7"
   },
