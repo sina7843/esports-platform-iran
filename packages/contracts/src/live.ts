@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { HttpUrlSchema } from './identity.js';
 import { UtcInstantSchema } from './time.js';
 
 /** ESP-06 request contracts: live centre, news/newsroom, broadcast/overlays, community, notifications, search. */
@@ -26,14 +27,14 @@ export const PostCreateSchema = z.object({
   title: z.string().max(200).default(''),
   body: z.string().max(20_000).default(''),
   quote: z.object({ text: z.string().min(1).max(1000), speaker: z.string().min(1).max(120) }).nullable().optional(),
-  link: z.object({ url: z.string().url().max(500), label: z.string().max(200) }).nullable().optional(),
+  link: z.object({ url: HttpUrlSchema.max(500), label: z.string().max(200) }).nullable().optional(),
   relations: z.object({ matchId: Id.nullable().optional(), stageId: Id.nullable().optional(), disciplineId: Id.nullable().optional(), teamIds: z.array(Id).max(10).optional(), principalIds: z.array(Id).max(20).optional(), participationIds: z.array(Id).max(20).optional() }).optional(),
   occurredAt: UtcInstantSchema.nullable().optional(),
   official: z.boolean().optional(),
   spoiler: z.boolean().optional(),
   category: z.string().max(40).optional(),
   tags: z.array(z.string().max(40)).max(10).optional(),
-  seo: z.object({ title: z.string().max(70).nullable().optional(), description: z.string().max(170).nullable().optional(), canonical: z.string().url().max(500).nullable().optional() }).optional(),
+  seo: z.object({ title: z.string().max(70).nullable().optional(), description: z.string().max(170).nullable().optional(), canonical: HttpUrlSchema.max(500).nullable().optional() }).optional(),
 });
 export const PostEditSchema = z.object({ title: z.string().max(200).optional(), body: z.string().max(20_000).optional(), reason: z.string().max(500).default(''), expectedVersion: z.number().int().min(0) });
 export const PostVersionSchema = z.object({ expectedVersion: z.number().int().min(0) });
@@ -59,7 +60,7 @@ export const StreamSchema = z.object({
 });
 export const StreamUpdateSchema = z.object({ status: z.enum(['scheduled', 'live', 'offline', 'ended']).optional(), nextProgramme: z.object({ title: z.string().max(120), at: UtcInstantSchema }).nullable().optional(), delaySeconds: z.number().int().min(0).max(3600).optional(), label: z.string().max(80).optional(), expectedVersion: z.number().int().min(0) });
 export const CrewSchema = z.object({ principalId: Id, role: z.enum(['commentator', 'analyst', 'observer', 'producer']), matchId: Id.nullable().default(null), streamId: Id.nullable().default(null) });
-export const MediaItemSchema = z.object({ kind: z.enum(['vod', 'highlight', 'interview']), title: z.string().min(2).max(200), url: z.string().url().max(500).nullable().default(null), fileId: Id.nullable().default(null), matchId: Id.nullable().default(null), streamId: Id.nullable().default(null), offsetSeconds: z.number().int().min(0).nullable().default(null), occurredAt: UtcInstantSchema.nullable().default(null), spoiler: z.boolean().default(true) });
+export const MediaItemSchema = z.object({ kind: z.enum(['vod', 'highlight', 'interview']), title: z.string().min(2).max(200), url: HttpUrlSchema.max(500).nullable().default(null), fileId: Id.nullable().default(null), matchId: Id.nullable().default(null), streamId: Id.nullable().default(null), offsetSeconds: z.number().int().min(0).nullable().default(null), occurredAt: UtcInstantSchema.nullable().default(null), spoiler: z.boolean().default(true) });
 export const OverlaySchema = z.object({ streamId: Id.nullable().default(null), mode: z.enum(['synced', 'latest']), widgets: z.array(z.enum(['scoreboard', 'lineup', 'bracket', 'veto', 'sponsor', 'logo'])).min(1).max(6), matchId: Id.nullable().default(null), label: z.string().min(1).max(80), hours: z.number().int().min(1).max(168) });
 
 export const ReactSchema = z.object({ emoji: z.string().max(8).nullable() });

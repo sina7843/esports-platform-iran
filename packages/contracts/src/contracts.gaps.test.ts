@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { IranMobileSchema, normalizeIranMobile, OtpVerifySchema, EmailSchema, NicknameSchema, ProfileUpdateSchema, AccountReviewDecisionSchema, GameIdentityUpdateSchema, BadgeIssueSchema, PlayerSearchQuerySchema } from './identity.js';
+import { IranMobileSchema, LinkSchema, normalizeIranMobile, OtpVerifySchema, EmailSchema, NicknameSchema, ProfileUpdateSchema, AccountReviewDecisionSchema, GameIdentityUpdateSchema, BadgeIssueSchema, PlayerSearchQuerySchema } from './identity.js';
 import { RialSchema, rial, rialToToman, tomanToRial, formatToman, groupThousands, toLocaleDigits } from './money.js';
 import { UtcInstantSchema, TimeZoneSchema, normalizeDigits, zonedWallTimeToUtc, toJalaliParts, formatInstant } from './time.js';
 import { PageQuerySchema, encodeCursor, decodeCursor } from './pagination.js';
@@ -312,5 +312,9 @@ describe('state machines and acl consistency', () => {
     const declared = new Set<string>(Permissions);
     for (const r of Roles) for (const p of rolePermissions[r]) expect(declared.has(p), `${r}:${p}`).toBe(true);
     for (const a of SensitiveActions) expect(declared.has(sensitiveActionApproverPermission[a]), a).toBe(true);
+  });
+  it('links other people click are http(s) only', () => {
+    expect(LinkSchema.safeParse({ label: 'site', url: 'https://example.ir/a?b=1' }).success).toBe(true);
+    for (const url of ['javascript:alert(1)', 'data:text/html,<script>1</script>', 'intent://x', 'file:///etc/passwd', 'example.ir']) expect(LinkSchema.safeParse({ label: 'x', url }).success, url).toBe(false);
   });
 });

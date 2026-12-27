@@ -72,7 +72,9 @@ export const NicknameSchema = z
   .max(24)
   .regex(/^[\p{L}\p{N}_.-]+$/u, 'letters, digits, _ . - only');
 
-export const LinkSchema = z.object({ label: z.string().min(1).max(40), url: z.string().url().max(300) });
+/** A link other people will click: `javascript:`, `data:` and app schemes are refused. */
+export const HttpUrlSchema = z.url({ protocol: /^https?$/ });
+export const LinkSchema = z.object({ label: z.string().min(1).max(40), url: HttpUrlSchema.max(300) });
 
 export const GameProfileSchema = z.object({
   gameId: z.string().min(1).max(64),
