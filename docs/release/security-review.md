@@ -14,12 +14,12 @@
 | راز | رازها فقط رمزشده (AES-GCM)، یک‌بار نمایش، پس از نمایش هرگز بازگردانده نمی‌شوند؛ لاگ با redact؛ چرخش با `APP_SECRET_PREVIOUS` | core `esp07.test.ts` (rotation)، identity.test.ts (log redaction) |
 | محدودیت سوءاستفاده | rate-limit سراسری، سهمیه تیکت (۱۰/ساعت)، سهمیه API شریک، سهمیه ارائه‌دهنده، admission control (۵۰۳ به جای OOM) | بار میانی ۵۰۰ rps بدون خطا |
 | حسابرسی | زنجیره هش، حذف/ویرایش ممکن نیست، حسابرسی تلاش‌های رد‌شده، بازبینی زنجیره پس از بازیابی | `ops/backup.test.ts` (audit chain)، `/ops/audit/verify` |
-| سرآیندها | helmet (HSTS/CSP در تولید)، nosniff، `X-Frame-Options: DENY`، `Permissions-Policy`، `Referrer-Policy: no-referrer` | api `esp07.test.ts` |
-| زنجیره تأمین | lockfile پین‌شده، نصب frozen، فهرست مجوزها | `docs/release/license-inventory.md`؛ `pnpm audit` اجرا نشد (نیازمند دسترسی شبکه؛ بخش «محدودیت‌ها») |
+| سرآیندها | helmet برای API (HSTS/CSP در تولید) و `apps/web/nginx.conf` برای وب (CSP و HSTS همیشه)، nosniff، `X-Frame-Options: DENY`، `Permissions-Policy`، `Referrer-Policy: no-referrer` | api `esp07.test.ts` |
+| زنجیره تأمین | lockfile پین‌شده، نصب frozen، فهرست مجوزها | `docs/release/license-inventory.md`؛ `pnpm audit --prod` در CI اجرا می‌شود |
 
 ## محدودیت‌های صادقانه
 - ارزیابی مستقل (SEC-009) انجام نشده؛ آزمون نفوذ پویا (DAST) و fuzzing اجرا نشده است.
-- `pnpm audit` و پایگاه آسیب‌پذیری‌ها در این محیط اجرا نشد؛ باید در CI/محیط دارای دسترسی اجرا و نتیجه ثبت شود.
+- `pnpm audit` در 2026-12-27 بدون آسیب‌پذیری شناخته‌شده بود؛ نتیجهٔ بعدی را CI در هر push ثبت می‌کند.
 - ClamAV واقعی نصب و آزمون نشده؛ فقط پروتکل با stub.
 - محدودیت نرخ و سهمیه در حافظه هر فرایند است (چند replica ⇒ سهمیه هر replica)؛ برای مقیاس افقی باید مخزن مشترک شود.
 - دفاع در برابر DNS-rebinding کامل نیست (بررسی دوباره هنگام ارسال، pin کردن آدرس انجام نشده).

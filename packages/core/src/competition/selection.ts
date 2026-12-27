@@ -3,6 +3,7 @@ import type { Container } from '../container.js';
 import type { MatchDoc } from '../db/collections.js';
 import type { SelectionDoc } from '../db/collections-esp04.js';
 import { applyTransition } from '../domain/transition.js';
+import { publishMatchProgress } from '../live/policy.js';
 
 const iso = () => new Date().toISOString();
 
@@ -94,7 +95,7 @@ export class SelectionService {
       { returnDocument: 'after' },
     );
     if (!r) throw new DomainError('CONFLICT', 'this step was answered concurrently');
-    await this.ct.realtime.publish({ channel: `match:${m._id}`, type: 'selection.updated', audience: { kind: 'public' }, payload: { matchId: m._id, step: r.step, last: { kind, side, value, via }, state: r.state, turnDeadline: r.turnDeadline } });
+    await publishMatchProgress(this.ct, m, 'selection.updated', { matchId: m._id, step: r.step, last: { kind, side, value, via }, state: r.state, turnDeadline: r.turnDeadline });
     await this.autoSteps(m, r);
   }
 

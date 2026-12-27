@@ -62,6 +62,25 @@ describe('configuration guards (SEC-005, OPS-005, D-004)', () => {
     expect(loadConfig({ NODE_ENV: 'development', AUTH_DEV_LOGIN_ENABLED: 'true' }).devLoginEnabled).toBe(false);
     expect(loadConfig({ NODE_ENV: 'development', AUTH_DEV_LOGIN_ENABLED: 'true', AUTH_DEV_CODE: 'abcdefgh' }).devLoginEnabled).toBe(true);
   });
+  it('the text "false" and an empty value switch a flag off; anything unclear is refused', () => {
+    for (const v of ['false', '0', 'no', '']) expect(loadConfig({ AUTH_DEV_LOGIN_ENABLED: v, AUTH_DEV_CODE: 'abcdefgh', TRUST_PROXY: v }), v).toMatchObject({ devLoginEnabled: false, trustProxy: false });
+    expect(loadConfig({ APP_SECRET: '', AUTH_DEV_CODE: '' }).devLoginEnabled).toBe(false); // compose passes unset variables as ''
+    expect(() => loadConfig({ AUTH_DEV_LOGIN_ENABLED: 'maybe' })).toThrow(/AUTH_DEV_LOGIN_ENABLED/);
+  });
+  it('trusts one proxy unless told otherwise, by count or by address', () => {
+    const hops = (env: Record<string, string>) => {
+      const { trustProxy } = loadConfig({ TRUST_PROXY: 'true', ...env });
+      return typeof trustProxy === 'function' ? [0, 1, 2].filter((i) => trustProxy('203.0.113.9', i)).length : trustProxy;
+    };
+    expect(hops({})).toBe(1);
+    expect(hops({ TRUSTED_PROXIES: '2' })).toBe(2);
+    expect(hops({ TRUSTED_PROXIES: '10.0.0.0/8, 192.168.1.4' })).toBe('10.0.0.0/8, 192.168.1.4');
+    for (const v of ['0', 'true', 'nginx']) expect(() => loadConfig({ TRUST_PROXY: 'true', TRUSTED_PROXIES: v }), v).toThrow(/TRUSTED_PROXIES/);
+  });
+  it('session cookies are Secure wherever the site is served over https, not only in production', () => {
+    expect(loadConfig({ PUBLIC_WEB_ORIGIN: 'https://trial.example.ir' }).secureCookies).toBe(true);
+    expect(loadConfig({ PUBLIC_WEB_ORIGIN: 'http://localhost:5173' }).secureCookies).toBe(false);
+  });
 });
 
 describe('transition guard (chapter 15)', () => {

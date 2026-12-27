@@ -17,7 +17,8 @@ export default defineConfig({
   workers: 1,
   timeout: 60_000,
   expect: { timeout: 10_000 },
-  use: { baseURL: WEB_URL, channel, locale: 'fa-IR', timezoneId: 'Asia/Tehran', trace: 'retain-on-failure' },
+  // The footer's eNAMAD seal is the only third-party request; every page load would wait for it (10 s each where it is unreachable).
+  use: { baseURL: WEB_URL, channel, launchOptions: { args: ['--host-resolver-rules=MAP trustseal.enamad.ir ~NOTFOUND'] }, locale: 'fa-IR', timezoneId: 'Asia/Tehran', trace: 'retain-on-failure' },
   webServer: [
     {
       command: 'pnpm exec tsx src/main.ts',

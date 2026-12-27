@@ -98,6 +98,8 @@ export class AccountService {
               emailHistory: [...cred.emailHistory.map((e) => ({ ...e, email: h(e.email) })), ...(cred.email ? [{ email: h(cred.email), from: cred.emailVerifiedAt ?? cred.updatedAt, to: now }] : [])],
               failedLogins: 0,
               lockedUntil: null,
+              mfaFailures: 0,
+              mfaLockedUntil: null,
               updatedAt: now,
             },
             $inc: { version: 1 },

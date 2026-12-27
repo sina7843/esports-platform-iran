@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { patchOf } from './partial.js';
-import { LinkSchema, RecordSources } from './identity.js';
+import { HttpUrlSchema, LinkSchema, RecordSources } from './identity.js';
 
 /** Chapter 5 — organizations, teams (one competitive lineup per game), membership, recruitment, scrims. */
 
-export const SponsorSchema = z.object({ name: z.string().min(1).max(80), url: z.string().url().max(300).nullable().default(null), logoFileId: z.string().nullable().default(null) });
+export const SponsorSchema = z.object({ name: z.string().min(1).max(80), url: HttpUrlSchema.max(300).nullable().default(null), logoFileId: z.string().nullable().default(null) });
 
 export const TeamRoles = ['owner', 'manager', 'captain', 'player', 'substitute', 'coach', 'analyst'] as const;
 export type TeamRole = (typeof TeamRoles)[number];

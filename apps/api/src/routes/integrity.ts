@@ -127,7 +127,7 @@ export function integrityRoutes(app: FastifyInstance, ct: Container): void {
   r.get('/events/:id/corrections', { schema: { tags: ['corrections'], params: Id, response: { 200: Items, ...errors } } }, async (req) => ({ items: plainAll(await corrections.list(req.params.id, me(req), req.id)) }));
 
   // ------------------------------------------------------------------ ranking (RANK-001..008)
-  r.get('/ratings/systems', { schema: { tags: ['ranking'], querystring: z.object({ gameId: z.string().max(64).optional(), drafts: z.coerce.boolean().optional() }), response: { 200: Items, ...errors } } }, async (req) => {
+  r.get('/ratings/systems', { schema: { tags: ['ranking'], querystring: z.object({ gameId: z.string().max(64).optional(), drafts: z.stringbool().optional() }), response: { 200: Items, ...errors } } }, async (req) => {
     const drafts = !!req.query.drafts && !!req.auth && (await ct.acl.can(req.auth.principal._id, 'ranking.manage', { type: 'site', id: 'site' }));
     return { items: (await ratings.list({ gameId: req.query.gameId, includeDrafts: drafts })).map((s) => plain(ratings.publicSystem(s))) };
   });

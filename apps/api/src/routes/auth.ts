@@ -32,7 +32,7 @@ export function authRoutes(app: FastifyInstance, container: Container): void {
       if (!principal) throw new DomainError('UNAUTHENTICATED', 'unknown principal');
       const { token, session } = await container.sessions.create(principal._id, { userAgent: req.headers['user-agent'] ?? null, ip: req.ip });
       await container.audit.append({ actorPrincipalId: principal._id, action: 'auth.dev_session', target: { type: 'session', id: session._id }, scope: { type: 'site', id: 'site' }, outcome: 'success', requestId: req.id });
-      setSessionCookie(reply, token, container.config.isProduction, container.config.SESSION_TTL_HOURS * 3600);
+      setSessionCookie(reply, token, container.config.secureCookies, container.config.SESSION_TTL_HOURS * 3600);
       return me(principal._id, session);
     });
   }

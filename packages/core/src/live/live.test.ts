@@ -114,6 +114,40 @@ describe('anti-spoiler publication policy (CAST-005/006/007, AC-16)', () => {
   });
 });
 
+describe('match and event channels follow the event (CAST-005/006, EVT-004)', () => {
+  const anon = { principalId: null, sessionId: null };
+  const viewer = async (principalId: string) => ({ principalId, sessionId: (await t.sessions.create(principalId)).session._id });
+  const types = async (v: { principalId: string | null; sessionId: string | null }, after: number, channel: string) => (await t.realtime.poll(v, after, [channel], 200)).events.map((e) => e.type);
+
+  it('match progress reaches spectators only after the stream delay, the players at once', async () => {
+    const fx = await se4();
+    const [s1] = await scheduled(fx.stageIds[0]!);
+    const before = await t.realtime.currentCursor();
+    const T0 = Date.now();
+    await play(s1!);
+    expect(await types(anon, before, `match:${s1!._id}`)).toEqual([]);
+    expect(await types(anon, before, `match:${s1!._id}:room`)).toEqual([]);
+    expect(await types(await viewer(s1!.principalIds![0]!), before, `match:${s1!._id}:room`)).toContain('result.final');
+    expect(await types(await viewer(seedIds.organizer), before, `match:${s1!._id}:room`)).toContain('result.final');
+    at(T0 + 120_000);
+    expect(await types(anon, before, `match:${s1!._id}`)).toEqual(['result.provisional', 'result.final']);
+  });
+
+  it('a private event publishes nothing to the public; staff still follow it', async () => {
+    const fx = await competition(t, { clauses: [clause('elim.third_place', false)], stages: [{ name: 'SE', format: 'single_elim' }], n: 4 });
+    await t.c.events.updateOne({ _id: fx.eventId }, { $set: { visibility: 'private' } });
+    const before = await t.realtime.currentCursor();
+    await drawAndGenerate(t, fx.stageIds[0]!, { method: 'manual', attributes: Object.fromEntries(fx.participants.map((id, i) => [id, { seed: i + 1 }])) });
+    const [s1] = await scheduled(fx.stageIds[0]!);
+    await play(s1!);
+    const staff = await viewer(seedIds.organizer);
+    expect(await types(anon, before, `event:${fx.eventId}:public`)).toEqual([]);
+    expect(await types(anon, before, `match:${s1!._id}`)).toEqual([]);
+    expect(await types(staff, before, `event:${fx.eventId}:public`)).toContain('draw.published');
+    expect(await types(staff, before, `match:${s1!._id}`)).toContain('result.final');
+  });
+});
+
 describe('automatic posts and corrections (NEWS-005..007, AC-14)', () => {
   it('a match end creates exactly one post even when the event is replayed; a correction marks it and adds one correction post', async () => {
     const fx = await se4();
@@ -136,7 +170,7 @@ describe('automatic posts and corrections (NEWS-005..007, AC-14)', () => {
     // correction of semi 1 (final not started)
     const head = await person('head');
     await new OfficialsService(t).assign({ eventId: fx.eventId, matchId: null, principalId: head, role: 'head_referee' }, seedIds.organizer, rid());
-    const apr = await t.approvals.request({ action: 'match.result.correct', scope: { type: 'match', id: s1!._id }, payload: {}, reason: 'TEST ONLY' }, { principalId: head, requestId: rid() });
+    const apr = await t.approvals.request({ action: 'match.result.correct', scope: { type: 'match', id: s1!._id }, payload: { outcome: win(1) }, reason: 'TEST ONLY' }, { principalId: head, requestId: rid() });
     await t.approvals.decide(apr._id, { decision: 'approve', reason: 'ok', expectedVersion: apr.version }, { principalId: seedIds.admin, requestId: rid() });
     const cor = await new CorrectionService(t).request(s1!._id, win(1), 'TEST ONLY wrong winner', null, apr._id, head, rid());
     expect(cor.state).toBe('applied');

@@ -4,6 +4,7 @@ import type { MatchDoc } from '../db/collections.js';
 import type { MatchOutcome } from '../db/collections-esp04.js';
 import { applyTransition } from '../domain/transition.js';
 import { newId } from '../ids.js';
+import { publishMatchProgress } from '../live/policy.js';
 import { parseDecimal, validatePlacements } from './engine/index.js';
 import { getGameModule } from '../catalog/modules/index.js';
 import type { GameUnitInput } from '../db/collections-esp05.js';
@@ -153,7 +154,7 @@ export class MatchResultService {
       }
     } else throw new DomainError('ILLEGAL_TRANSITION', `results are submitted once the match is live (match is ${m.state})`);
     await this.ct.audit.append({ actorPrincipalId: actor, action: 'competition.result.submit', target: { type: 'match', id: m._id }, scope: { type: 'match', id: m._id }, outcome: 'success', details: { kind: outcome.kind, units: units.length }, requestId });
-    await this.ct.realtime.publish({ channel: `match:${m._id}`, type: 'result.provisional', audience: { kind: 'public' }, payload: { matchId: m._id, state: doc.state } });
+    await publishMatchProgress(this.ct, m, 'result.provisional', { matchId: m._id, state: doc.state });
     return doc;
   }
 
@@ -255,7 +256,7 @@ export class MatchResultService {
       await this.ct.audit.append({ actorPrincipalId: actor, action: 'competition.result.finalize', target: { type: 'match', id: m._id }, scope: { type: 'match', id: m._id }, outcome: 'success', details: { kind: final.kind, reason }, requestId }, session);
       await this.ct.outbox.append({ type: 'competition.match.finalized', aggregate: { type: 'match', id: m._id }, aggregateVersion: doc.version, actor: { principalId: actor, kind: opts.system ? 'system' : 'user' }, payload: { matchId: m._id, stageId: m.stageId, eventId: m.eventId, resultVersion: m.resultVersion + 1 }, correlationId: requestId }, session);
     });
-    await this.ct.realtime.publish({ channel: `match:${m._id}`, type: 'result.final', audience: { kind: 'public' }, payload: { matchId: m._id, state: 'final' } });
+    await publishMatchProgress(this.ct, m, 'result.final', { matchId: m._id, state: 'final' });
     return doc;
   }
 }

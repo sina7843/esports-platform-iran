@@ -3,6 +3,7 @@ import type { Container } from '../container.js';
 import type { MatchDoc } from '../db/collections.js';
 import type { RescheduleRequestDoc, ScheduleConfigDoc, ScheduleProposalDoc } from '../db/collections-esp04.js';
 import { newId } from '../ids.js';
+import { publishEventNews } from '../live/policy.js';
 
 const iso = () => new Date().toISOString();
 const MIN = 60_000;
@@ -151,7 +152,7 @@ export class ScheduleService {
     }
     const principals = [...new Set(ms.flatMap((m) => m.principalIds ?? []))];
     if (principals.length) await this.ct.realtime.publish({ channel: 'notifications', type, audience: { kind: 'principals', principalIds: principals }, payload: { matches: ms.map((m) => ({ id: m._id, scheduledAt: m.scheduledAt, estimated: m.estimated })) } });
-    for (const eventId of new Set(ms.map((m) => m.eventId))) await this.ct.realtime.publish({ channel: `event:${eventId}:public`, type: 'schedule.updated', audience: { kind: 'public' }, payload: { matches: ms.filter((m) => m.eventId === eventId).map((m) => ({ id: m._id, scheduledAt: m.scheduledAt, estimated: m.estimated })) } });
+    for (const eventId of new Set(ms.map((m) => m.eventId))) await publishEventNews(this.ct, eventId, 'schedule.updated', { matches: ms.filter((m) => m.eventId === eventId).map((m) => ({ id: m._id, scheduledAt: m.scheduledAt, estimated: m.estimated })) });
   }
 
   /**

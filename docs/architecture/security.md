@@ -26,7 +26,7 @@ pino با `redact` روی `authorization`, `cookie`, `*.otp`, `*.code`, `*.token
 `loadConfig` در تولید/staging: `APP_SECRET` اجباری، `AUTH_DEV_LOGIN_ENABLED` ممنوع، adapterهای `dev` ممنوع، `TRUST_PROXY` اجباری — نبود هرکدام راه‌اندازی را متوقف می‌کند (هرگز سقوط خودکار به mock). اسرار فقط از محیط؛ عامل کدنویسی `.env` را نمی‌خواند.
 
 ## سخت‌سازی HTTP (SEC-001)
-helmet (CSP در تولید)، CORS فقط برای `PUBLIC_WEB_ORIGIN` با credentials، rate limit (SEC-008 پایه؛ پایش ربات/اسپم و برنامه واکنش در ESP-07)، `X-Content-Type-Options`, `Referrer-Policy`, `nosniff` روی فایل‌ها، body limit. TLS در لبه داخلی (CDN/edge ایرانی) خاتمه می‌یابد و `TRUST_PROXY` IP واقعی را حفظ می‌کند.
+helmet (CSP در تولید)، CORS فقط برای `PUBLIC_WEB_ORIGIN` با credentials، rate limit (SEC-008 پایه؛ پایش ربات/اسپم و برنامه واکنش در ESP-07)، `X-Content-Type-Options`, `Referrer-Policy`, `nosniff` روی فایل‌ها، body limit. TLS در لبه داخلی (CDN/edge ایرانی) خاتمه می‌یابد و `TRUST_PROXY` همراه با `TRUSTED_PROXIES` (تعداد پراکسی یا CIDR) IP واقعی را حفظ می‌کند و مقدار جعلی `X-Forwarded-For` را کنار می‌گذارد. CSP و HSTS صفحه‌ها در `apps/web/nginx.conf` است.
 
 ## سیاست دامنه‌های شبکه (INTG-006, 13.1)
 | مبدأ | مقصد مجاز | یادداشت |

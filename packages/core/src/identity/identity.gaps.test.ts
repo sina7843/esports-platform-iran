@@ -228,6 +228,18 @@ describe('OTP challenges: shadowing, scoping and limits (SEC-002)', () => {
     expect(await code(auth.requestLoginOtp(p, ctx()))).toBe('RATE_LIMITED');
   });
 
+  it('parallel requests cannot slip past the cooldown or the hourly limits', async () => {
+    const burst = async (n: number, phone: () => string, ip: string | null) => (await Promise.all(Array.from({ length: n }, () => code(auth.requestLoginOtp(phone(), ctx(ip)))))).filter((r) => r === 'ok').length;
+    t.config.AUTH_OTP_PHONE_HOURLY = 3;
+    const p = freshPhone();
+    expect(await burst(10, () => p, null)).toBe(3);
+    t.config.AUTH_OTP_IP_HOURLY = 4;
+    expect(await burst(10, freshPhone, '10.77.0.1')).toBe(4);
+    t.config.AUTH_OTP_RESEND_SECONDS = 60;
+    const q = freshPhone();
+    expect(await burst(6, () => q, null)).toBe(1);
+  });
+
   it('a requester without an IP is not subject to the per-IP limit but still to the per-target one', async () => {
     t.config.AUTH_OTP_IP_HOURLY = 1;
     expect(await code(auth.requestLoginOtp(freshPhone(), ctx(null)))).toBe('ok');
@@ -293,6 +305,42 @@ describe('e-mail login, lockout and recovery edges', () => {
     expect(r.session.mfaVerifiedAt).toBeTruthy();
   });
 
+  it('wrong passwords lock password login only: the signed-in owner can still step up', async () => {
+    const pw = 'gap test password 7';
+    const u = await withEmail('gap-split@example.ir', pw);
+    const s = await auth.totpSetup(u.principalId, 'x', ctx());
+    await auth.totpConfirm(u.principalId, u.session._id, totpAt(base32Decode(s.secret)), ctx());
+    for (let i = 0; i < t.config.AUTH_LOGIN_MAX_FAILURES; i++) await code(auth.loginWithEmail('gap-split@example.ir', 'bad pass', undefined, ctx()));
+    expect(await code(auth.loginWithEmail('gap-split@example.ir', pw, s.recoveryCodes[0]!, ctx()))).toBe('UNAUTHENTICATED');
+    expect(await code(auth.stepUp(u.principalId, u.session._id, s.recoveryCodes[1]!, ctx()))).toBe('ok');
+    // guessing the second factor still locks the second factor, on every path
+    for (let i = 0; i < t.config.AUTH_LOGIN_MAX_FAILURES; i++) expect(await code(auth.stepUp(u.principalId, u.session._id, 'not-a-code', ctx()))).toBe('OTP_INVALID');
+    expect(await code(auth.stepUp(u.principalId, u.session._id, s.recoveryCodes[2]!, ctx()))).toBe('RATE_LIMITED');
+    await auth.requestLoginOtp(u.phone, ctx());
+    expect(await code(auth.verifyLoginOtp(u.phone, lastSms(u.phone), ctx(), s.recoveryCodes[2]!))).toBe('RATE_LIMITED');
+  });
+
+  it('phone login and e-mail recovery ask an account with TOTP for it; the same code works for the retry', async () => {
+    const u = await withEmail('gap-otp-mfa@example.ir', 'gap test password 8');
+    const s = await auth.totpSetup(u.principalId, 'x', ctx());
+    await auth.totpConfirm(u.principalId, u.session._id, totpAt(base32Decode(s.secret)), ctx());
+
+    await auth.requestLoginOtp(u.phone, ctx());
+    const c = lastSms(u.phone);
+    const wrong = c === '000000' ? '000001' : '000000';
+    expect(await code(auth.verifyLoginOtp(u.phone, wrong, ctx()))).toBe('OTP_INVALID'); // no hint about TOTP without the right code
+    expect(await code(auth.verifyLoginOtp(u.phone, c, ctx()))).toBe('MFA_REQUIRED');
+    expect(await code(auth.verifyLoginOtp(u.phone, c, ctx(), 'not-a-code'))).toBe('OTP_INVALID');
+    expect((await auth.verifyLoginOtp(u.phone, c, ctx(), s.recoveryCodes[0]!)).session.mfaVerifiedAt).toBeTruthy();
+
+    await auth.requestRecovery('gap-otp-mfa@example.ir', ctx());
+    const r = lastMail('gap-otp-mfa@example.ir');
+    expect(await code(auth.verifyRecovery('gap-otp-mfa@example.ir', r, ctx()))).toBe('MFA_REQUIRED');
+    expect(await t.sessions.resolve(u.token)).not.toBeNull(); // nothing was revoked yet
+    expect((await auth.verifyRecovery('gap-otp-mfa@example.ir', r, ctx(), s.recoveryCodes[1]!)).session.mfaVerifiedAt).toBeTruthy();
+    expect(await t.sessions.resolve(u.token)).toBeNull();
+  });
+
   it('changing a verified e-mail requires recent re-verification', async () => {
     const u = await withEmail('gap-change@example.ir', 'gap test password 5');
     await t.c.sessions.updateOne({ _id: u.session._id }, { $set: { reauthAt: new Date(Date.now() - 3600_000).toISOString() } });
@@ -325,7 +373,7 @@ describe('TOTP lifecycle and MFA gate edges (USR-009)', () => {
     const wrong = totpAt(base32Decode(s1.secret)) === totpAt(base32Decode(s2.secret)) ? null : totpAt(base32Decode(s1.secret));
     if (wrong) {
       expect(await code(auth.totpConfirm(u.principalId, u.session._id, wrong, ctx()))).toBe('OTP_INVALID');
-      expect((await t.c.credentials.findOne({ _id: u.principalId }))!.failedLogins).toBe(1);
+      expect((await t.c.credentials.findOne({ _id: u.principalId }))!.mfaFailures).toBe(1);
     }
     await auth.totpConfirm(u.principalId, u.session._id, totpAt(base32Decode(s2.secret)), ctx());
     expect((await t.c.credentials.findOne({ _id: u.principalId }))!.totp.enabled).toBe(true);

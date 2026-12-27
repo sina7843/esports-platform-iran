@@ -202,7 +202,7 @@ export class CommerceService {
   async settleOrganizer(orgId: string, amountRial: number, approvalId: string, evidenceFileId: string, idempotencyKey: string, actor: string, requestId: string): Promise<string> {
     await this.ct.acl.require(actor, 'finance.payout', SITE_SCOPE, requestId);
     if (await this.c.ledger.findOne({ kind: 'payout', 'refs.idempotencyKey': idempotencyKey })) throw new DomainError('CONFLICT', 'this settlement was already recorded');
-    await this.ct.approvals.consume(approvalId, 'finance.payout', SITE_SCOPE, { principalId: actor, requestId });
+    await this.ct.approvals.consume(approvalId, 'finance.payout', SITE_SCOPE, { organizationId: orgId, amountRial }, { principalId: actor, requestId });
     const f = await this.c.files.findOne({ _id: evidenceFileId });
     if (!f || f.quarantined || f.visibility !== 'private') throw new DomainError('PRECONDITION_FAILED', 'settlement needs clean private evidence');
     return this.ct.dbh.withTransaction(async (session) => {

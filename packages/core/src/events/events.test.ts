@@ -36,7 +36,7 @@ describe('stages (STG-001/003/004/006)', () => {
     expect(b.links[0]).toMatchObject({ points: 'factor', factor: 0.5, slots: 4 });
     expect(await ev.canStartStage(b._id)).toEqual({ ok: false, waitingFor: [a._id], exception: false });
 
-    const appr = await t.approvals.request({ action: 'stage.start_exception', scope: { type: 'event', id: eventId }, payload: {}, reason: 'source delayed by outage' }, { principalId: seedIds.organizer, requestId: rid() });
+    const appr = await t.approvals.request({ action: 'stage.start_exception', scope: { type: 'event', id: eventId }, payload: { stageId: b._id }, reason: 'source delayed by outage' }, { principalId: seedIds.organizer, requestId: rid() });
     await expect(ev.grantStageStartException(b._id, appr._id, 'impact reviewed', seedIds.organizer, rid())).rejects.toBeTruthy();
     await t.approvals.decide(appr._id, { decision: 'approve', reason: 'impact reviewed', expectedVersion: 0 }, { principalId: seedIds.admin, requestId: rid() });
     await expect(ev.grantStageStartException(b._id, appr._id, 'impact reviewed', seedIds.organizerB, rid())).rejects.toMatchObject({ code: 'FORBIDDEN' });

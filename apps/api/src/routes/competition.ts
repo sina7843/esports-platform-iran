@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { DomainError, ErrorResponse, EventStates, MatchStates, PageQuerySchema, decodeCursor, encodeCursor, pageOf, allMachines, eventMachine, matchMachine } from '@esp/contracts';
-import { applyTransition, CommerceService, EventsService, PrizeService, RoomService, type Container, type EventDoc, type MatchDoc } from '@esp/core';
+import { applyTransition, CommerceService, EventsService, PrizeService, publishMatchProgress, RoomService, type Container, type EventDoc, type MatchDoc } from '@esp/core';
 
 /**
  * Competition hierarchy read projections (DATA-001/002) and the status-transition endpoint.
@@ -138,7 +138,7 @@ export function competitionRoutes(app: FastifyInstance, container: Container): v
     const t = eventMachine.transitions.find((x) => x.name === req.body.transition);
     if (t?.secondApproval) {
       if (!req.body.approvalId) throw new DomainError('PRECONDITION_FAILED', 'this transition requires an independent approval', { secondApproval: true });
-      await container.approvals.consume(req.body.approvalId, 'stage.delete_active', scope, { principalId: ctx.principal._id, requestId: req.id });
+      await container.approvals.consume(req.body.approvalId, 'stage.delete_active', scope, { transition: t.name }, { principalId: ctx.principal._id, requestId: req.id });
     }
     const result = await container.dbh.withTransaction(async (session) => {
       const { doc, transition } = await applyTransition(eventMachine, container.c.events, req.params.id, { transition: req.body.transition, expectedVersion: req.body.expectedVersion, actorRoles: roles, ...(req.body.approvalId ? { approvalId: req.body.approvalId } : {}) }, {}, session);
@@ -165,13 +165,13 @@ export function competitionRoutes(app: FastifyInstance, container: Container): v
     const t = matchMachine.transitions.find((x) => x.name === req.body.transition);
     if (t?.secondApproval) {
       if (!req.body.approvalId) throw new DomainError('PRECONDITION_FAILED', 'this transition requires an independent approval', { secondApproval: true });
-      await container.approvals.consume(req.body.approvalId, 'match.result.correct', scope, { principalId: ctx.principal._id, requestId: req.id });
+      await container.approvals.consume(req.body.approvalId, 'match.result.correct', scope, { transition: t.name }, { principalId: ctx.principal._id, requestId: req.id });
     }
     const result = await container.dbh.withTransaction(async (session) => {
       const { doc, transition } = await applyTransition(matchMachine, container.c.matches, req.params.id, { transition: req.body.transition, expectedVersion: req.body.expectedVersion, actorRoles: roles, ...(req.body.approvalId ? { approvalId: req.body.approvalId } : {}) }, {}, session);
       await container.audit.append({ actorPrincipalId: ctx.principal._id, action: `match.${transition.name}`, target: { type: 'match', id: doc._id }, scope, outcome: 'success', details: { to: transition.to, version: doc.version }, requestId: req.id }, session);
       await container.outbox.append({ type: `competition.match.${transition.name}`, aggregate: { type: 'match', id: doc._id }, aggregateVersion: doc.version, actor: { principalId: ctx.principal._id, kind: 'user' }, payload: { state: doc.state, eventId: doc.eventId }, correlationId: req.id }, session);
-      await container.realtime.publish({ channel: `match:${doc._id}`, type: `match.${transition.name}`, audience: { kind: 'public' }, payload: { matchId: doc._id, state: doc.state, version: doc.version } }, session);
+      await publishMatchProgress(container, doc, `match.${transition.name}`, { matchId: doc._id, state: doc.state, version: doc.version }, session);
       return doc;
     });
     return matchOut(result);

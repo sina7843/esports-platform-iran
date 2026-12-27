@@ -38,14 +38,14 @@ export function identityRoutes(app: FastifyInstance, container: Container): void
   const account = new AccountService(container);
 
   const startSession = (reply: Parameters<typeof setSessionCookie>[0], res: LoginResult) => {
-    setSessionCookie(reply, res.token, container.config.isProduction, container.config.SESSION_TTL_HOURS * 3600);
+    setSessionCookie(reply, res.token, container.config.secureCookies, container.config.SESSION_TTL_HOURS * 3600);
     return { isNewAccount: res.isNewAccount, principalId: res.principalId, mfaVerified: !!res.session.mfaVerifiedAt };
   };
 
   // ---- mobile OTP (the same response whether or not the number is registered)
   r.post('/auth/otp/request', { config: strict, schema: { tags: ['auth'], summary: 'Request a login/signup code by SMS', body: OtpRequestSchema, response: { 200: OtpChallengeResponseSchema, ...errs } } }, async (req) => auth.requestLoginOtp(req.body.phone, ctxOf(req)));
 
-  r.post('/auth/otp/verify', { config: strict, schema: { tags: ['auth'], summary: 'Verify the code; creates the account on first login and issues a session', body: OtpVerifySchema, response: { 200: LoginOut, ...errs } } }, async (req, reply) => startSession(reply, await auth.verifyLoginOtp(req.body.phone, req.body.code, ctxOf(req))));
+  r.post('/auth/otp/verify', { config: strict, schema: { tags: ['auth'], summary: 'Verify the code; creates the account on first login and issues a session', body: OtpVerifySchema, response: { 200: LoginOut, ...errs } } }, async (req, reply) => startSession(reply, await auth.verifyLoginOtp(req.body.phone, req.body.code, ctxOf(req), req.body.totpCode)));
 
   // ---- e-mail + password (supplementary)
   r.post('/auth/email/login', { config: strict, schema: { tags: ['auth'], summary: 'Log in with a VERIFIED e-mail and password', body: EmailLoginSchema, response: { 200: LoginOut, ...errs } } }, async (req, reply) => startSession(reply, await auth.loginWithEmail(req.body.email, req.body.password, req.body.totpCode, ctxOf(req))));
@@ -64,7 +64,7 @@ export function identityRoutes(app: FastifyInstance, container: Container): void
   // ---- account recovery by verified e-mail code
   r.post('/auth/recovery/request', { config: strict, schema: { tags: ['auth'], summary: 'Send a recovery code to a verified e-mail (same response for unknown e-mails)', body: RecoveryRequestSchema, response: { 200: OtpChallengeResponseSchema, ...errs } } }, async (req) => auth.requestRecovery(req.body.email, ctxOf(req)));
 
-  r.post('/auth/recovery/verify', { config: strict, schema: { tags: ['auth'], summary: 'Verify the recovery code: new session, all other sessions revoked', body: RecoveryVerifySchema, response: { 200: LoginOut, ...errs } } }, async (req, reply) => startSession(reply, await auth.verifyRecovery(req.body.email, req.body.code, ctxOf(req))));
+  r.post('/auth/recovery/verify', { config: strict, schema: { tags: ['auth'], summary: 'Verify the recovery code: new session, all other sessions revoked', body: RecoveryVerifySchema, response: { 200: LoginOut, ...errs } } }, async (req, reply) => startSession(reply, await auth.verifyRecovery(req.body.email, req.body.code, ctxOf(req), req.body.totpCode)));
 
   // ---- re-verification of the current session
   r.post('/auth/reauth/otp/request', { config: strict, schema: { tags: ['auth'], summary: 'Send a re-verification code to the current phone', response: { 200: OtpChallengeResponseSchema, ...errs } } }, async (req) => {

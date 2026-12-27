@@ -48,6 +48,9 @@ const done = ref(false);
 const resendIn = ref(60);
 const sendError = ref<ApiClientError | null>(null);
 const codeError = ref<'wrong' | 'locked' | null>(null);
+// accounts with an authenticator app: the server asks for it once the SMS code proved right, and that code stays valid
+const askTotp = ref(false);
+const totp = ref('');
 
 const norm = computed(() => normalizeIranMobile(phone.value));
 const phoneErr = computed(() => (touched.value && !norm.value ? (phone.value.trim() ? t('lg.phoneInvalid') : t('lg.phoneEmpty')) : undefined));
@@ -70,6 +73,8 @@ async function send() {
     step.value = 'code';
     code.value = '';
     codeError.value = null;
+    askTotp.value = false;
+    totp.value = '';
   } catch (e) {
     sendError.value = toClientError(e);
   } finally {
@@ -80,15 +85,16 @@ async function send() {
 async function verify(value?: string) {
   const v = value ?? code.value;
   // busy guard: the sixth digit auto-submits (@complete) and Enter must not send a second verify for the same code
-  if (busy.value || !norm.value || v.length < CODE_LENGTH || codeError.value === 'locked') return;
+  if (busy.value || !norm.value || v.length < CODE_LENGTH || codeError.value === 'locked' || (askTotp.value && !totp.value.trim())) return;
   busy.value = true;
   try {
-    await esp02.otpVerify(norm.value, v);
+    await esp02.otpVerify(norm.value, v, askTotp.value ? totp.value.trim() : undefined);
     done.value = true;
     setMe(await api.me());
     await router.replace(safeRedirect(route.query.redirect)); // UX-007: back to the deep link
   } catch (e) {
     const err = toClientError(e);
+    if (err.code === 'MFA_REQUIRED') { askTotp.value = true; return; }
     codeError.value = err.code === 'RATE_LIMITED' ? 'locked' : 'wrong';
     if (err.code === 'NETWORK') { sendError.value = err; step.value = 'phone'; }
   } finally {
@@ -163,7 +169,8 @@ function onCode(v: string | undefined) {
                 :resend-in="resendIn" :resend-text="t('lg.resendIn')" :resend-label="t('lg.resend')" :hint="t('lg.codeHint')"
                 @update:model-value="onCode" @complete="verify" @resend="send"
               />
-              <QButton type="submit" variant="primary" size="lg" block chamfer :loading="busy" :disabled="codeError === 'locked' || code.length < CODE_LENGTH">{{ t('lg.signIn') }}</QButton>
+              <QTextField v-if="askTotp" id="otp-totp" v-model="totp" :label="t('lg.totp')" :hint="t('lg.totpHint')" required ltr auto-complete="one-time-code" :max-length="20" />
+              <QButton type="submit" variant="primary" size="lg" block chamfer :loading="busy" :disabled="codeError === 'locked' || code.length < CODE_LENGTH || (askTotp && !totp.trim())">{{ t('lg.signIn') }}</QButton>
             </form>
           </div>
         </QCard>

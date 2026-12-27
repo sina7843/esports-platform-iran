@@ -254,6 +254,17 @@ export const rolePermissions: Record<Role, readonly Permission[]> = {
 };
 
 /**
+ * Roles a holder of `acl.grant` may hand out. Finance and site roles come only from the platform, and an official
+ * never appoints organizers: nobody can use a grant to reach a permission their own role was denied on purpose.
+ */
+const EVENT_STAFF = ['event_operator', 'referee', 'head_referee', 'appeal_authority', 'reporter', 'photographer', 'editor', 'broadcast_crew'] as const satisfies readonly Role[];
+export const grantableRoles: Partial<Record<Role, readonly Role[]>> = {
+  platform_admin: Roles,
+  organizer: ['organizer', ...EVENT_STAFF],
+  head_referee: ['referee', 'event_operator'],
+};
+
+/**
  * Scope inheritance: a grant in a parent scope applies to the listed child scope types ONLY for the
  * listed roles. Everything else stays strictly local. Site-level admin roles do not inherit into
  * event evidence or match lobbies (ACL acceptance criterion: referee of event A must not reach event B).

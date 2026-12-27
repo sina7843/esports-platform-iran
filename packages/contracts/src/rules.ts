@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { HttpUrlSchema } from './identity.js';
 import { patchOf } from './partial.js';
 
 /**
@@ -37,7 +38,7 @@ export const RulesPackageCreateSchema = z.object({
   scope: RulesScopeSchema,
   title: z.string().min(1).max(200),
   version: z.string().min(1).max(40),
-  sourceUrl: z.string().url().max(500).nullable().default(null),
+  sourceUrl: HttpUrlSchema.max(500).nullable().default(null),
   sourceText: z.string().max(200000).nullable().default(null),
   sourcePublishedAt: z.string().nullable().default(null),
   applicability: z.string().max(1000),
@@ -85,7 +86,7 @@ export const AmendmentSchema = z.object({
   impactAssessment: z.string().min(5).max(4000),
   reacceptRequired: z.boolean(),
   clauses: z.array(ClauseSchema).max(500),
-  sourceUrl: z.string().url().max(500).nullable().optional(),
+  sourceUrl: HttpUrlSchema.max(500).nullable().optional(),
   translationFa: RulesPackageCreateSchema.shape.translationFa.optional(),
 });
 

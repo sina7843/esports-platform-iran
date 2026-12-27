@@ -37,7 +37,7 @@ export class OfficialsService {
   }
 
   async assign(input: { eventId: string; matchId: string | null; principalId: string; role: OfficialDoc['role']; overrideReason?: string | null | undefined }, actor: string, requestId: string): Promise<OfficialDoc> {
-    await this.ct.acl.require(actor, 'acl.grant', { type: 'event', id: input.eventId }, requestId);
+    await this.ct.acl.requireGrantable(actor, { principalId: input.principalId, role: input.role as Role, scope: { type: 'event', id: input.eventId } }, requestId);
     const p = await this.c.principals.findOne({ _id: input.principalId, status: 'active' });
     if (!p) throw new DomainError('NOT_FOUND', 'principal not found or inactive');
     let m: MatchDoc | null = null;

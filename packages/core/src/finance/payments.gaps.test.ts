@@ -296,7 +296,8 @@ describe('refunds: idempotency, compensation and retries (FIN-006/004)', () => {
 
 describe('manual payments (FIN-005)', () => {
   async function approvedManual(orderId: string) {
-    const a = await t.approvals.request({ action: 'finance.manual_payment', scope: { type: 'site', id: 'site' }, payload: { orderId }, reason: 'bank transfer' }, { principalId: seedIds.finance, requestId: rid() });
+    const { totalRial: amountRial } = (await t.c.orders.findOne({ _id: orderId }))!;
+    const a = await t.approvals.request({ action: 'finance.manual_payment', scope: { type: 'site', id: 'site' }, payload: { orderId, amountRial }, reason: 'bank transfer' }, { principalId: seedIds.finance, requestId: rid() });
     await t.approvals.decide(a._id, { decision: 'approve', reason: 'checked', expectedVersion: 0 }, { principalId: seedIds.finance2, requestId: rid() });
     return a._id;
   }

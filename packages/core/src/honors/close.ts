@@ -68,7 +68,7 @@ export class EventCloseService {
       if (!b.canClose) throw new DomainError('PRECONDITION_FAILED', 'open cases or corrections block the close (END-006)', { openCases: b.openCases, corrections: b.corrections });
       // closing applies honors, ratings and prize entitlements: an independent second approval (ACL-003)
       if (!approvalId) throw new DomainError('PRECONDITION_FAILED', 'closing an event needs an independent approval', { secondApproval: true });
-      await this.ct.approvals.consume(approvalId, 'event.close', { type: 'event', id: eventId }, { principalId: actor, requestId });
+      await this.ct.approvals.consume(approvalId, 'event.close', { type: 'event', id: eventId }, {}, { principalId: actor, requestId });
       e = await this.ct.dbh.withTransaction(async (session) => {
         const { doc } = await applyTransition(eventMachine, this.c.events, e._id, { transition: 'close', expectedVersion, actorRoles: roles, approvalId }, {}, session);
         await this.ct.audit.append({ actorPrincipalId: actor, action: 'event.close', target: { type: 'event', id: e._id }, scope: { type: 'event', id: e._id }, outcome: 'success', details: { openObligationsRial: b.openObligationsRial }, requestId }, session);

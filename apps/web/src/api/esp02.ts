@@ -76,7 +76,7 @@ const enc = encodeURIComponent;
 export const esp02 = {
   // identity (USR-001/009/010)
   otpRequest: (phone: string) => request<{ challengeId: string; expiresAt: string; message: string; resendAfterSeconds: number }>('POST', '/auth/otp/request', { body: { phone } }),
-  otpVerify: (phone: string, code: string) => request<{ isNewAccount: boolean; principalId: string; mfaVerified: boolean }>('POST', '/auth/otp/verify', { body: { phone, code } }),
+  otpVerify: (phone: string, code: string, totpCode?: string) => request<{ isNewAccount: boolean; principalId: string; mfaVerified: boolean }>('POST', '/auth/otp/verify', { body: { phone, code, totpCode } }),
   emailLogin: (email: string, password: string) => request<{ isNewAccount: boolean; principalId: string; mfaVerified: boolean }>('POST', '/auth/email/login', { body: { email, password } }),
   logoutOthers: () => request<void>('POST', '/auth/logout-others'),
   mfa: () => request<MfaStatus>('GET', '/me/mfa'),

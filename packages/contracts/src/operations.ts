@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { HttpUrlSchema } from './identity.js';
 import { UtcInstantSchema } from './time.js';
 
 /** ESP-04 request contracts: draw/structure, results hook, schedule, room/selection/run, servers, LAN. */
@@ -72,7 +73,7 @@ export const AllocateSchema = z.object({ serverId: Id.nullable().default(null), 
 export const SwitchServerSchema = z.object({ toServerId: Id.nullable().default(null), reason: Reason });
 export const IngestSchema = z.object({ kind: z.enum(['result', 'log', 'demo']), raw: z.record(z.string(), z.unknown()), fileId: Id.nullable().default(null) });
 
-export const VenueSchema = z.object({ name: z.string().min(2).max(120), addressText: z.string().min(5).max(500), directions: z.string().max(1000).nullable().default(null), parking: z.string().max(500).nullable().default(null), attendanceGuide: z.string().max(2000).nullable().default(null), mapUrl: z.string().url().max(500).nullable().default(null), areas: z.array(z.object({ key: z.string().regex(/^[a-z0-9_-]{1,30}$/), name: z.string().min(1).max(80), kind: z.enum(['hall', 'stage', 'warmup', 'media', 'audience']), capacity: z.number().int().min(1).max(100000) })).min(1).max(30) });
+export const VenueSchema = z.object({ name: z.string().min(2).max(120), addressText: z.string().min(5).max(500), directions: z.string().max(1000).nullable().default(null), parking: z.string().max(500).nullable().default(null), attendanceGuide: z.string().max(2000).nullable().default(null), mapUrl: HttpUrlSchema.max(500).nullable().default(null), areas: z.array(z.object({ key: z.string().regex(/^[a-z0-9_-]{1,30}$/), name: z.string().min(1).max(80), kind: z.enum(['hall', 'stage', 'warmup', 'media', 'audience']), capacity: z.number().int().min(1).max(100000) })).min(1).max(30) });
 export const StationSchema = z.object({ areaKey: z.string().max(30), label: z.string().min(1).max(40) });
 export const ChecklistSchema = z.object({ items: z.array(z.object({ item: z.string().min(1).max(120), ok: z.boolean() })).min(1).max(40) });
 export const FaultSchema = z.object({ note: z.string().min(2).max(500) });

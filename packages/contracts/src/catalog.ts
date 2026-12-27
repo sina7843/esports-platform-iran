@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { HttpUrlSchema } from './identity.js';
 import { patchOf } from './partial.js';
 
 /**
@@ -23,7 +24,7 @@ export const CapabilityMatrixSchema = z.object({
 const unknownCap = { status: 'unknown' as const, detail: null };
 export const defaultCapabilities = { api: unknownCap, antiCheat: unknownCap, stats: unknownCap, replay: unknownCap, dedicatedServer: unknownCap };
 
-export const GameReferenceSchema = z.object({ title: z.string().min(1).max(200), url: z.string().url().max(500), kind: z.enum(['publisher', 'federation', 'league', 'other']), retrievedAt: z.string() });
+export const GameReferenceSchema = z.object({ title: z.string().min(1).max(200), url: HttpUrlSchema.max(500), kind: z.enum(['publisher', 'federation', 'league', 'other']), retrievedAt: z.string() });
 
 export const GameCreateSchema = z.object({
   slug: z.string().min(2).max(40).regex(/^[a-z0-9-]+$/),
@@ -45,7 +46,7 @@ export const GameStateTransitionSchema = z.object({
   to: z.enum(GameStates),
   reason: z.string().min(1).max(1000),
   /** Evidence (reference + review date) is mandatory to reach `ready` (GAME-002). */
-  evidence: z.object({ referenceUrl: z.string().url(), reviewedAt: z.string(), note: z.string().max(1000).nullable().default(null) }).optional(),
+  evidence: z.object({ referenceUrl: HttpUrlSchema, reviewedAt: z.string(), note: z.string().max(1000).nullable().default(null) }).optional(),
   expectedVersion: z.number().int(),
 });
 

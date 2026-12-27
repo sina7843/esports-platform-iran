@@ -81,15 +81,6 @@ export class AuthService {
   private async issueChallenge(p: { purpose: OtpChallengeDoc['purpose']; target: string; principalId: string | null; ctx: AuthCtx; deliver: ((code: string, challengeId: string) => Promise<{ status: string }>) | null }): Promise<ChallengeInfo> {
     const { c } = this.ct;
     const cfg = this.cfg;
-    const now = Date.now();
-    const last = await c.otpChallenges.find({ target: p.target, purpose: p.purpose }).sort({ createdAt: -1 }).limit(1).next();
-    if (last && now - Date.parse(last.createdAt) < cfg.AUTH_OTP_RESEND_SECONDS * 1000) {
-      throw new DomainError('RATE_LIMITED', 'please wait before requesting another code', { retryAfterSeconds: Math.ceil(cfg.AUTH_OTP_RESEND_SECONDS - (now - Date.parse(last.createdAt)) / 1000) });
-    }
-    const since = iso(now - 3600_000);
-    if ((await c.otpChallenges.countDocuments({ target: p.target, createdAt: { $gte: since } })) >= cfg.AUTH_OTP_PHONE_HOURLY) throw new DomainError('RATE_LIMITED', 'too many codes requested for this target; try later');
-    if (p.ctx.ip && (await c.otpChallenges.countDocuments({ ip: p.ctx.ip, createdAt: { $gte: since } })) >= cfg.AUTH_OTP_IP_HOURLY) throw new DomainError('RATE_LIMITED', 'too many codes requested from this address; try later');
-
     const id = newId('otp');
     const salt = randomBytes(16).toString('hex');
     const code = newOtpCode();
@@ -99,16 +90,16 @@ export class AuthService {
       target: p.target,
       codeHash: hmacHex(cfg.appSecret, `${id}:${salt}:${p.deliver ? code : randomBytes(8).toString('hex')}`),
       salt,
-      expiresAt: iso(now + cfg.AUTH_OTP_TTL_SECONDS * 1000),
+      expiresAt: iso(Date.now() + cfg.AUTH_OTP_TTL_SECONDS * 1000),
       attempts: 0,
       maxAttempts: cfg.AUTH_OTP_MAX_ATTEMPTS,
       consumedAt: null,
       principalId: p.principalId,
       ip: p.ctx.ip,
-      createdAt: iso(now),
+      createdAt: iso(),
       deliveryFailedAt: null,
     };
-    await c.otpChallenges.insertOne(doc);
+    await this.insertWithinLimits(doc);
     if (p.deliver) {
       try {
         const r = await withTimeout(p.deliver(code, id), cfg.AUTH_SMS_TIMEOUT_MS);
@@ -128,14 +119,42 @@ export class AuthService {
     return { challengeId: id, expiresAt: doc.expiresAt, message: 'کد تأیید ارسال شد.', resendAfterSeconds: cfg.AUTH_OTP_RESEND_SECONDS };
   }
 
-  /** Verifies the newest live challenge. Every guess burns an attempt atomically; success consumes it exactly once. */
-  private async consumeChallenge(purpose: OtpChallengeDoc['purpose'], target: string, code: string, principalId?: string): Promise<OtpChallengeDoc> {
+  /**
+   * Cooldown and hourly limits, checked and spent in one transaction. Parallel requests for the same target or address
+   * write the same lock documents first, so all but one conflict and retry against the new count.
+   */
+  private async insertWithinLimits(doc: OtpChallengeDoc): Promise<void> {
+    const { c } = this.ct;
+    const cfg = this.cfg;
+    // ponytail: 1024 shared lock buckets (never cleaned up, no phone or address stored); two keys in one bucket only wait for each other
+    const locks = [...new Set([doc.target, ...(doc.ip ? [doc.ip] : [])].map((k) => `otp_lock:${parseInt(hmacHex(cfg.appSecret, `otp-lock:${k}`).slice(0, 8), 16) % 1024}`))].sort();
+    await this.ct.dbh.withTransaction(async (session) => {
+      for (const _id of locks) await c.counters.updateOne({ _id }, { $inc: { value: 1 } }, { upsert: true, session });
+      const now = Date.now();
+      const last = await c.otpChallenges.find({ target: doc.target, purpose: doc.purpose }, { session }).sort({ createdAt: -1 }).limit(1).next();
+      if (last && now - Date.parse(last.createdAt) < cfg.AUTH_OTP_RESEND_SECONDS * 1000) {
+        throw new DomainError('RATE_LIMITED', 'please wait before requesting another code', { retryAfterSeconds: Math.ceil(cfg.AUTH_OTP_RESEND_SECONDS - (now - Date.parse(last.createdAt)) / 1000) });
+      }
+      const since = iso(now - 3600_000);
+      if ((await c.otpChallenges.countDocuments({ target: doc.target, createdAt: { $gte: since } }, { session })) >= cfg.AUTH_OTP_PHONE_HOURLY) throw new DomainError('RATE_LIMITED', 'too many codes requested for this target; try later');
+      if (doc.ip && (await c.otpChallenges.countDocuments({ ip: doc.ip, createdAt: { $gte: since } }, { session })) >= cfg.AUTH_OTP_IP_HOURLY) throw new DomainError('RATE_LIMITED', 'too many codes requested from this address; try later');
+      await c.otpChallenges.insertOne(doc, { session });
+    });
+  }
+
+  /**
+   * Verifies the newest live challenge. Every guess burns an attempt atomically; success consumes it exactly once.
+   * `gate` runs after the code proved right and before it is consumed, so the same code still works for the retry
+   * that brings the missing second factor.
+   */
+  private async consumeChallenge(purpose: OtpChallengeDoc['purpose'], target: string, code: string, principalId?: string, gate?: (ch: OtpChallengeDoc) => Promise<void>): Promise<OtpChallengeDoc> {
     const { c } = this.ct;
     const ch = await c.otpChallenges.find({ target, purpose, consumedAt: null, deliveryFailedAt: null, ...(principalId ? { principalId } : {}) }).sort({ createdAt: -1 }).limit(1).next();
     if (!ch) throw new DomainError('OTP_INVALID', OTP_FAIL);
     const bumped = await c.otpChallenges.findOneAndUpdate({ _id: ch._id, consumedAt: null, attempts: { $lt: ch.maxAttempts }, expiresAt: { $gt: iso() } }, { $inc: { attempts: 1 } }, { returnDocument: 'after' });
     if (!bumped) throw new DomainError('OTP_INVALID', OTP_FAIL);
     if (!safeEqual(hmacHex(this.cfg.appSecret, `${bumped._id}:${bumped.salt}:${code}`), bumped.codeHash)) throw new DomainError('OTP_INVALID', OTP_FAIL);
+    await gate?.(bumped);
     const r = await c.otpChallenges.updateOne({ _id: bumped._id, consumedAt: null }, { $set: { consumedAt: iso() } });
     if (r.modifiedCount !== 1) throw new DomainError('OTP_INVALID', OTP_FAIL); // lost a parallel verify
     return bumped;
@@ -152,9 +171,12 @@ export class AuthService {
     return this.issueChallenge({ purpose: 'login', target: phone, principalId: null, ctx, deliver: this.sms(phone, (code) => `کد ورود شما به پلتفرم: ${code}`) });
   }
 
-  async verifyLoginOtp(phone: string, code: string, ctx: AuthCtx): Promise<LoginResult> {
-    const ch = await this.consumeChallenge('login', phone, code);
+  async verifyLoginOtp(phone: string, code: string, ctx: AuthCtx, totpCode?: string): Promise<LoginResult> {
     let cred = await this.ct.c.credentials.findOne({ phone });
+    let mfa = false;
+    const ch = await this.consumeChallenge('login', phone, code, undefined, async () => {
+      mfa = await this.loginSecondFactor(cred, totpCode, ctx, new DomainError('OTP_INVALID', 'invalid second factor code'));
+    });
     let isNew = false;
     if (!cred) {
       try {
@@ -169,7 +191,7 @@ export class AuthService {
     const principal = await this.ct.c.principals.findOne({ _id: cred._id });
     if (!principal || principal.status !== 'active') throw new DomainError('FORBIDDEN', 'account is not available');
     const now = iso();
-    const { token, session } = await this.ct.sessions.create(principal._id, { userAgent: ctx.userAgent ?? null, ip: ctx.ip, reauthAt: now });
+    const { token, session } = await this.ct.sessions.create(principal._id, { userAgent: ctx.userAgent ?? null, ip: ctx.ip, reauthAt: now, ...(mfa ? { mfaVerifiedAt: now } : {}) });
     await this.audit(principal._id, 'auth.login.otp', session._id, ctx.requestId, { isNewAccount: isNew });
     if (isNew) await this.signupSignals(principal._id, ctx);
     return { token, session, principalId: principal._id, isNewAccount: isNew };
@@ -285,20 +307,12 @@ export class AuthService {
     const locked = !!cred?.lockedUntil && cred.lockedUntil > iso();
     const ok = verifyPassword(password, cred?.passwordHash ?? null);
     if (!cred || locked || !ok) {
-      if (cred && !locked) await this.registerFailure(cred._id, ctx.requestId);
+      if (cred && !locked) await this.registerFailure(cred._id, ctx.requestId, 'password');
       throw bad();
     }
     const principal = await this.ct.c.principals.findOne({ _id: cred._id });
     if (!principal || principal.status !== 'active') throw bad();
-    let mfa = false;
-    if (cred.totp.enabled) {
-      if (!totpCode) throw new DomainError('MFA_REQUIRED', 'second factor code required');
-      if (!(await this.checkSecondFactor(cred, totpCode))) {
-        await this.registerFailure(cred._id, ctx.requestId);
-        throw bad();
-      }
-      mfa = true;
-    }
+    const mfa = await this.loginSecondFactor(cred, totpCode, ctx, bad());
     await this.ct.c.credentials.updateOne({ _id: cred._id }, { $set: { failedLogins: 0, lockedUntil: null } });
     const now = iso();
     const { token, session } = await this.ct.sessions.create(principal._id, { userAgent: ctx.userAgent ?? null, ip: ctx.ip, reauthAt: now, ...(mfa ? { mfaVerifiedAt: now } : {}) });
@@ -306,12 +320,29 @@ export class AuthService {
     return { token, session, principalId: principal._id, isNewAccount: false };
   }
 
-  /** Counts a failed password/second-factor attempt and locks the account after the configured number (SEC-002). */
-  private async registerFailure(principalId: string, requestId: string): Promise<void> {
-    const after = await this.ct.c.credentials.findOneAndUpdate({ _id: principalId }, { $inc: { failedLogins: 1 } }, { returnDocument: 'after' });
-    if (after && after.failedLogins >= this.cfg.AUTH_LOGIN_MAX_FAILURES) {
-      await this.ct.c.credentials.updateOne({ _id: principalId }, { $set: { failedLogins: 0, lockedUntil: iso(Date.now() + this.cfg.AUTH_LOCKOUT_MINUTES * 60_000) } });
-      await this.audit(principalId, 'auth.lockout', principalId, requestId, { minutes: this.cfg.AUTH_LOCKOUT_MINUTES }, 'denied');
+  /** Every way of starting a session asks an account with TOTP for it. True when it was proven, false when the account has none. */
+  private async loginSecondFactor(cred: CredentialDoc | null, totpCode: string | undefined, ctx: AuthCtx, wrong: DomainError): Promise<boolean> {
+    if (!cred?.totp.enabled) return false;
+    if (!totpCode) throw new DomainError('MFA_REQUIRED', 'second factor code required');
+    this.guardLocked(cred);
+    if (!(await this.checkSecondFactor(cred, totpCode))) {
+      await this.registerFailure(cred._id, ctx.requestId, 'mfa');
+      throw wrong;
+    }
+    await this.ct.c.credentials.updateOne({ _id: cred._id }, { $set: { mfaFailures: 0 } });
+    return true;
+  }
+
+  /**
+   * Counts a failed attempt and locks that factor after the configured number (SEC-002). Anyone who knows an e-mail can
+   * fail its password, so the two factors lock separately: a password lock must not keep a signed-in owner from step-up.
+   */
+  private async registerFailure(principalId: string, requestId: string, factor: 'password' | 'mfa'): Promise<void> {
+    const [count, until] = factor === 'mfa' ? (['mfaFailures', 'mfaLockedUntil'] as const) : (['failedLogins', 'lockedUntil'] as const);
+    const after = await this.ct.c.credentials.findOneAndUpdate({ _id: principalId }, { $inc: { [count]: 1 } }, { returnDocument: 'after' });
+    if (after && (after[count] ?? 0) >= this.cfg.AUTH_LOGIN_MAX_FAILURES) {
+      await this.ct.c.credentials.updateOne({ _id: principalId }, { $set: { [count]: 0, [until]: iso(Date.now() + this.cfg.AUTH_LOCKOUT_MINUTES * 60_000) } });
+      await this.audit(principalId, 'auth.lockout', principalId, requestId, { factor, minutes: this.cfg.AUTH_LOCKOUT_MINUTES }, 'denied');
     }
   }
 
@@ -322,14 +353,17 @@ export class AuthService {
     return this.issueChallenge({ purpose: 'recovery', target: email, principalId: cred?._id ?? null, ctx, deliver: cred ? this.emailDeliver(email, (code) => `کد بازیابی حساب: ${code}`) : null });
   }
 
-  async verifyRecovery(email: string, code: string, ctx: AuthCtx): Promise<LoginResult> {
-    const ch = await this.consumeChallenge('recovery', email, code);
+  async verifyRecovery(email: string, code: string, ctx: AuthCtx, totpCode?: string): Promise<LoginResult> {
+    let mfa = false;
+    const ch = await this.consumeChallenge('recovery', email, code, undefined, async (x) => {
+      mfa = await this.loginSecondFactor(await this.ct.c.credentials.findOne({ _id: x.principalId ?? '' }), totpCode, ctx, new DomainError('OTP_INVALID', 'invalid second factor code'));
+    });
     if (!ch.principalId) throw new DomainError('OTP_INVALID', OTP_FAIL);
     const principal = await this.ct.c.principals.findOne({ _id: ch.principalId });
     if (!principal || principal.status !== 'active') throw new DomainError('OTP_INVALID', OTP_FAIL);
     await this.ct.sessions.revokeAllForPrincipal(principal._id, 'account_recovery');
     await this.ct.c.credentials.updateOne({ _id: principal._id }, { $set: { failedLogins: 0, lockedUntil: null } });
-    const { token, session } = await this.ct.sessions.create(principal._id, { userAgent: ctx.userAgent ?? null, ip: ctx.ip, reauthAt: iso() });
+    const { token, session } = await this.ct.sessions.create(principal._id, { userAgent: ctx.userAgent ?? null, ip: ctx.ip, reauthAt: iso(), ...(mfa ? { mfaVerifiedAt: iso() } : {}) });
     await this.audit(principal._id, 'auth.recovery', session._id, ctx.requestId);
     return { token, session, principalId: principal._id, isNewAccount: false };
   }
@@ -397,11 +431,11 @@ export class AuthService {
     this.guardLocked(cred);
     if (cred.totp.enabled || !cred.totp.pendingSecretEnc) throw new DomainError('PRECONDITION_FAILED', 'no pending two-factor setup');
     if (!verifyTotp(base32Decode(unseal(this.cfg.appSecret, cred.totp.pendingSecretEnc)), code)) {
-      await this.registerFailure(principalId, ctx.requestId);
+      await this.registerFailure(principalId, ctx.requestId, 'mfa');
       throw new DomainError('OTP_INVALID', 'invalid code');
     }
     const now = iso();
-    await this.ct.c.credentials.updateOne({ _id: principalId }, { $set: { 'totp.enabled': true, 'totp.secretEnc': cred.totp.pendingSecretEnc, 'totp.pendingSecretEnc': null, 'totp.enabledAt': now, failedLogins: 0, updatedAt: now }, $inc: { version: 1 } });
+    await this.ct.c.credentials.updateOne({ _id: principalId }, { $set: { 'totp.enabled': true, 'totp.secretEnc': cred.totp.pendingSecretEnc, 'totp.pendingSecretEnc': null, 'totp.enabledAt': now, mfaFailures: 0, updatedAt: now }, $inc: { version: 1 } });
     await this.ct.sessions.stamp(sessionId, { mfa: true, reauth: true });
     await this.audit(principalId, 'auth.totp.enable', principalId, ctx.requestId);
   }
@@ -411,10 +445,10 @@ export class AuthService {
     this.guardLocked(cred);
     if (!cred.totp.enabled) throw new DomainError('PRECONDITION_FAILED', 'two-factor authentication is not enabled');
     if (!(await this.checkSecondFactor(cred, code))) {
-      await this.registerFailure(principalId, ctx.requestId);
+      await this.registerFailure(principalId, ctx.requestId, 'mfa');
       throw new DomainError('OTP_INVALID', 'invalid code');
     }
-    await this.ct.c.credentials.updateOne({ _id: principalId }, { $set: { totp: { enabled: false, secretEnc: null, pendingSecretEnc: null, recoveryCodeHashes: [], enabledAt: null }, failedLogins: 0, updatedAt: iso() }, $inc: { version: 1 } });
+    await this.ct.c.credentials.updateOne({ _id: principalId }, { $set: { totp: { enabled: false, secretEnc: null, pendingSecretEnc: null, recoveryCodeHashes: [], enabledAt: null }, mfaFailures: 0, updatedAt: iso() }, $inc: { version: 1 } });
     await this.ct.c.sessions.updateMany({ principalId }, { $set: { mfaVerifiedAt: null } });
     await this.audit(principalId, 'auth.totp.disable', principalId, ctx.requestId);
   }
@@ -425,12 +459,12 @@ export class AuthService {
     if (!cred.totp.enabled) throw new DomainError('MFA_ENROLLMENT_REQUIRED', 'enroll a second factor first');
     this.guardLocked(cred);
     if (!(await this.checkSecondFactor(cred, code))) {
-      await this.registerFailure(principalId, ctx.requestId);
+      await this.registerFailure(principalId, ctx.requestId, 'mfa');
       await this.audit(principalId, 'auth.stepup', sessionId, ctx.requestId, undefined, 'denied');
       throw new DomainError('OTP_INVALID', 'invalid code');
     }
     await this.ct.sessions.stamp(sessionId, { mfa: true, reauth: true });
-    await this.ct.c.credentials.updateOne({ _id: principalId }, { $set: { failedLogins: 0 } });
+    await this.ct.c.credentials.updateOne({ _id: principalId }, { $set: { mfaFailures: 0 } });
     await this.audit(principalId, 'auth.stepup', sessionId, ctx.requestId);
   }
 
@@ -444,8 +478,9 @@ export class AuthService {
     return hmacHex(this.cfg.appSecret, `rc:${code.trim().toLowerCase()}`);
   }
 
+  /** Second-factor lock only; the password lock is checked where a password is. */
   private guardLocked(cred: CredentialDoc): void {
-    if (cred.lockedUntil && cred.lockedUntil > iso()) throw new DomainError('RATE_LIMITED', 'too many failed attempts; try later');
+    if (cred.mfaLockedUntil && cred.mfaLockedUntil > iso()) throw new DomainError('RATE_LIMITED', 'too many failed attempts; try later');
   }
 
   /** TOTP code or a one-time recovery code (consumed atomically). */

@@ -59,13 +59,7 @@ export class Realtime {
     if (session) afterCommit(session, announce);
     else announce();
     // delayed events are re-announced when they become visible so live connections receive them on time
-    if (ev.visibleAt && Date.parse(ev.visibleAt) > Date.now()) {
-      const t = setTimeout(() => {
-        this.timers.delete(t);
-        this.emitter.emit('event', ev);
-      }, Math.min(2 ** 31 - 1, Date.parse(ev.visibleAt) - Date.now()));
-      this.timers.add(t);
-    }
+    this.scheduleReveal(ev);
     return ev;
   }
 
@@ -203,12 +197,20 @@ export class Realtime {
     return () => clearInterval(timer);
   }
 
-  private scheduleReveal(ev: RealtimeEvent): void {
-    if (!ev.visibleAt || Date.parse(ev.visibleAt) <= Date.now()) return;
+  /**
+   * Announces a delayed event once it is visible. A timer can fire a moment before the wall clock reaches
+   * `visibleAt` (and is capped at 2^31-1 ms); subscribers drop an early event for good, so an early timer re-arms.
+   */
+  private scheduleReveal(ev: RealtimeEvent, rearmed = false): void {
+    const wait = ev.visibleAt ? Date.parse(ev.visibleAt) - Date.now() : 0;
+    if (wait <= 0) {
+      if (rearmed) this.emitter.emit('event', ev);
+      return;
+    }
     const t = setTimeout(() => {
       this.timers.delete(t);
-      this.emitter.emit('event', ev);
-    }, Math.min(2 ** 31 - 1, Date.parse(ev.visibleAt) - Date.now()));
+      this.scheduleReveal(ev, true);
+    }, Math.min(2 ** 31 - 1, wait));
     this.timers.add(t);
   }
 

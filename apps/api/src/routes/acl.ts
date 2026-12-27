@@ -21,11 +21,12 @@ export function aclRoutes(app: FastifyInstance, container: Container): void {
   r.post('/acl/grants', { schema: { tags: ['acl'], body: GrantRequestSchema, response: { 201: GrantSchema, 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 409: ErrorResponse } } }, async (req, reply) => {
     const ctx = req.requireAuth();
     await req.requirePermission('acl.grant', req.body.scope);
+    await container.acl.requireGrantable(ctx.principal._id, req.body, req.id);
     // Granting platform_admin is itself a sensitive action: requires an approved second approval (ACL-003).
     if (req.body.role === 'platform_admin') {
       const approvalId = (req.headers['x-approval-id'] as string | undefined) ?? '';
       if (!approvalId) throw new DomainError('PRECONDITION_FAILED', 'granting platform_admin requires an approved approval id in X-Approval-Id');
-      await container.approvals.consume(approvalId, 'acl.grant.platform_admin', req.body.scope, { principalId: ctx.principal._id, requestId: req.id });
+      await container.approvals.consume(approvalId, 'acl.grant.platform_admin', req.body.scope, { principalId: req.body.principalId }, { principalId: ctx.principal._id, requestId: req.id });
     }
     const g = await container.acl.grant(req.body, { principalId: ctx.principal._id, requestId: req.id });
     return reply.status(201).send(grantOut(g));

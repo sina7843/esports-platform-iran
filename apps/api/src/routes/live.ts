@@ -134,7 +134,7 @@ export function liveRoutes(app: FastifyInstance, ct: Container): void {
   });
 
   // ------------------------------------------------------------------ notifications (COM)
-  r.get('/me/notifications', { schema: { tags: ['notifications'], querystring: z.object({ before: z.string().max(40).optional(), unread: z.coerce.boolean().optional(), limit: z.coerce.number().int().min(1).max(100).default(30) }), response: { 200: Out, ...errors } } }, async (req) => plain(await notes.inbox(me(req), { before: req.query.before, unreadOnly: req.query.unread, limit: req.query.limit })));
+  r.get('/me/notifications', { schema: { tags: ['notifications'], querystring: z.object({ before: z.string().max(40).optional(), unread: z.stringbool().optional(), limit: z.coerce.number().int().min(1).max(100).default(30) }), response: { 200: Out, ...errors } } }, async (req) => plain(await notes.inbox(me(req), { before: req.query.before, unreadOnly: req.query.unread, limit: req.query.limit })));
   r.post('/me/notifications/read', { schema: { tags: ['notifications'], body: MarkReadSchema, response: { 200: Out, ...errors } } }, async (req) => ({ updated: await notes.markRead(me(req), req.body.ids) }));
   r.post('/me/notifications/:id/ack', { schema: { tags: ['notifications'], params: Id, response: { 200: z.object({ ok: z.literal(true) }), ...errors } } }, async (req) => {
     await notes.ack(me(req), req.params.id);

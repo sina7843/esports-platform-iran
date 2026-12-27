@@ -150,7 +150,7 @@ describe('refunds (FIN-006, FIN-004)', () => {
     const req = { paymentId: p._id, amountRial: t.config.REFUND_APPROVAL_THRESHOLD_RIAL, reason: 'manual' as const, idempotencyKey: `big-${p._id}`, approvalId: null, evidenceFileId: null };
     await expect(pay.requestRefund(req, seedIds.referee, rid())).rejects.toMatchObject({ code: 'FORBIDDEN' });
     await expect(pay.requestRefund(req, seedIds.finance, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-    const a = await t.approvals.request({ action: 'finance.refund.large', scope: { type: 'site', id: 'site' }, payload: { paymentId: p._id }, reason: 'customer request' }, { principalId: seedIds.finance, requestId: rid() });
+    const a = await t.approvals.request({ action: 'finance.refund.large', scope: { type: 'site', id: 'site' }, payload: { paymentId: p._id, amountRial: req.amountRial }, reason: 'customer request' }, { principalId: seedIds.finance, requestId: rid() });
     await t.approvals.decide(a._id, { decision: 'approve', reason: 'ok', expectedVersion: 0 }, { principalId: seedIds.finance2, requestId: rid() });
     expect((await pay.requestRefund({ ...req, approvalId: a._id }, seedIds.finance, rid())).state).toBe('confirmed');
   });
@@ -161,7 +161,7 @@ describe('manual payments (FIN-005)', () => {
     const o = await order(200_000);
     const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 3)]);
     const f = await t.files.upload({ data: png, originalName: 'receipt.png', declaredMime: 'image/png', visibility: 'private', scope: { type: 'site', id: 'site' }, retentionClass: 'dispute_evidence' }, { principalId: seedIds.admin, requestId: rid() });
-    const a = await t.approvals.request({ action: 'finance.manual_payment', scope: { type: 'site', id: 'site' }, payload: { orderId: o._id }, reason: 'bank transfer' }, { principalId: seedIds.finance, requestId: rid() });
+    const a = await t.approvals.request({ action: 'finance.manual_payment', scope: { type: 'site', id: 'site' }, payload: { orderId: o._id, amountRial: o.totalRial }, reason: 'bank transfer' }, { principalId: seedIds.finance, requestId: rid() });
     await expect(pay.recordManualPayment({ orderId: o._id, evidenceFileId: f._id, approvalId: a._id, note: 'transfer' }, seedIds.finance, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' }); // not yet approved
     await t.approvals.decide(a._id, { decision: 'approve', reason: 'checked bank statement', expectedVersion: 0 }, { principalId: seedIds.finance2, requestId: rid() });
     const p = await pay.recordManualPayment({ orderId: o._id, evidenceFileId: f._id, approvalId: a._id, note: 'transfer' }, seedIds.finance, rid());

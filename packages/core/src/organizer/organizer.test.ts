@@ -133,10 +133,15 @@ describe('verification, limits and public page (ADM-003/004)', () => {
     const org = await approvedOrg(owner);
     const evt = await mkEvent(org._id, 'draft');
     expect(await ct.acl.can(owner, 'event.manage', { type: 'event', id: evt })).toBe(true);
+    const officer = await mk('u_org_fin');
+    await ct.acl.grant({ principalId: officer, role: 'finance_officer', scope: { type: 'organization', id: org._id }, expiresAt: null, reason: 'test' }, { principalId: seedIds.admin, requestId: rid() });
+    expect(await ct.acl.can(officer, 'finance.read', { type: 'event', id: evt })).toBe(true);
     expect(await code(svc.revokeVerification(owner, org._id, 'سوءاستفاده از نام', rid()))).toBe('FORBIDDEN');
     expect(await code(svc.revokeVerification(seedIds.admin, org._id, 'کم', rid()))).toBe('VALIDATION_FAILED');
     await svc.revokeVerification(seedIds.admin, org._id, 'تخلف مالی گزارش‌شده', rid());
     expect(await ct.acl.can(owner, 'event.manage', { type: 'event', id: evt })).toBe(false);
+    expect(await ct.acl.can(officer, 'finance.read', { type: 'event', id: evt })).toBe(false); // every role given in the organization ends
+    expect((await ct.c.grants.find({ 'scope.id': org._id, revokedAt: null }).toArray()).map((g) => g.role)).toEqual(['team_owner']); // owning the organization does not come from verification
     expect(await code(svc.assertCanPublishEvent(org._id, { capacity: 8, paid: false, activeEventsCount: 0 }))).toBe('PRECONDITION_FAILED');
     expect(await ct.c.badges.countDocuments({ principalId: owner, kind: 'org_position', revokedAt: null })).toBe(0);
     expect((await ct.c.organizerProfiles.findOne({ _id: org._id }))?.verified.state).toBe('revoked');

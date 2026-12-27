@@ -4,6 +4,7 @@ import type { Container } from '../container.js';
 import type { StageDoc } from '../db/collections.js';
 import type { DrawDoc, DrawEntrantSnapshot } from '../db/collections-esp04.js';
 import { newId } from '../ids.js';
+import { publishEventNews } from '../live/policy.js';
 import { bracketDraw, drawGroups, rngFrom, seedOrderFor, ENGINE_VERSION, EngineError, type DrawEntrant, type DrawMethod } from './engine/index.js';
 import { stageRuleValues } from './stageRules.js';
 
@@ -117,7 +118,7 @@ export class DrawService {
     const d = await this.step(drawId, 'locked', 'published', 'publish', actor, requestId);
     await this.c.stages.updateOne({ _id: d.stageId, state: 'planned' }, { $set: { state: 'drawn' }, $inc: { version: 1 } });
     await this.ct.outbox.append({ type: 'competition.draw.published', aggregate: { type: 'stage', id: d.stageId }, aggregateVersion: d.number, actor: { principalId: actor, kind: 'user' }, payload: { stageId: d.stageId, drawId: d._id, eventId: d.eventId }, correlationId: requestId });
-    await this.ct.realtime.publish({ channel: `event:${d.eventId}:public`, type: 'draw.published', audience: { kind: 'public' }, payload: { stageId: d.stageId, drawNumber: d.number } });
+    await publishEventNews(this.ct, d.eventId, 'draw.published', { stageId: d.stageId, drawNumber: d.number });
     return d;
   }
 

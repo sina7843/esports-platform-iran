@@ -32,8 +32,8 @@ async function evidence() {
   const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 7)]);
   return (await t.files.upload({ data: png, originalName: 'transfer.png', declaredMime: 'image/png', visibility: 'private', scope: { type: 'site', id: 'site' }, retentionClass: 'dispute_evidence' }, { principalId: seedIds.admin, requestId: rid() }))._id;
 }
-async function approved(action: 'finance.payout', reason: string) {
-  const a = await t.approvals.request({ action, scope: { type: 'site', id: 'site' }, payload: {}, reason }, { principalId: seedIds.finance, requestId: rid() });
+async function approved(amountRial: number, reason: string) {
+  const a = await t.approvals.request({ action: 'finance.payout', scope: { type: 'site', id: 'site' }, payload: { organizationId: seedIds.orgA, amountRial }, reason }, { principalId: seedIds.finance, requestId: rid() });
   await t.approvals.decide(a._id, { decision: 'approve', reason: 'checked', expectedVersion: 0 }, { principalId: seedIds.finance2, requestId: rid() });
   return a._id;
 }
@@ -121,10 +121,10 @@ describe('organizer settlement and sponsors (FIN-008/010)', () => {
     expect(owed).toBeGreaterThanOrEqual(700_000);
     const file = await evidence();
     await expect(com.settleOrganizer(seedIds.orgA, 100_000, 'apr_missing', file, 'settle-key-0001', seedIds.player, rid())).rejects.toMatchObject({ code: 'FORBIDDEN' });
-    await expect(com.settleOrganizer(seedIds.orgA, owed + 1, await approved('finance.payout', 'too much'), file, 'settle-key-0002', seedIds.finance, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-    await com.settleOrganizer(seedIds.orgA, 300_000, await approved('finance.payout', 'monthly'), file, 'settle-key-0003', seedIds.finance, rid());
+    await expect(com.settleOrganizer(seedIds.orgA, owed + 1, await approved(owed + 1, 'too much'), file, 'settle-key-0002', seedIds.finance, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    await com.settleOrganizer(seedIds.orgA, 300_000, await approved(300_000, 'monthly'), file, 'settle-key-0003', seedIds.finance, rid());
     expect(await com.organizerBalance(seedIds.orgA)).toBe(owed - 300_000);
-    await expect(com.settleOrganizer(seedIds.orgA, 300_000, await approved('finance.payout', 'retry'), file, 'settle-key-0003', seedIds.finance, rid())).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(com.settleOrganizer(seedIds.orgA, 300_000, await approved(300_000, 'retry'), file, 'settle-key-0003', seedIds.finance, rid())).rejects.toMatchObject({ code: 'CONFLICT' });
     expect(await com.organizerBalance(seedIds.orgA)).toBe(owed - 300_000);
     expect(await pay.ledger.unbalancedTransactions()).toEqual([]);
   });

@@ -39,7 +39,12 @@ Generate `APP_SECRET` independently:
 openssl rand -hex 32
 ```
 
-Choose a private `AUTH_DEV_CODE` of at least 8 characters. Do not reuse the application secret.
+Development login (`AUTH_DEV_LOGIN_ENABLED`) is off by default, because anyone with the code can sign in as any
+account. For a closed trial with synthetic data, set it to `true` together with a private `AUTH_DEV_CODE` of at least
+8 characters that is not the application secret.
+
+`TRUSTED_PROXIES` is the number of proxies in front of the API: 2 for Coolify's proxy plus the web nginx, 3 with a CDN
+in front of Coolify.
 
 ## Important: this profile is test-mode, not hardened production
 

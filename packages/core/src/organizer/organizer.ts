@@ -144,7 +144,7 @@ export class OrganizerService {
     return out;
   }
 
-  /** Revoke/suspend verification: organizer grants in the organization scope are revoked immediately. */
+  /** Revoke/suspend verification: every grant in the organization scope ends at once, except owning the organization (`team_owner`), which does not come from verification. */
   async revokeVerification(me: string, orgId: string, reason: string, rid: string) {
     await this.ct.acl.require(me, 'organizer.review', SITE, rid);
     if (reason.trim().length < 5) throw new DomainError('VALIDATION_FAILED', 'reason is required');
@@ -154,7 +154,7 @@ export class OrganizerService {
     const t = now();
     await this.ct.dbh.withTransaction(async (s) => {
       await this.c.organizerProfiles.updateOne({ _id: orgId }, { $set: { 'verified.state': 'revoked', 'verified.note': reason, updatedAt: t }, $inc: { version: 1 } }, { session: s });
-      const grants = await this.c.grants.find({ role: 'organizer', 'scope.type': 'organization', 'scope.id': orgId, revokedAt: null }, { session: s }).toArray();
+      const grants = await this.c.grants.find({ role: { $ne: 'team_owner' }, 'scope.type': 'organization', 'scope.id': orgId, revokedAt: null }, { session: s }).toArray();
       for (const g of grants) await this.ct.acl.revoke(g._id, { principalId: me, requestId: rid }, `organizer verification revoked: ${reason}`, s);
       await this.au(s, me, 'organizer.verification.revoke', { type: 'organizer_profile', id: orgId }, orgScope(orgId), { reason, revokedGrants: grants.length }, rid);
       await this.ev(s, 'organizer.verification.revoked', { type: 'organizer_profile', id: orgId }, p.version + 1, me, { organizationId: orgId, reason }, rid);

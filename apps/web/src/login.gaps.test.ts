@@ -121,6 +121,26 @@ describe('LoginView gaps', () => {
     expect(router.currentRoute.value.fullPath).toBe('/');
   });
 
+  it('an account with an authenticator app is asked for its code and signs in with the same SMS code', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(json(200, { challengeId: 'c', expiresAt: '', message: 'ok', resendAfterSeconds: 60 }))
+      .mockResolvedValueOnce(json(403, errBody('MFA_REQUIRED')))
+      .mockResolvedValueOnce(json(200, { isNewAccount: false, principalId: 'usr_x', mfaVerified: true }))
+      .mockResolvedValueOnce(json(200, me));
+    vi.stubGlobal('fetch', fetchMock);
+    const { w } = await mountAt(LoginView, '/login');
+    await submitPhone(w, '09123456789');
+    const inputs = otpInputs(w);
+    if (inputs.length === 1) await inputs[0]!.setValue('123456');
+    else for (const [i, d] of [...'123456'].entries()) await inputs[i]!.setValue(d);
+    await flushPromises();
+    expect(w.text()).not.toContain('کد واردشده نادرست');
+    await w.get('#otp-totp').setValue('654321');
+    await w.get('form').trigger('submit'); await flushPromises();
+    expect(JSON.parse(String((fetchMock.mock.calls[2]?.[1] as RequestInit).body))).toEqual({ phone: '+989123456789', code: '123456', totpCode: '654321' });
+    expect(session.me?.principal.id).toBe('usr_x');
+  });
+
   it('auto-submit on the sixth digit plus Enter sends only one verify request', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(json(200, { challengeId: 'c', expiresAt: '', message: 'ok', resendAfterSeconds: 60 }))

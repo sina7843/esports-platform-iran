@@ -138,7 +138,7 @@ export class CorrectionService {
     if (!opts.fromCase) {
       await this.ct.acl.require(actor, 'match.result.correct', { type: 'match', id: m._id }, requestId);
       if (!approvalId) throw new DomainError('PRECONDITION_FAILED', 'a result correction needs an independent approval (ACL-003)', { secondApproval: true });
-      await this.ct.approvals.consume(approvalId, 'match.result.correct', { type: 'match', id: m._id }, { principalId: actor, requestId });
+      await this.ct.approvals.consume(approvalId, 'match.result.correct', { type: 'match', id: m._id }, { outcome: to }, { principalId: actor, requestId });
     }
     if (await this.c.corrections.findOne({ matchId, state: { $in: ['applying', 'failed'] } })) throw new DomainError('CONFLICT', 'a correction of this match is in progress; resume it first');
     const impact = await this.impact(m, to);
@@ -171,7 +171,7 @@ export class CorrectionService {
     const ev = await this.c.events.findOne({ _id: m.eventId }, { projection: { state: 1 } });
     if (ev && ['closed', 'archived'].includes(ev.state)) throw new DomainError('PRECONDITION_FAILED', 'the event is closed; request a result correction instead');
     await this.ct.acl.require(actor, 'match.result.correct', { type: 'match', id: m._id }, requestId);
-    await this.ct.approvals.consume(approvalId, 'match.result.correct', { type: 'match', id: m._id }, { principalId: actor, requestId });
+    await this.ct.approvals.consume(approvalId, 'match.result.correct', { type: 'match', id: m._id }, { reopen: true }, { principalId: actor, requestId });
     const impact = await this.impact(m, null);
     const blocked = impact.startedDependents.length > 0;
     const doc: CorrectionDoc = { _id: newId('cor'), eventId: m.eventId, stageId: m.stageId, matchId, kind: 'reopen', from: m.outcome ?? null, to: null, reason, caseId: null, approvalId, requestedBy: actor, impact, state: blocked ? 'blocked_dependency' : 'applying', steps: [], error: null, createdAt: iso(), updatedAt: iso(), version: 0 };

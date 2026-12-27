@@ -32,7 +32,9 @@ export const OtpPurposes = ['login', 'phone_change', 'email_verify', 'recovery',
 export type OtpPurpose = (typeof OtpPurposes)[number];
 
 export const OtpRequestSchema = z.object({ phone: IranMobileSchema });
-export const OtpVerifySchema = z.object({ phone: IranMobileSchema, code: z.string().min(4).max(8).transform(normalizeDigits) });
+/** Second factor at sign-in: a TOTP code or a one-time recovery code; asked for with MFA_REQUIRED. */
+const LoginTotpSchema = z.string().max(20).transform(normalizeDigits).optional();
+export const OtpVerifySchema = z.object({ phone: IranMobileSchema, code: z.string().min(4).max(8).transform(normalizeDigits), totpCode: LoginTotpSchema });
 export const OtpChallengeResponseSchema = z.object({
   challengeId: z.string(),
   expiresAt: z.string(),
@@ -46,18 +48,18 @@ export const PasswordSchema = z.string().min(10).max(200);
 export const EmailSchema = z.string().trim().toLowerCase().email().max(254);
 
 export const EmailRegisterSchema = z.object({ email: EmailSchema, password: PasswordSchema });
-export const EmailLoginSchema = z.object({ email: EmailSchema, password: PasswordSchema, totpCode: z.string().optional() });
+export const EmailLoginSchema = z.object({ email: EmailSchema, password: PasswordSchema, totpCode: LoginTotpSchema });
 export const EmailVerifySchema = z.object({ code: z.string().min(4).max(8).transform(normalizeDigits) });
 
 export const TotpSetupResponseSchema = z.object({ secret: z.string(), otpauthUri: z.string(), recoveryCodes: z.array(z.string()) });
-export const TotpCodeSchema = z.object({ code: z.string().min(6).max(12).transform(normalizeDigits) });
+export const TotpCodeSchema = z.object({ code: z.string().min(6).max(20).transform(normalizeDigits) });
 
 /** Roles that require a second factor on the session before their permissions apply (USR-009). */
 export const MfaRequiredRoles = ['platform_admin', 'finance_officer', 'head_referee', 'appeal_authority', 'disciplinary_admin', 'rules_officer'] as const;
 
 export const PhoneChangeRequestSchema = z.object({ newPhone: IranMobileSchema });
 export const RecoveryRequestSchema = z.object({ email: EmailSchema });
-export const RecoveryVerifySchema = z.object({ email: EmailSchema, code: z.string().min(4).max(8).transform(normalizeDigits) });
+export const RecoveryVerifySchema = z.object({ email: EmailSchema, code: z.string().min(4).max(8).transform(normalizeDigits), totpCode: LoginTotpSchema });
 
 // ---- profile
 export const PrivacyLevels = ['public', 'followers', 'private'] as const;
@@ -70,7 +72,9 @@ export const NicknameSchema = z
   .max(24)
   .regex(/^[\p{L}\p{N}_.-]+$/u, 'letters, digits, _ . - only');
 
-export const LinkSchema = z.object({ label: z.string().min(1).max(40), url: z.string().url().max(300) });
+/** A link other people will click: `javascript:`, `data:` and app schemes are refused. */
+export const HttpUrlSchema = z.url({ protocol: /^https?$/ });
+export const LinkSchema = z.object({ label: z.string().min(1).max(40), url: HttpUrlSchema.max(300) });
 
 export const GameProfileSchema = z.object({
   gameId: z.string().min(1).max(64),

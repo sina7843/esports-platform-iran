@@ -31,6 +31,8 @@ async function decide(decision: 'approve' | 'reject', reason: string) {
     busy.value = false;
   }
 }
+// the approval is bound to these values, so the approver must see them before deciding
+const facts = (a: Approval) => Object.entries(a.payload).map(([label, v]) => ({ label, value: typeof v === 'object' ? JSON.stringify(v) : String(v) }));
 const cols = computed<QDataTableColumn<Approval>[]>(() => [
   { key: 'action', header: t('fin.action') }, { key: 'state', header: t('fin.state') },
   { key: 'requestedBy', header: t('fin.requestedBy') }, { key: 'requestedAt', header: t('fin.requestedAt') },
@@ -51,7 +53,7 @@ const cols = computed<QDataTableColumn<Approval>[]>(() => [
           <template #row-actions="{ row }"><QButton v-if="row.state === 'pending'" variant="secondary" size="sm" @click="selected = row">{{ t('fin.decide') }}</QButton></template>
         </QDataTable>
         <QDecisionBox
-          v-if="selected" :title="t('fin.decide')" :action="selected.action" :requested-by="selected.requestedBy" :requested-at="formatJalali(selected.requestedAt)"
+          v-if="selected" :title="t('fin.decide')" :action="selected.action" :requested-by="selected.requestedBy" :requested-at="formatJalali(selected.requestedAt)" :facts="facts(selected)"
           state="pending" :busy="busy" :note="failure?.message"
           @approve="(r) => decide('approve', r)" @reject="(r) => decide('reject', r)" @cancel="selected = null"
         />

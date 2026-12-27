@@ -310,7 +310,7 @@ describe('prizes (END-002, FIN-007/008)', () => {
     await expect(prizes.release(pz._id, ref, pz.version, seedIds.organizer, rid())).rejects.toMatchObject({ code: 'FORBIDDEN' });
     pz = await prizes.release(pz._id, ref, pz.version, seedIds.finance, rid());
     expect(pz.state).toBe('ready_to_pay');
-    const a = await t.approvals.request({ action: 'finance.payout', scope: { type: 'event', id: eventId }, payload: { prizeId: pz._id }, reason: 'prize payout' }, { principalId: seedIds.finance, requestId: rid() });
+    const a = await t.approvals.request({ action: 'finance.payout', scope: { type: 'event', id: eventId }, payload: { prizeId: pz._id, amountRial: pz.amountRial }, reason: 'prize payout' }, { principalId: seedIds.finance, requestId: rid() });
     await t.approvals.decide(a._id, { decision: 'approve', reason: 'ok', expectedVersion: 0 }, { principalId: seedIds.finance2, requestId: rid() });
     pz = await prizes.startPayout(pz._id, a._id, pz.version, seedIds.finance, rid());
     await expect(prizes.confirmPaid(pz._id, { evidenceFileId: null, providerRef: null, expectedVersion: pz.version }, seedIds.finance, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
