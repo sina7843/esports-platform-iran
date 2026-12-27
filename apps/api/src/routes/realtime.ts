@@ -1,6 +1,6 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { RealtimePollQuerySchema, RealtimePollResponseSchema, type RealtimeEvent } from '@esp/contracts';
+import { DomainError, RealtimePollQuerySchema, RealtimePollResponseSchema, type RealtimeEvent } from '@esp/contracts';
 import type { Container, Viewer } from '@esp/core';
 
 /**
@@ -14,12 +14,32 @@ export function realtimeRoutes(app: FastifyInstance, container: Container): void
   const viewerOf = (auth: { principal: { _id: string }; session: { _id: string } } | null): Viewer => (auth ? { principalId: auth.principal._id, sessionId: auth.session._id } : { principalId: null, sessionId: null });
   const channelsOf = (s: string | undefined) => (s ? s.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 50) : null);
 
+  /** Open SSE/WS streams per client address. Over the limit the client gets 429 and falls back to polling. */
+  const open = new Map<string, number>();
+  const limitStreams = async (req: FastifyRequest, reply: FastifyReply) => {
+    const ip = req.ip ?? 'unknown-ip';
+    const n = open.get(ip) ?? 0;
+    if (n >= container.config.REALTIME_MAX_STREAMS_PER_IP) throw new DomainError('RATE_LIMITED', 'too many open realtime streams from this address');
+    open.set(ip, n + 1);
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      const left = (open.get(ip) ?? 1) - 1;
+      if (left > 0) open.set(ip, left);
+      else open.delete(ip);
+    };
+    // an ended SSE response closes `reply.raw`; an upgraded socket never does, only the connection itself closes
+    reply.raw.once('close', release);
+    req.raw.socket.once('close', release);
+  };
+
   r.get('/realtime/events', { schema: { tags: ['realtime'], querystring: RealtimePollQuerySchema, response: { 200: RealtimePollResponseSchema } } }, async (req) => {
     const { events, cursor, resync } = await container.realtime.poll(viewerOf(req.auth), req.query.after, channelsOf(req.query.channels), req.query.limit);
     return { events, cursor, serverTime: new Date().toISOString(), ...(resync ? { resync } : {}) };
   });
 
-  r.get('/realtime/stream', { schema: { tags: ['realtime'], querystring: RealtimePollQuerySchema, summary: 'Server-Sent Events stream; id = seq cursor' } }, async (req, reply) => {
+  r.get('/realtime/stream', { onRequest: limitStreams, schema: { tags: ['realtime'], querystring: RealtimePollQuerySchema, summary: 'Server-Sent Events stream; id = seq cursor' } }, async (req, reply) => {
     const lastEventId = Number(req.headers['last-event-id']);
     const after = Number.isFinite(lastEventId) && lastEventId > req.query.after ? lastEventId : req.query.after;
     reply.hijack();
@@ -44,7 +64,7 @@ export function realtimeRoutes(app: FastifyInstance, container: Container): void
     });
   });
 
-  app.get('/realtime/ws', { websocket: true, schema: { tags: ['realtime'], summary: 'WebSocket transport; query after/channels like the SSE stream' } }, (socket, req) => {
+  app.get('/realtime/ws', { websocket: true, onRequest: limitStreams, schema: { tags: ['realtime'], summary: 'WebSocket transport; query after/channels like the SSE stream' } }, (socket, req) => {
     const q = RealtimePollQuerySchema.safeParse(req.query);
     const after = q.success ? q.data.after : 0;
     const channels = q.success ? channelsOf(q.data.channels) : null;

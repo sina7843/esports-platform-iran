@@ -22,7 +22,7 @@ Imageها چندمرحله‌ای، non-root (`esp` / nginx-unprivileged)، فق
 |---|---|---|
 | میزبانی/پردازش/پایگاه | زیرساخت ایرانی تحت کنترل محصول (VM/Kubernetes)؛ Arvan صرفاً نامزد ارزیابی | **تصمیم مالک پس از ارزیابی (INTG-001)** |
 | ذخیره فایل | adapter `local` روی volume پشتیبان‌گیری‌شده؛ object storage داخلی در ارزیابی | پیاده‌شده (local) |
-| CDN/DNS/لبه/TLS | ارائه‌دهنده داخلی؛ TLS در لبه؛ `TRUST_PROXY=true` | تصمیم مالک |
+| CDN/DNS/لبه/TLS | ارائه‌دهنده داخلی؛ TLS در لبه؛ `TRUST_PROXY=true` و `TRUSTED_PROXIES` = تعداد پراکسی‌های جلوی API | تصمیم مالک |
 | پیامک/OTP | `SmsAdapter`: dev / `kavenegar` (کاوه‌نگار، REST) | adapter کاوه‌نگار پیاده‌شده و با fetch شبیه‌سازی‌شده آزموده شده؛ آزمون زنده با حساب مالک انجام نشده |
 | پرداخت | `PaymentAdapter` (create/verify/refund با idempotency) + double | تأمین‌کننده/قرارداد انتخاب نشده |
 | ایمیل | `EmailAdapter` + double | انتخاب نشده (سرور تحت کنترل محصول گزینه است) |

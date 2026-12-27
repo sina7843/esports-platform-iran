@@ -38,7 +38,7 @@ export function identityRoutes(app: FastifyInstance, container: Container): void
   const account = new AccountService(container);
 
   const startSession = (reply: Parameters<typeof setSessionCookie>[0], res: LoginResult) => {
-    setSessionCookie(reply, res.token, container.config.isProduction, container.config.SESSION_TTL_HOURS * 3600);
+    setSessionCookie(reply, res.token, container.config.secureCookies, container.config.SESSION_TTL_HOURS * 3600);
     return { isNewAccount: res.isNewAccount, principalId: res.principalId, mfaVerified: !!res.session.mfaVerifiedAt };
   };
 

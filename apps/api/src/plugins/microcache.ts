@@ -31,12 +31,14 @@ export const clearMicroCache = (): void => store.clear();
 /**
  * Admission control: beyond `maxInflight` concurrent requests the API answers 503 + Retry-After immediately instead of
  * queueing without bound until memory is exhausted (found by the load run: 13k queued requests exhausted the heap).
- * Health probes are exempt so orchestration still sees the process.
+ * Health probes are exempt so orchestration still sees the process. Realtime streams stay open for hours, so a few
+ * hundred viewers would otherwise use up every slot; they have their own limit (routes/realtime.ts).
  */
 export function registerAdmissionControl(app: FastifyInstance, maxInflight: number): void {
   let inflight = 0;
+  const exempt = /\/(health\/\w+|realtime\/(stream|ws))$/;
   app.addHook('onRequest', async (req, reply) => {
-    if (req.url.includes('/health/')) return;
+    if (exempt.test(req.routeOptions.url ?? '')) return;
     if (inflight >= maxInflight) {
       void reply.header('retry-after', '2');
       return reply.code(503).send({ error: { code: 'PROVIDER_UNAVAILABLE', message: 'the service is busy; retry shortly', requestId: req.id } });

@@ -5,6 +5,9 @@ import { z } from 'zod';
  * Development/test may use deterministic defaults and test doubles. Production REQUIRES explicit values and
  * real providers; a missing provider blocks with PROVIDER_NOT_CONFIGURED instead of falling back to a double.
  */
+/** 'true'/'false' (also 1/0, yes/no, on/off). `z.coerce.boolean()` would read the text 'false' as true. */
+const envBool = z.stringbool().default(false);
+
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   APP_ENV: z.enum(['local', 'ci', 'staging', 'production']).default('local'),
@@ -27,10 +30,15 @@ const EnvSchema = z.object({
   APP_SECRET_PREVIOUS: z.string().optional(),
   SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(24 * 90).default(24 * 14),
   SIGNED_LINK_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
-  TRUST_PROXY: z.coerce.boolean().default(false),
+  TRUST_PROXY: envBool,
+  /**
+   * Whose X-Forwarded-For entries are believed when TRUST_PROXY is on: a number of hops counted from this process, or
+   * a comma-separated list of addresses/CIDRs. 1 = only the proxy that connects to the API (the bundled nginx).
+   */
+  TRUSTED_PROXIES: z.string().regex(/^(\d{1,2}|[\da-fA-F.:/, ]*[.:][\da-fA-F.:/, ]*)$/, 'a hop count or addresses/CIDRs').refine((v) => v !== '0', 'use TRUST_PROXY=false to trust nobody').default('1'),
 
   /** Development identity double. Must be absent in production. */
-  AUTH_DEV_LOGIN_ENABLED: z.coerce.boolean().default(false),
+  AUTH_DEV_LOGIN_ENABLED: envBool,
   AUTH_DEV_CODE: z.string().min(8).optional(),
 
   /** OTP / login hardening (SEC-002, USR-001). */
@@ -82,16 +90,19 @@ const EnvSchema = z.object({
 
   /** Admission control: concurrent requests per API process before it answers 503 (protects memory under overload). */
   MAX_INFLIGHT: z.coerce.number().int().min(10).default(1500),
+  /** Open SSE/WebSocket streams per client address and process; whole venues and mobile carriers share one address. */
+  REALTIME_MAX_STREAMS_PER_IP: z.coerce.number().int().min(1).default(200),
   RATE_LIMIT_MAX: z.coerce.number().int().default(300),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().default(60_000),
 });
 
-export type AppConfig = z.infer<typeof EnvSchema> & { isProduction: boolean; appSecret: string; devLoginEnabled: boolean; mfaEnforced: boolean; previousSecrets: string[] };
+export type AppConfig = z.infer<typeof EnvSchema> & { isProduction: boolean; appSecret: string; devLoginEnabled: boolean; mfaEnforced: boolean; /** session cookie `Secure`: always in production, and wherever the site itself is served over https */ secureCookies: boolean; previousSecrets: string[]; trustProxy: false | string | ((address: string, hop: number) => boolean) };
 
 const DEV_SECRET = 'development-only-secret-do-not-use-in-production-0123456789';
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
-  const parsed = EnvSchema.safeParse(env);
+  // compose files and .env templates pass unset values as '', which means "not set", not an empty setting
+  const parsed = EnvSchema.safeParse(Object.fromEntries(Object.entries(env).filter(([, v]) => v !== '')));
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
     throw new Error(`Invalid configuration: ${issues}`);
@@ -122,9 +133,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return {
     ...c,
     isProduction,
+    secureCookies: isProduction || c.PUBLIC_WEB_ORIGIN.startsWith('https://'),
     appSecret: c.APP_SECRET ?? DEV_SECRET,
     previousSecrets,
     devLoginEnabled: !isProduction && c.AUTH_DEV_LOGIN_ENABLED && !!c.AUTH_DEV_CODE,
+    trustProxy: !c.TRUST_PROXY ? false : /^\d+$/.test(c.TRUSTED_PROXIES) ? (_address, hop) => hop < Number(c.TRUSTED_PROXIES) : c.TRUSTED_PROXIES,
     mfaEnforced: c.MFA_ENFORCED ? c.MFA_ENFORCED === 'true' : isProduction,
   };
 }

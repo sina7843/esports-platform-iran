@@ -119,6 +119,15 @@ describe('cross-context access (AC-17 foundation)', () => {
     const pa = await app.inject({ method: 'POST', url: '/api/v1/acl/grants', headers: { cookie: admin, 'x-requested-with': 'fetch' }, payload: { principalId: seedIds.player, role: 'platform_admin', scope: { type: 'site', id: 'site' }, expiresAt: null, reason: null } });
     expect(pa.statusCode).toBe(412);
   });
+
+  it('an organizer cannot give out finance access, nor any role to themselves', async () => {
+    const organizer = await login(seedIds.organizer);
+    const grant = (principalId: string, role: string) => app.inject({ method: 'POST', url: '/api/v1/acl/grants', headers: { cookie: organizer, 'x-requested-with': 'fetch' }, payload: { principalId, role, scope: { type: 'event', id: seedIds.eventA }, expiresAt: null, reason: null } });
+    const finance = await grant(seedIds.player, 'finance_officer');
+    expect(finance.statusCode).toBe(403);
+    expect(finance.json().error.code).toBe('FORBIDDEN');
+    expect((await grant(seedIds.organizer, 'head_referee')).json().error.code).toBe('SEPARATION_OF_DUTIES');
+  });
 });
 
 describe('state transitions over HTTP (chapter 15)', () => {
@@ -188,6 +197,56 @@ describe('realtime over HTTP', () => {
     expect(buf).toContain('session_revoked');
     expect(buf).not.toContain('after-revoke');
     ctrl.abort();
+  });
+});
+
+describe('behind the proxies and under load', () => {
+  const build = async (env: Record<string, string>) => {
+    const c = await createContainer({ serviceName: 'api-edge-test', env: { ...process.env, NODE_ENV: 'test', APP_ENV: 'ci', MONGO_URL: container.config.MONGO_URL, DATA_DIR: container.config.DATA_DIR, LOG_LEVEL: 'silent', AUTH_DEV_LOGIN_ENABLED: 'true', AUTH_DEV_CODE: DEV_CODE, ...env } });
+    const a = await buildApp(c);
+    a.get('/test/ip', async (req) => ({ ip: req.ip }));
+    return { a, close: async () => { await a.close(); await c.close(); } };
+  };
+
+  it('a forged X-Forwarded-For entry is ignored; the address the trusted proxy saw is used', async () => {
+    const ip = async (env: Record<string, string>) => {
+      const { a, close } = await build(env);
+      const res = await a.inject({ url: '/test/ip', headers: { 'x-forwarded-for': '6.6.6.6, 198.51.100.7, 10.0.0.2' } });
+      await close();
+      return res.json().ip;
+    };
+    expect(await ip({ TRUST_PROXY: 'true', TRUSTED_PROXIES: '2' })).toBe('198.51.100.7'); // edge + nginx
+    expect(await ip({ TRUST_PROXY: 'true', TRUSTED_PROXIES: '127.0.0.1, 10.0.0.0/8' })).toBe('198.51.100.7');
+    expect(await ip({ TRUST_PROXY: 'true' })).toBe('10.0.0.2');
+    expect(await ip({ TRUST_PROXY: 'false' })).toBe('127.0.0.1');
+  });
+
+  it('the session cookie is Secure on an https site outside production', async () => {
+    const { a, close } = await build({ PUBLIC_WEB_ORIGIN: 'https://trial.example.ir' });
+    const res = await a.inject({ method: 'POST', url: '/api/v1/auth/dev-session', payload: { principalId: seedIds.player, devCode: DEV_CODE } });
+    await close();
+    expect(res.cookies.find((c) => c.name === 'esp_session')?.secure).toBe(true);
+  });
+
+  it('open streams do not use up request slots and are limited per address', async () => {
+    const { a, close } = await build({ MAX_INFLIGHT: '10', REALTIME_MAX_STREAMS_PER_IP: '12' });
+    const address = await a.listen({ port: 0, host: '127.0.0.1' });
+    const ctrl = new AbortController();
+    const stream = () => fetch(`${address}/api/v1/realtime/stream?after=0&channels=none`, { signal: ctrl.signal });
+    const opened = await Promise.all(Array.from({ length: 12 }, stream));
+    expect(opened.map((r) => r.status)).toEqual(Array(12).fill(200));
+    expect((await fetch(`${address}/api/v1/meta/state-machines`)).status).toBe(200);
+    expect((await stream()).status).toBe(429);
+    ctrl.abort(); // closing them frees the places
+    let again = 429;
+    for (let i = 0; i < 50 && again === 429; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      const c = new AbortController();
+      again = (await fetch(`${address}/api/v1/realtime/stream?after=0&channels=none`, { signal: c.signal })).status;
+      c.abort();
+    }
+    expect(again).toBe(200);
+    await close();
   });
 });
 

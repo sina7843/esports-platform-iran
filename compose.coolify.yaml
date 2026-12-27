@@ -15,6 +15,8 @@ x-app-env: &app-env
   PUBLIC_WEB_ORIGIN: ${PUBLIC_WEB_ORIGIN:?set the public https origin}
   PUBLIC_API_ORIGIN: ${PUBLIC_API_ORIGIN:?set the same public https origin}
   TRUST_PROXY: "true"
+  # Coolify's own proxy + the web nginx; one more if a CDN stands in front of Coolify
+  TRUSTED_PROXIES: ${TRUSTED_PROXIES:-2}
 
   MONGO_URL: mongodb://mongo:27017/esports?replicaSet=rs0
   DATA_DIR: /data
@@ -24,9 +26,9 @@ x-app-env: &app-env
   SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-336}
   SIGNED_LINK_TTL_SECONDS: ${SIGNED_LINK_TTL_SECONDS:-300}
 
-  # Public test login. Production must disable this and use a real OTP adapter.
-  AUTH_DEV_LOGIN_ENABLED: ${AUTH_DEV_LOGIN_ENABLED:-true}
-  AUTH_DEV_CODE: ${AUTH_DEV_CODE:?set a private test login code of at least 8 characters}
+  # Test login: anyone with the code can sign in as any account. Off unless both values are set on purpose.
+  AUTH_DEV_LOGIN_ENABLED: ${AUTH_DEV_LOGIN_ENABLED:-false}
+  AUTH_DEV_CODE: ${AUTH_DEV_CODE:-}
 
   # The current codebase only ships development doubles or "none" for these providers.
   PAYMENT_ADAPTER: ${PAYMENT_ADAPTER:-dev}
