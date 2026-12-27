@@ -2,7 +2,7 @@
 
 ## ۱) نصب (محیط محلی/آزمون)
 1. پیش‌نیاز: Node 22.12+، pnpm، Docker. `01-INSTALL-TOOLS.cmd` و `02-SETUP-PROJECT.cmd`.
-2. `06-CREATE-LOCAL-ENV.cmd` فایل `.env` محلی را می‌سازد (راز واقعی در مخزن نیست؛ الگو: `.env.example`).
+2. فایل `.env` محلی را بر اساس `.env.example` بسازید (راز واقعی در مخزن نیست).
 3. `docker compose -f compose.yaml -f compose.local-tools.yaml up -d mongo` ← `pnpm install --frozen-lockfile` ← `pnpm build:libs` ← `pnpm db:migrate` ← `pnpm db:seed` (فقط محلی) ← `pnpm dev:api` و `pnpm dev:worker` و `pnpm dev:web` (سه ترمینال).
 4. بررسی: `pnpm check` (typecheck + lint + test + build).
 

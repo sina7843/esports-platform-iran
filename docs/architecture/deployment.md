@@ -44,7 +44,7 @@ Imageها چندمرحله‌ای، non-root (`esp` / nginx-unprivileged)، فق
 نگاشت خطا: 409/402/5xx/timeout ← `PROVIDER_UNAVAILABLE` (قطع‌کنندهٔ مدار)، 451 ← `RATE_LIMITED`، سایر کدها (403، 411، 418، 424، …) ← ارسال `failed`.
 
 ## راه‌اندازی بدون credential واقعی
-`README.md` → نصب، `docker compose up`, `pnpm db:migrate`, `pnpm db:seed`. هیچ حساب سرویس، پرداخت واقعی یا ارسال پیامک واقعی در این مرحله انجام نمی‌شود. مقادیر محلی را مالک با `06-CREATE-LOCAL-ENV.cmd` می‌سازد.
+`docs/DEVELOPMENT.fa.md` → نصب، `docker compose up`, `pnpm db:migrate`, `pnpm db:seed`. هیچ حساب سرویس، پرداخت واقعی یا ارسال پیامک واقعی در این مرحله انجام نمی‌شود. مقادیر محلی در `.env` و بر اساس `.env.example` تعیین می‌شوند.
 
 ## CI
 `.github/workflows/ci.yml`: install (frozen lockfile) → replica set → typecheck → lint → test → build → docker build سه image. اجرای واقعی CI به مخزن GitHub/Gitea مالک وابسته است و این‌جا فقط محلی اجرا شده است.
