@@ -266,7 +266,7 @@ describe('sanction appeal (INT-005, REF-005)', () => {
 
 describe('corrections (RES-006..008, AC-11)', () => {
   async function approval(matchId: string, head: string) {
-    const a = await t.approvals.request({ action: 'match.result.correct', scope: { type: 'match', id: matchId }, payload: {}, reason: 'TEST ONLY correction' }, { principalId: head, requestId: rid() });
+    const a = await t.approvals.request({ action: 'match.result.correct', scope: { type: 'match', id: matchId }, payload: { outcome: win(1) }, reason: 'TEST ONLY correction' }, { principalId: head, requestId: rid() });
     await t.approvals.decide(a._id, { decision: 'approve', reason: 'ok', expectedVersion: a.version }, { principalId: seedIds.admin, requestId: rid() });
     return a._id;
   }
@@ -297,6 +297,9 @@ describe('corrections (RES-006..008, AC-11)', () => {
     const final = (await scheduled(fx.stageIds[0]!))[0]!;
     expect(final.participantIds).toContain(s1!.participantIds![0]);
     await expect(corrections.request(s1!._id, win(1), 'TEST ONLY wrong winner', null, null, fx.head, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    const other = await approval(s1!._id, fx.head); // approved for win(1)
+    await expect(corrections.request(s1!._id, { kind: 'double_forfeit', reason: null }, 'TEST ONLY wrong winner', null, other, fx.head, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED', details: { fields: ['outcome'] } });
+    await expect(corrections.reopen(s1!._id, 'TEST ONLY reopen', other, fx.head, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED', details: { fields: ['reopen'] } });
     const preview = await corrections.preview(s1!._id, win(1), fx.head, rid());
     expect(preview.resetMatches).toContain(final._id);
     expect(preview.startedDependents).toHaveLength(0);

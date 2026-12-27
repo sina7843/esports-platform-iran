@@ -118,5 +118,5 @@ export const esp05 = {
   getArchive: (eventId: string) => request<Obj>('GET', `/events/${enc(eventId)}/archive`),
   feedback: (eventId: string, score: number, comment: string | null) => request<Obj>('POST', `/events/${enc(eventId)}/feedback`, { body: { score, comment } }),
   eventReport: (eventId: string) => request<Obj>('GET', `/events/${enc(eventId)}/report`),
-  requestApproval: (action: string, scope: { type: string; id: string }, reason: string) => request<{ id: string; state: string }>('POST', '/approvals', { body: { action, scope, payload: {}, reason } }),
+  requestApproval: (action: string, scope: { type: string; id: string }, payload: Obj, reason: string) => request<{ id: string; state: string }>('POST', '/approvals', { body: { action, scope, payload, reason } }),
 };

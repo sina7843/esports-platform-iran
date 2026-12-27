@@ -209,7 +209,7 @@ export class EventsService {
     const st = await this.c.stages.findOne({ _id: stageId });
     if (!st) throw new DomainError('NOT_FOUND', 'stage not found');
     await this.ct.acl.require(actor, 'event.manage', this.scope(st.eventId), requestId);
-    await this.ct.approvals.consume(approvalId, 'stage.start_exception', this.scope(st.eventId), { principalId: actor, requestId });
+    await this.ct.approvals.consume(approvalId, 'stage.start_exception', this.scope(st.eventId), { stageId }, { principalId: actor, requestId });
     const r = await this.c.stages.findOneAndUpdate({ _id: stageId }, { $set: { startException: { approvalId, reason, by: actor, at: iso() } }, $inc: { version: 1 } }, { returnDocument: 'after' });
     await this.audit(actor, 'event.stage.start_exception', st.eventId, requestId, { stageId, reason });
     return r!;
@@ -419,7 +419,7 @@ export class EventsService {
     const e = await this.load(eventId);
     await this.ct.acl.require(actor, 'event.manage', this.scope(e._id), requestId);
     const roles = await this.rolesInScope(actor, this.scope(e._id));
-    await this.ct.approvals.consume(approvalId, 'event.cancel', this.scope(e._id), { principalId: actor, requestId });
+    await this.ct.approvals.consume(approvalId, 'event.cancel', this.scope(e._id), {}, { principalId: actor, requestId });
     const doc = await this.ct.dbh.withTransaction(async (session) => {
       const { doc } = await applyTransition(eventMachine, this.c.events, e._id, { transition: 'cancel', expectedVersion: e.version, actorRoles: roles, approvalId }, {}, session);
       await this.audit(actor, 'event.cancel', e._id, requestId, { reason }, session);

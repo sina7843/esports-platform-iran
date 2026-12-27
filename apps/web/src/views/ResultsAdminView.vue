@@ -95,7 +95,8 @@ async function preview() {
     busy.value = false;
   }
 }
-async function requestApproval(action: 'match.result.correct' | 'event.close') {
+/** An approval covers exactly these values; the correction or the reopening must match them later. */
+async function requestApproval(action: 'match.result.correct' | 'event.close', payload: Record<string, unknown> = {}) {
   if (action === 'match.result.correct') {
     tried['approval'] = true;
     if (Object.keys(compact(vApproval())).length) return;
@@ -104,7 +105,7 @@ async function requestApproval(action: 'match.result.correct' | 'event.close') {
   busy.value = true;
   failure.value = null;
   try {
-    const a = await esp05.requestApproval(action, action === 'event.close' ? { type: 'event', id: eventId.value } : { type: 'match', id: cor.matchId }, action === 'event.close' ? 'close the event' : cor.reason.trim());
+    const a = await esp05.requestApproval(action, action === 'event.close' ? { type: 'event', id: eventId.value } : { type: 'match', id: cor.matchId }, payload, action === 'event.close' ? 'close the event' : cor.reason.trim());
     if (action === 'event.close') cls.approvalId = a.id;
     else cor.approvalId = a.id;
     notice.value = t('res.approvalRequested', { id: a.id });
@@ -209,7 +210,8 @@ const checks = computed(() => {
                   <QTextField id="cor-r" v-model="cor.reason" :label="t('evm.reason')" multiline :rows="2" :max-length="2000" :error="shown('approval', vApproval).reason ?? shown('correct', vCorrect).reason" />
                   <div class="k-row">
                     <QButton variant="secondary" :loading="busy" @click="preview">{{ t('res.preview') }}</QButton>
-                    <QButton variant="ghost" :disabled="busy" @click="requestApproval('match.result.correct')">{{ t('res.requestApproval') }}</QButton>
+                    <QButton variant="ghost" :disabled="busy" @click="requestApproval('match.result.correct', { outcome: outcome() })">{{ t('res.requestApproval') }}</QButton>
+                    <QButton variant="ghost" :disabled="busy" @click="requestApproval('match.result.correct', { reopen: true })">{{ t('res.requestReopenApproval') }}</QButton>
                   </div>
                 </div>
               </QCard>

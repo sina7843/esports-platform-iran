@@ -63,7 +63,7 @@ export class PrizeService {
     } else if (input.payeePrincipalId !== input.ref) throw new DomainError('VALIDATION_FAILED', 'an individual prize is paid to the player');
     if (p.recipient && p.state !== 'defined') {
       if (!input.approvalId) throw new DomainError('PRECONDITION_FAILED', 'changing a verified prize recipient needs an independent approval', { secondApproval: true });
-      await this.ct.approvals.consume(input.approvalId, 'finance.prize.recipient_change', this.scope(p.eventId), { principalId: actor, requestId });
+      await this.ct.approvals.consume(input.approvalId, 'finance.prize.recipient_change', this.scope(p.eventId), { prizeId: p._id, ref: input.ref, payeePrincipalId: input.payeePrincipalId, shares: input.shares }, { principalId: actor, requestId });
     }
     const recipient = { kind: input.kind, ref: input.ref, payeePrincipalId: input.payeePrincipalId, shares: input.shares };
     const roles = await this.roles(actor, p.eventId);
@@ -98,7 +98,7 @@ export class PrizeService {
   async startPayout(prizeId: string, approvalId: string, expectedVersion: number, actor: string, requestId: string): Promise<PrizeDoc> {
     const p = await this.load(prizeId);
     await this.ct.acl.require(actor, 'finance.payout', this.scope(p.eventId), requestId);
-    await this.ct.approvals.consume(approvalId, 'finance.payout', this.scope(p.eventId), { principalId: actor, requestId });
+    await this.ct.approvals.consume(approvalId, 'finance.payout', this.scope(p.eventId), { prizeId: p._id, amountRial: p.amountRial }, { principalId: actor, requestId });
     const roles = await this.roles(actor, p.eventId);
     const doc = await this.ct.dbh.withTransaction(async (session) => (await applyTransition(prizeMachine, this.c.prizes, p._id, { transition: 'start_payout', expectedVersion, actorRoles: roles, approvalId }, { payout: { approvalId, providerRef: null, evidenceFileId: null, paidAt: null }, history: [...p.history, { at: iso(), by: actor, transition: 'start_payout', note: approvalId }] } as Partial<PrizeDoc>, session)).doc);
     await this.ct.audit.append({ actorPrincipalId: actor, action: 'prize.start_payout', target: { type: 'prize', id: p._id }, scope: this.scope(p.eventId), outcome: 'success', details: { approvalId }, requestId });

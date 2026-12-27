@@ -284,7 +284,7 @@ export class PaymentsService {
     }
     if (!opts.system && input.amountRial >= this.ct.config.REFUND_APPROVAL_THRESHOLD_RIAL) {
       if (!input.approvalId) throw new DomainError('PRECONDITION_FAILED', 'refund above threshold needs an independent approval', { secondApproval: true });
-      await this.ct.approvals.consume(input.approvalId, 'finance.refund.large', SITE_SCOPE, { principalId: actor, requestId });
+      await this.ct.approvals.consume(input.approvalId, 'finance.refund.large', SITE_SCOPE, { paymentId: input.paymentId, amountRial: input.amountRial }, { principalId: actor, requestId });
     }
     let refund: RefundDoc;
     try {
@@ -365,7 +365,9 @@ export class PaymentsService {
     await this.ct.acl.require(actor, 'finance.read', SITE_SCOPE, requestId);
     const file = await this.ct.files.get(input.evidenceFileId);
     if (!file || file.quarantined || file.visibility !== 'private') throw new DomainError('PRECONDITION_FAILED', 'evidence must be a clean private file');
-    await this.ct.approvals.consume(input.approvalId, 'finance.manual_payment', SITE_SCOPE, { principalId: actor, requestId });
+    const due = await this.c.orders.findOne({ _id: input.orderId }, { projection: { totalRial: 1 } });
+    if (!due) throw new DomainError('PRECONDITION_FAILED', 'order is not payable');
+    await this.ct.approvals.consume(input.approvalId, 'finance.manual_payment', SITE_SCOPE, { orderId: input.orderId, amountRial: due.totalRial }, { principalId: actor, requestId });
     return this.ct.dbh.withTransaction(async (session) => {
       const order = await this.c.orders.findOne({ _id: input.orderId, state: { $in: ['open', 'expired'] } }, { session });
       if (!order) throw new DomainError('PRECONDITION_FAILED', 'order is not payable');

@@ -1,4 +1,5 @@
-import { DomainError, sensitiveActionApproverPermission, type Scope, type SensitiveAction } from '@esp/contracts';
+import { isDeepStrictEqual } from 'node:util';
+import { DomainError, MatchOutcomeSchema, sensitiveActionApproverPermission, type Scope, type SensitiveAction } from '@esp/contracts';
 import type { Collections, ApprovalDoc } from '../db/collections.js';
 import { newId } from '../ids.js';
 import type { Acl } from '../acl/acl.js';
@@ -22,12 +23,14 @@ export class Approvals {
 
   async request(input: { action: SensitiveAction; scope: Scope; payload: Record<string, unknown>; reason: string }, actor: { principalId: string; requestId: string }): Promise<ApprovalDoc> {
     await this.acl.require(actor.principalId, 'approval.request', input.scope, actor.requestId);
+    // stored in the same normal form as the correction that will be compared with it
+    const outcome = input.action === 'match.result.correct' && input.payload['outcome'] ? { outcome: MatchOutcomeSchema.parse(input.payload['outcome']) } : {};
     const now = new Date();
     const doc: ApprovalDoc = {
       _id: newId('apr'),
       action: input.action,
       scope: input.scope,
-      payload: { ...input.payload, reason: input.reason },
+      payload: { ...input.payload, ...outcome, reason: input.reason },
       requestedBy: actor.principalId,
       requestedAt: now.toISOString(),
       decidedBy: null,
@@ -67,14 +70,28 @@ export class Approvals {
     return updated;
   }
 
-  /** Consumes an approved approval exactly once for the given action/scope; returns it or throws. */
-  async consume(id: string, action: SensitiveAction, scope: Scope, executor: { principalId: string; requestId: string }): Promise<ApprovalDoc> {
+  /**
+   * Consumes an approved approval exactly once for the given action/scope; returns it or throws. `expected` is what is
+   * about to be executed (target, amount, …): the approver must have seen the same values in the request payload.
+   * Pass `{}` only when the scope itself is the target.
+   */
+  async consume(id: string, action: SensitiveAction, scope: Scope, expected: Record<string, unknown>, executor: { principalId: string; requestId: string }): Promise<ApprovalDoc> {
     const a = await this.c.approvals.findOne({ _id: id });
     if (!a) throw new DomainError('NOT_FOUND', 'approval not found');
     if (a.action !== action || a.scope.type !== scope.type || a.scope.id !== scope.id) throw new DomainError('PRECONDITION_FAILED', 'approval does not match this action/scope');
     if (a.state !== 'approved') throw new DomainError('PRECONDITION_FAILED', `approval is ${a.state}`);
+    const now = new Date().toISOString();
+    if (a.expiresAt <= now) {
+      await this.c.approvals.updateOne({ _id: id, state: 'approved' }, { $set: { state: 'expired' }, $inc: { version: 1 } });
+      throw new DomainError('PRECONDITION_FAILED', 'approval expired');
+    }
+    const mismatch = Object.keys(expected).filter((k) => !isDeepStrictEqual(a.payload[k] ?? null, expected[k] ?? null));
+    if (mismatch.length) {
+      await this.audit.append({ actorPrincipalId: executor.principalId, action: 'approval.mismatch_blocked', target: { type: 'approval', id }, scope, outcome: 'denied', details: { action, fields: mismatch }, requestId: executor.requestId });
+      throw new DomainError('PRECONDITION_FAILED', `approval was given for different values: ${mismatch.join(', ')}`, { fields: mismatch });
+    }
     if (a.decidedBy === executor.principalId && a.requestedBy === executor.principalId) throw new DomainError('SEPARATION_OF_DUTIES', 'executor cannot be both requester and approver');
-    const r = await this.c.approvals.findOneAndUpdate({ _id: id, state: 'approved' }, { $set: { state: 'executed' }, $inc: { version: 1 } }, { returnDocument: 'after' });
+    const r = await this.c.approvals.findOneAndUpdate({ _id: id, state: 'approved', expiresAt: { $gt: now } }, { $set: { state: 'executed' }, $inc: { version: 1 } }, { returnDocument: 'after' });
     if (!r) throw new DomainError('CONFLICT', 'approval already consumed');
     await this.audit.append({ actorPrincipalId: executor.principalId, action: 'approval.executed', target: { type: 'approval', id }, scope, outcome: 'success', details: { action }, requestId: executor.requestId });
     return r;

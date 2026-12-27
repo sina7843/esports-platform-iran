@@ -32,8 +32,8 @@ async function evidence() {
   const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 5)]);
   return (await t.files.upload({ data: png, originalName: 'transfer.png', declaredMime: 'image/png', visibility: 'private', scope: { type: 'site', id: 'site' }, retentionClass: 'dispute_evidence' }, { principalId: seedIds.admin, requestId: rid() }))._id;
 }
-async function approved() {
-  const a = await t.approvals.request({ action: 'finance.payout', scope: { type: 'site', id: 'site' }, payload: {}, reason: 'settlement' }, { principalId: seedIds.finance, requestId: rid() });
+async function approved(amountRial: number) {
+  const a = await t.approvals.request({ action: 'finance.payout', scope: { type: 'site', id: 'site' }, payload: { organizationId: seedIds.orgB, amountRial }, reason: 'settlement' }, { principalId: seedIds.finance, requestId: rid() });
   await t.approvals.decide(a._id, { decision: 'approve', reason: 'checked', expectedVersion: 0 }, { principalId: seedIds.finance2, requestId: rid() });
   return a._id;
 }
@@ -145,7 +145,7 @@ describe('organizer settlement double-spend protection (FIN-008)', () => {
   it('concurrent settlements with different keys can never pay out more than the balance', async () => {
     await owe(seedIds.orgB, 1_000_000);
     const before = await com.organizerBalance(seedIds.orgB);
-    const [a1, a2, f1, f2] = await Promise.all([approved(), approved(), evidence(), evidence()]);
+    const [a1, a2, f1, f2] = await Promise.all([approved(600_000), approved(600_000), evidence(), evidence()]);
     const res = await Promise.allSettled([
       com.settleOrganizer(seedIds.orgB, 600_000, a1, f1, `race-a-${a1}`, seedIds.finance, rid()),
       com.settleOrganizer(seedIds.orgB, 600_000, a2, f2, `race-b-${a2}`, seedIds.finance, rid()),
@@ -160,7 +160,7 @@ describe('organizer settlement double-spend protection (FIN-008)', () => {
     await owe(seedIds.orgB, 500_000);
     const before = await com.organizerBalance(seedIds.orgB);
     const key = `same-key-${Date.now()}`;
-    const [a1, a2, f] = await Promise.all([approved(), approved(), evidence()]);
+    const [a1, a2, f] = await Promise.all([approved(100_000), approved(100_000), evidence()]);
     const res = await Promise.allSettled([com.settleOrganizer(seedIds.orgB, 100_000, a1, f, key, seedIds.finance, rid()), com.settleOrganizer(seedIds.orgB, 100_000, a2, f, key, seedIds.finance, rid())]);
     expect(res.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     expect(await com.organizerBalance(seedIds.orgB)).toBe(before - 100_000);
@@ -170,12 +170,12 @@ describe('organizer settlement double-spend protection (FIN-008)', () => {
   it('a rejected amount (zero, negative, over balance) leaves the key reusable and nothing posted', async () => {
     const f = await evidence();
     const key = `retry-key-${Date.now()}`;
-    await expect(com.settleOrganizer(seedIds.orgB, 0, await approved(), f, key, seedIds.finance, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-    await expect(com.settleOrganizer(seedIds.orgB, -5, await approved(), f, key, seedIds.finance, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    await expect(com.settleOrganizer(seedIds.orgB, 0, await approved(0), f, key, seedIds.finance, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    await expect(com.settleOrganizer(seedIds.orgB, -5, await approved(-5), f, key, seedIds.finance, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
     const owed = await com.organizerBalance(seedIds.orgB);
-    await expect(com.settleOrganizer(seedIds.orgB, owed + 1, await approved(), f, key, seedIds.finance, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    await expect(com.settleOrganizer(seedIds.orgB, owed + 1, await approved(owed + 1), f, key, seedIds.finance, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
     expect(await t.c.ledger.countDocuments({ 'refs.idempotencyKey': key })).toBe(0);
-    await com.settleOrganizer(seedIds.orgB, owed, await approved(), f, key, seedIds.finance, rid());
+    await com.settleOrganizer(seedIds.orgB, owed, await approved(owed), f, key, seedIds.finance, rid());
     // organizerBalance negates the ledger sum, so a settled-to-zero balance is -0 (serialises as 0 in JSON)
     expect((await com.organizerBalance(seedIds.orgB)) === 0).toBe(true);
   });
@@ -184,9 +184,10 @@ describe('organizer settlement double-spend protection (FIN-008)', () => {
     await owe(seedIds.orgB, 50_000);
     const f = await evidence();
     await t.c.files.updateOne({ _id: f }, { $set: { quarantined: true } });
-    await expect(com.settleOrganizer(seedIds.orgB, 10_000, await approved(), f, `q-${Date.now()}`, seedIds.finance, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    await expect(com.settleOrganizer(seedIds.orgB, 10_000, await approved(10_000), f, `q-${Date.now()}`, seedIds.finance, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
     const clean = await evidence();
-    const a = await approved();
+    const a = await approved(10_000);
+    await expect(com.settleOrganizer(seedIds.orgB, 20_000, a, clean, `more-${Date.now()}`, seedIds.finance, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED', details: { fields: ['amountRial'] } });
     await com.settleOrganizer(seedIds.orgB, 10_000, a, clean, `ok-${Date.now()}`, seedIds.finance, rid());
     await expect(com.settleOrganizer(seedIds.orgB, 10_000, a, clean, `reuse-${Date.now()}`, seedIds.finance, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
   });

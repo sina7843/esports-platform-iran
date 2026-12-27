@@ -48,7 +48,7 @@ export class SanctionService {
     if (input.scope.kind === 'platform') {
       await this.ct.acl.require(actor, 'discipline.platform_wide', SITE, requestId);
       if (!input.approvalId) throw new DomainError('PRECONDITION_FAILED', 'a platform-wide sanction needs an independent disciplinary approval (INT-004)');
-      const a = await this.ct.approvals.consume(input.approvalId, 'discipline.platform_extend', SITE, { principalId: actor, requestId });
+      const a = await this.ct.approvals.consume(input.approvalId, 'discipline.platform_extend', SITE, { subjectRef: input.subject.ref, type: input.type, until: input.until }, { principalId: actor, requestId });
       extension = { approvalId: a._id, by: a.decidedBy ?? 'unknown', at: iso() };
       rulesRef = eventId ? { ...(await citeClause(this.ct, eventId, input.clauseKey)) } : { packageId: null, clauseKey: input.clauseKey, citation: 'platform conduct policy' };
     } else {

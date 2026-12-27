@@ -189,6 +189,25 @@ describe('ResultsAdminView sanctions', () => {
   });
 });
 
+describe('ResultsAdminView approvals', () => {
+  it('asks for approval of exactly what will be done: this outcome, or reopening', async () => {
+    const blockers = { unfinishedStages: [], openMatches: [], openCases: [], corrections: [], openObligationsRial: 0, canFinish: false, canClose: false };
+    const match = { id: 'm1', state: 'final', sides: [{ displayName: 'A', roster: [] }, { displayName: 'B', roster: [] }] };
+    const fetchMock = server([['/events/e1/manage', { event: { version: 2 } }], ['/close-blockers', blockers], ['/events/e1/schedule', { items: [match] }], ['/approvals', { id: 'apr_1', state: 'pending' }]]);
+    vi.stubGlobal('fetch', fetchMock);
+    const w = await at('/events/e1/live', ResultsAdminView);
+    await w.findAll('[role="tab"]').find((b) => b.attributes('data-key') === 'correction')!.trigger('click');
+    await w.get('#cor-m').setValue('m1');
+    await w.get('#cor-w').setValue('0');
+    await w.get('#cor-r').setValue('wrong winner recorded');
+    for (const label of ['درخواست تأیید', 'درخواست تأیید بازگشایی']) { await w.findAll('button').find((b) => b.text() === label)!.trigger('click'); await flushPromises(); }
+    expect(mutating(fetchMock).map(bodyOf)).toEqual([
+      { action: 'match.result.correct', scope: { type: 'match', id: 'm1' }, payload: { outcome: { kind: 'win', winnerSide: 0, scores: null, maps: null } }, reason: 'wrong winner recorded' },
+      { action: 'match.result.correct', scope: { type: 'match', id: 'm1' }, payload: { reopen: true }, reason: 'wrong winner recorded' },
+    ]);
+  });
+});
+
 describe('NewsroomView post editing', () => {
   const draftPost = { _id: 'p1', title: 'Final day', body: 'original body', state: 'draft', version: 3, kind: 'text', spoiler: false, source: 'reporter', visibility: [], internalNotes: [], reviewNote: null };
   const published = { ...draftPost, _id: 'p2', body: 'live body', state: 'published' };

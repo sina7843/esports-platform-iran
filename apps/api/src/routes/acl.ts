@@ -25,7 +25,7 @@ export function aclRoutes(app: FastifyInstance, container: Container): void {
     if (req.body.role === 'platform_admin') {
       const approvalId = (req.headers['x-approval-id'] as string | undefined) ?? '';
       if (!approvalId) throw new DomainError('PRECONDITION_FAILED', 'granting platform_admin requires an approved approval id in X-Approval-Id');
-      await container.approvals.consume(approvalId, 'acl.grant.platform_admin', req.body.scope, { principalId: ctx.principal._id, requestId: req.id });
+      await container.approvals.consume(approvalId, 'acl.grant.platform_admin', req.body.scope, { principalId: req.body.principalId }, { principalId: ctx.principal._id, requestId: req.id });
     }
     const g = await container.acl.grant(req.body, { principalId: ctx.principal._id, requestId: req.id });
     return reply.status(201).send(grantOut(g));

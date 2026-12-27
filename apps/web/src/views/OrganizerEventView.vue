@@ -110,7 +110,7 @@ const dup = reactive({ slug: '', name: '', asTemplate: false });
 const cancel = reactive({ approvalId: '', reason: '' });
 async function requestCancel() {
   await act(async () => {
-    const a = await esp03.requestApproval('event.cancel', { type: 'event', id: id.value }, cancel.reason || 'event cancellation');
+    const a = await esp03.requestApproval('event.cancel', { type: 'event', id: id.value }, {}, cancel.reason || 'event cancellation');
     cancel.approvalId = a.id;
   }, t('evm.approvalRequested'));
 }
@@ -245,7 +245,7 @@ const checkStart = (stageId: string) => act(async () => {
   startInfo[stageId] = { ok: r.ok, reasons: r.waitingFor.map((w) => t('evm.waitingFor', { s: m.value?.stages.find((s) => s.id === w)?.name ?? w })) };
 }, '');
 const requestStageException = (stageId: string) => act(async () => {
-  exc.approvalId = (await esp03.requestApproval('stage.start_exception', { type: 'event', id: id.value }, `${stageId}: ${exc.reason}`)).id;
+  exc.approvalId = (await esp03.requestApproval('stage.start_exception', { type: 'event', id: id.value }, { stageId }, `${stageId}: ${exc.reason}`)).id;
 }, t('evm.approvalRequested'));
 // STG-002/005: qualification slots record their origin; the server refuses duplicates and unfinished sources
 const slotList = reactive<Record<string, Obj[]>>({});
