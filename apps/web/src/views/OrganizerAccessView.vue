@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { QBadge, QButton, QCard, QConfirmDialog, QContainer, QDataState, QDataTable, QDateField, QDialog, QEmptyState, QPageHeader, QSearchField, QSelect, QSwitch, QTextField, fa, formatJalali, useToast, type QDataTableColumn } from '@esp/ui';
-import { Roles, roleScopeTypes, ScopeTypes, type Grant, type Role, type ScopeType } from '@esp/contracts';
+import { grantableRoles, Roles, roleScopeTypes, ScopeTypes, type Grant, type Role, type ScopeType } from '@esp/contracts';
 import { api, type ApiClientError } from '../api/client';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
@@ -46,6 +46,7 @@ const q = ref('');
 const roleFilter = ref('');
 const showRevoked = ref(false);
 const roleOptions = computed(() => Roles.filter((r) => roleScopeTypes[r].includes(loaded.value?.type ?? scopeType.value)));
+const grantOptions = computed(() => roleOptions.value.filter((r) => (session.me?.grants ?? []).some((g) => !g.revokedAt && grantableRoles[g.role]?.includes(r))));
 const visible = computed(() =>
   grants.value.filter((g) => (showRevoked.value || !g.revokedAt) && (!roleFilter.value || g.role === roleFilter.value) && (!q.value.trim() || g.principalId.includes(q.value.trim()))),
 );
@@ -179,7 +180,7 @@ const cols = computed<QDataTableColumn<Grant>[]>(() => [
     <QDialog :open="createOpen" size="md" :title="t('org.access.create')" @close="createOpen = false">
       <form id="oa-create" class="k-stack" novalidate @submit.prevent="create">
         <QTextField id="c-pid" v-model="principalId" :label="t('org.access.principalId')" required ltr :max-length="64" :error="createErrs.principalId" />
-        <QSelect id="c-role" v-model="role" :label="t('org.access.role')" required :placeholder="'—'" :options="roleOptions.map((r) => ({ value: r, label: r }))" :error="createErrs.role" />
+        <QSelect id="c-role" v-model="role" :label="t('org.access.role')" required :placeholder="'—'" :options="grantOptions.map((r) => ({ value: r, label: r }))" :error="createErrs.role" />
         <QDateField id="c-exp" v-model="expiresAt" :label="t('org.access.expiresAt')" with-time disable-past :error="createErrs.expiresAt" />
         <QTextField id="c-reason" v-model="reason" :label="t('org.access.reason')" :max-length="500" :error="createErrs.reason" />
       </form>

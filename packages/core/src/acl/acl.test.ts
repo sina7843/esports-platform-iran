@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Role, Scope } from '@esp/contracts';
 import { testContainer, rid } from '../test/harness.js';
 import { seedIds } from '../db/seed.js';
 
@@ -94,5 +95,28 @@ describe('independent second approval (ACL-003)', () => {
     await t.c.approvals.updateOne({ _id: req._id }, { $set: { expiresAt: new Date(Date.now() - 1000).toISOString() } });
     await expect(t.approvals.consume(req._id, 'finance.payout', { type: 'site', id: 'site' }, { amountRial: 5 }, { principalId: seedIds.finance, requestId: rid() })).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
     expect((await t.c.approvals.findOne({ _id: req._id }))!.state).toBe('expired');
+  });
+});
+
+describe('who may hand out which role (ACL-003)', () => {
+  const event = { type: 'event', id: seedIds.eventA } as const;
+  const org = { type: 'organization', id: seedIds.orgA } as const;
+  const may = (actor: string, role: Role, scope: Scope, principalId: string = seedIds.player) => t.acl.requireGrantable(actor, { principalId, role, scope }, rid()).then(() => 'ok', (e: { code?: string }) => e.code);
+
+  it('an organizer staffs the event but cannot mint a finance officer; an official cannot mint an organizer', async () => {
+    expect(await may(seedIds.organizer, 'referee', event)).toBe('ok');
+    expect(await may(seedIds.organizer, 'organizer', org)).toBe('ok');
+    expect(await may(seedIds.organizer, 'finance_officer', event)).toBe('FORBIDDEN');
+    const head = seedIds.captain;
+    await t.acl.grant({ principalId: head, role: 'head_referee', scope: event, expiresAt: null, reason: 'test' }, { principalId: seedIds.admin, requestId: rid() });
+    expect(await may(head, 'referee', event)).toBe('ok');
+    for (const role of ['organizer', 'head_referee', 'finance_officer'] as const) expect(await may(head, role, event)).toBe('FORBIDDEN');
+    expect(await may(seedIds.admin, 'finance_officer', event)).toBe('ok');
+  });
+
+  it('nobody grants a role to themselves, and the authority must reach the scope', async () => {
+    expect(await may(seedIds.organizer, 'referee', event, seedIds.organizer)).toBe('SEPARATION_OF_DUTIES');
+    expect(await may(seedIds.admin, 'finance_officer', event, seedIds.admin)).toBe('SEPARATION_OF_DUTIES');
+    expect(await may(seedIds.organizerB, 'referee', event)).toBe('FORBIDDEN');
   });
 });

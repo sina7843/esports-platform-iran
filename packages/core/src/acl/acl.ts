@@ -2,6 +2,7 @@ import type { ClientSession } from 'mongodb';
 import {
   DomainError,
   SITE_SCOPE,
+  grantableRoles,
   rolePermissions,
   roleScopeTypes,
   scopeInheritance,
@@ -111,6 +112,21 @@ export class Acl {
       await this.audit.append({ actorPrincipalId: principalId, action: 'acl.conflict_of_interest', target: { type: scope.type, id: scope.id }, scope, outcome: 'denied', requestId });
       throw new DomainError('CONFLICT_OF_INTEREST', 'actor is an interested party of this resource');
     }
+  }
+
+  /**
+   * A person handing out a role: `acl.grant` in the scope, a role their own role may give (ACL-003), and never to
+   * themselves. `grant` itself stays unchecked for system flows whose authority is a different permission.
+   */
+  async requireGrantable(actorId: string, input: { principalId: string; role: Role; scope: Scope }, requestId: string): Promise<void> {
+    await this.require(actorId, 'acl.grant', input.scope, requestId);
+    const deny = async (code: 'SEPARATION_OF_DUTIES' | 'FORBIDDEN', message: string) => {
+      await this.audit.append({ actorPrincipalId: actorId, action: 'acl.grant.blocked', target: { type: 'principal', id: input.principalId }, scope: input.scope, outcome: 'denied', details: { role: input.role }, requestId });
+      throw new DomainError(code, message);
+    };
+    if (input.principalId === actorId) await deny('SEPARATION_OF_DUTIES', 'you cannot grant a role to yourself');
+    const [grants, ctx] = await Promise.all([this.activeGrants(actorId), this.resourceContext(input.scope)]);
+    if (!grants.some((g) => grantableRoles[g.role]?.includes(input.role) && Acl.decide([g], 'acl.grant', ctx).allowed)) await deny('FORBIDDEN', `your role cannot grant ${input.role}`);
   }
 
   async grant(
