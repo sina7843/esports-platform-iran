@@ -20,6 +20,7 @@ type Message = Awaited<ReturnType<typeof esp06.roomMessages>>['items'][number];
 const room = computed(() => `cls:${p.session.id}`);
 const messages = ref<Message[]>([]);
 const failure = ref('');
+const offline = ref(''); // clears itself with the next good load
 const log = ref<HTMLElement | null>(null);
 let asked = 0;
 /** Keeps the reader's place: scrolls down only from the bottom, or after their own message. */
@@ -27,6 +28,7 @@ async function refresh(toEnd = false) {
   const mine = ++asked;
   try {
     const items = (await esp06.roomMessages(room.value)).items.reverse();
+    offline.value = '';
     if (mine !== asked) return; // a newer answer is on its way
     const el = log.value;
     const follow = toEnd || !el || el.scrollHeight - el.scrollTop - el.clientHeight < 40;
@@ -34,7 +36,7 @@ async function refresh(toEnd = false) {
     await nextTick();
     if (follow && log.value) log.value.scrollTop = log.value.scrollHeight;
   } catch (e) {
-    failure.value = errorText(toClientError(e).code);
+    offline.value = errorText(toClientError(e).code);
   }
 }
 defineExpose({ refresh });
@@ -116,7 +118,7 @@ const report = (m: Message) => act(() => esp06.report('chat', m._id, 'reported f
           </li>
         </ol>
       </div>
-      <QAlert v-if="failure" tone="danger">{{ failure }}</QAlert>
+      <QAlert v-if="failure || offline" tone="danger">{{ failure || offline }}</QAlert>
       <p v-if="closed" class="p-cc-closed">{{ closed }}</p>
       <form v-else class="p-cc-form" novalidate @submit.prevent="send">
         <QTextField id="cc-text" v-model="text" :label="t('acad.c.write')" hide-label :placeholder="t('acad.c.write')" multiline :rows="2" :max-length="1000" :error="textErr" @keydown.enter.exact.prevent="send" />

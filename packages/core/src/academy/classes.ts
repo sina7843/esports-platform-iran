@@ -7,6 +7,8 @@ const iso = (ms = Date.now()) => new Date(ms).toISOString();
 const HOUR = 3600_000;
 export const MAX_LIVE_MS = 6 * HOUR;
 export const MAX_READY_MS = 24 * HOUR;
+/** Longer than the provider may take to create a stream. */
+export const CREATE_GRACE_MS = 120_000;
 
 /** Live time is billed by the hour, so every path that ends or abandons a class deletes the provider stream. */
 export class ClassService {
@@ -43,18 +45,20 @@ export class ClassService {
     }
     const kept = await this.c.courseSessions.updateOne(mine, { $set: { 'live.streamId': stream.streamId, 'live.playerUrl': stream.playerUrl } });
     if (!kept.matchedCount) {
-      await this.api.deleteStream(stream.streamId); // cancelled or removed while the provider was working
+      await this.api.deleteStream(stream.streamId); // cancelled after the grace period while the provider was still working
       throw new DomainError('CONFLICT', 'the preparation was cancelled');
     }
     await this.audit(actor, 'course.class.prepare', course, { sessionId }, requestId);
   }
-  /** Back to idle; also the way out when a crash left a prepared class without a stream. */
+  /** Back to idle; after a grace period also the way out when a crash left a prepared class without a stream. */
   async cancel(sessionId: string, actor: string): Promise<void> {
     await taughtSession(this.ct, sessionId, actor);
     if (!(await this.unprepare(sessionId))) throw new DomainError('ILLEGAL_TRANSITION', 'the class is not waiting to start');
   }
   private async unprepare(sessionId: string): Promise<boolean> {
-    const s = await this.c.courseSessions.findOneAndUpdate({ _id: sessionId, 'live.state': 'ready' }, { $set: { 'live.state': 'idle', 'live.preparedAt': null } }, { returnDocument: 'after' });
+    // not while the stream is being created: its id would be lost and the provider would keep it
+    const settled = [{ 'live.streamId': { $ne: null } }, { 'live.preparedAt': { $lt: iso(Date.now() - CREATE_GRACE_MS) } }];
+    const s = await this.c.courseSessions.findOneAndUpdate({ _id: sessionId, 'live.state': 'ready', $or: settled }, { $set: { 'live.state': 'idle', 'live.preparedAt': null } }, { returnDocument: 'after' });
     if (s) await this.dropStream(sessionId, s.live!.streamId);
     return !!s;
   }
@@ -74,6 +78,7 @@ export class ClassService {
 
   async start(sessionId: string, actor: string, requestId: string): Promise<void> {
     const { course } = await taughtSession(this.ct, sessionId, actor);
+    if (course.state !== 'published') throw new DomainError('PRECONDITION_FAILED', 'publish the course first');
     await this.ct.dbh.withTransaction(async (s) => {
       const r = await this.c.courseSessions.updateOne({ _id: sessionId, 'live.state': 'ready', 'live.streamId': { $ne: null } }, { $set: { 'live.state': 'live', 'live.startedAt': iso() } }, { session: s });
       if (!r.modifiedCount) throw new DomainError('ILLEGAL_TRANSITION', 'prepare the class first');

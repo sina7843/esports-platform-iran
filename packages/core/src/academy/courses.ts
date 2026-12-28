@@ -42,9 +42,9 @@ export class CourseService {
       if (await this.c.enrollments.findOne({ courseId: id })) throw new DomainError('CONFLICT', 'the mode is locked after the first enrollment');
       if (await this.c.courseSessions.findOne({ courseId: id, kind: { $nin: [...ALLOWED[set.mode]] } })) throw new DomainError('CONFLICT', 'existing sessions do not fit this mode');
     }
-    // enroll() also bumps version, so a seat taken or a first enrollment between the read and the write fails here
     if (set.capacity != null && set.capacity < course.enrolledCount) throw new DomainError('CONFLICT', 'capacity is below the number of enrolled students');
-    const r = await this.c.courses.findOneAndUpdate({ _id: id, version: expectedVersion }, { $set: { ...defined(set), updatedAt: iso() }, $inc: { version: 1 } }, { returnDocument: 'after' });
+    // enrolledCount in the filter: a seat taken between the read and the write must not pass the two checks above
+    const r = await this.c.courses.findOneAndUpdate({ _id: id, version: expectedVersion, enrolledCount: course.enrolledCount }, { $set: { ...defined(set), updatedAt: iso() }, $inc: { version: 1 } }, { returnDocument: 'after' });
     if (!r) throw new DomainError('VERSION_CONFLICT', 'course was modified');
     await this.audit(actor, 'course.update', id, { fields: Object.keys(defined(set)) }, requestId);
     return r;
@@ -85,7 +85,7 @@ export class CourseService {
   async removeSession(sessionId: string, actor: string, requestId: string): Promise<void> {
     const { session, course } = await managedSession(this.ct, sessionId, actor);
     // the filter repeats the check, so an upload or class started meanwhile is never orphaned at the provider
-    const r = await this.c.courseSessions.deleteOne({ _id: sessionId, video: null, 'live.streamId': null });
+    const r = await this.c.courseSessions.deleteOne({ _id: sessionId, video: null, 'live.streamId': null, 'live.state': { $nin: ['ready', 'live'] } });
     if (!r.deletedCount) throw new DomainError('CONFLICT', 'remove the video or end the class first');
     if (course.state === 'published' && !(await this.c.courseSessions.findOne({ courseId: course._id }))) {
       await this.c.courseSessions.insertOne(session);
@@ -103,7 +103,7 @@ export class CourseService {
       if (await this.c.enrollments.findOne({ _id, state: 'active' }, { session: s })) return;
       if (course.capacity !== null && course.enrolledCount >= course.capacity) throw new DomainError('CONFLICT', 'the course is full', { reason: 'full' });
       // two transactions writing the same course conflict; the driver retries the loser, which then sees the new count
-      await this.c.courses.updateOne({ _id: courseId }, { $inc: { enrolledCount: 1, version: 1 } }, { session: s });
+      await this.c.courses.updateOne({ _id: courseId }, { $inc: { enrolledCount: 1 } }, { session: s });
       await this.c.enrollments.updateOne({ _id }, { $set: { courseId, principalId: actor, state: 'active', enrolledAt: iso(), withdrawnAt: null } }, { upsert: true, session: s });
     });
     await this.audit(actor, 'course.enroll', courseId, {}, requestId);
@@ -112,7 +112,7 @@ export class CourseService {
     await this.ct.dbh.withTransaction(async (s) => {
       const r = await this.c.enrollments.updateOne({ _id: `${courseId}:${actor}`, state: 'active' }, { $set: { state: 'withdrawn', withdrawnAt: iso() } }, { session: s });
       if (!r.modifiedCount) throw new DomainError('NOT_FOUND', 'you are not enrolled');
-      await this.c.courses.updateOne({ _id: courseId }, { $inc: { enrolledCount: -1, version: 1 } }, { session: s });
+      await this.c.courses.updateOne({ _id: courseId }, { $inc: { enrolledCount: -1 } }, { session: s });
     });
     await this.audit(actor, 'course.withdraw', courseId, {}, requestId);
   }

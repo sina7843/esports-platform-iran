@@ -16,6 +16,7 @@ export function registerErrorHandling(app: FastifyInstance): void {
     };
     if (err instanceof DomainError) {
       if (err.code === 'INTERNAL') req.log.error({ err }, 'domain internal error');
+      else if (err.cause) req.log.warn({ err }, 'provider call failed'); // the detail stays here, clients get the general message
       return send(err.status, err.code, err.message, err.details);
     }
     if (hasZodFastifySchemaValidationErrors(err)) {

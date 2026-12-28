@@ -146,6 +146,10 @@ describe('academy over HTTP', () => {
     expect((await app.inject({ url: url(`/sessions/${sid}`), headers: admin })).json()).toMatchObject({ canManage: true, canChat: false });
     expect(seen.body).not.toMatch(/rtmp:|streamId|mutedIds/);
 
+    const feed = await app.inject({ url: `/api/v1/realtime/events?after=0&channels=${encodeURIComponent(`chat:cls:${sid}`)}`, headers: player });
+    expect(feed.json().events.length).toBeGreaterThan(0);
+    expect(feed.body).not.toContain('principalIds');
+
     const mute = (headers: Record<string, string>, payload: unknown) => app.inject({ method: 'POST', url: url(`/sessions/${sid}/mute`), headers, payload: payload as object });
     expect([(await mute(player, { principalId: seedIds.player, muted: true })).statusCode, (await mute(teacher, { principalId: seedIds.player })).statusCode, (await mute(teacher, { principalId: seedIds.player, muted: true })).statusCode]).toEqual([403, 400, 200]);
     const silenced = await say(player, 'باز');
@@ -161,11 +165,11 @@ describe('academy over HTTP', () => {
   });
 
   it('a class behind one shared address is counted per person, and visitors per address', async () => {
-    const [player, captain] = [await as(seedIds.player), await as(seedIds.captain)];
+    const [referee, captain] = [await as(seedIds.referee), await as(seedIds.captain)];
     const remoteAddress = '203.0.113.90'; // not on the development allow-list
     const left = async (path: string, headers: Record<string, string> = {}) => Number((await app.inject({ url: `/api/v1${path}`, headers, remoteAddress })).headers['x-ratelimit-remaining']);
     const poll = '/realtime/events?after=0&channels=system&limit=1';
-    expect([await left(poll, player), await left(poll, player), await left(poll, captain), await left(poll), await left(poll)]).toEqual([4999, 4998, 4999, 4999, 4998]);
-    expect([await left('/academy/courses', player), await left('/academy/courses', captain)]).toEqual([4999, 4998]); // every other route stays per address
+    expect([await left(poll, referee), await left(poll, referee), await left(poll, captain), await left(poll), await left(poll)]).toEqual([4999, 4998, 4999, 4999, 4998]);
+    expect([await left('/academy/courses', referee), await left('/academy/courses', captain)]).toEqual([4999, 4998]); // every other route stays per address
   });
 });

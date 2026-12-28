@@ -141,6 +141,9 @@ export class DevVideoAdapter implements VideoAdapter {
     await writeFile(this.file(input.uploadId), JSON.stringify({ size: u.size, offset }));
     return { offset };
   }
+  async deleteUpload(uploadId: string) {
+    await this.deleteVideo(uploadId);
+  }
   async createVideo(input: { uploadId: string }) {
     return { videoId: input.uploadId };
   }

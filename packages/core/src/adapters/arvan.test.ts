@@ -64,17 +64,19 @@ describe('ArvanVideoAdapter', () => {
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['POST /live/2.0/streams', 'GET /live/2.0/streams/s-1', 'DELETE /live/2.0/streams/s-1']);
   });
 
-  it('maps every failure and never shows the key', async () => {
+  it('maps every failure; the message is general, the detail is in the cause, and neither shows the key', async () => {
     const expected = { 401: 'PROVIDER_UNAVAILABLE', 402: 'PROVIDER_UNAVAILABLE', 403: 'PROVIDER_UNAVAILABLE', 500: 'PROVIDER_UNAVAILABLE', 404: 'NOT_FOUND', 409: 'CONFLICT', 429: 'RATE_LIMITED', 422: 'VALIDATION_FAILED' };
     for (const [status, code] of Object.entries(expected)) {
-      const e = await adapter(() => ({ status: Number(status), body: { message: `bad ${KEY}` } })).a.videoInfo('v').catch((x: unknown) => x);
+      const e = await adapter(() => ({ status: Number(status), body: { message: `bad ${KEY}` } })).a.videoInfo('vid-7').catch((x: unknown) => x);
       expect(e, status).toMatchObject({ code });
-      expect((e as Error).message).not.toContain(KEY);
+      expect((e as Error).message).not.toMatch(/vid-7|bad/);
+      expect(((e as Error).cause as Error).message).toContain('vid-7');
+      expect(((e as Error).cause as Error).message).not.toContain(KEY);
     }
     for (const r of ['throw', 'hang'] as const) {
       const e = await adapter(() => r).a.uploadChunk({ uploadId: 'f', offset: 0, data: Buffer.from('a') }).catch((x: unknown) => x);
       expect(e, r).toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
-      expect((e as Error).message).not.toContain(KEY);
+      expect(((e as Error).cause as Error).message).not.toContain(KEY);
     }
     await expect(adapter(() => ({ status: 404 })).a.deleteVideo('gone')).resolves.toBeUndefined();
     await expect(adapter(() => ({ status: 201, body: {} })).a.createVideo({ uploadId: 'f', title: 't' })).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });

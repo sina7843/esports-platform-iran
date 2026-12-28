@@ -68,6 +68,8 @@ export interface VideoAdapter extends AdapterBase {
   uploadOffset(uploadId: string): Promise<number>;
   /** Appends at `offset`; CONFLICT when the provider is at another offset. */
   uploadChunk(input: { uploadId: string; offset: number; data: Buffer }): Promise<{ offset: number }>;
+  /** Removes a file that never became a video. */
+  deleteUpload(uploadId: string): Promise<void>;
   createVideo(input: { uploadId: string; title: string }): Promise<{ videoId: string }>;
   /** `viewerIp` matters only for secure links, which the provider binds to one address. */
   videoInfo(videoId: string, viewerIp?: string): Promise<{ status: 'processing' | 'ready' | 'failed'; playerUrl: string | null; durationSeconds: number | null }>;

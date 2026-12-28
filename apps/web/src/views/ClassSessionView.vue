@@ -32,9 +32,14 @@ function follow() {
 }
 follow();
 watch([s, error], () => { if (s.value ? !s.value.live : error.value) stop(); }); // a plain video or a closed page has nothing to follow
-onUnmounted(() => stop());
-
 const teaches = computed(() => !!s.value && session.me?.principal.id === s.value.course.teacherId);
+// events go to the teacher and the students only; an admin looking in asks from time to time
+const adminTimer = setInterval(() => {
+  if (!s.value?.live || !s.value.canManage || teaches.value || document.visibilityState === 'hidden') return;
+  void load();
+  void chat.value?.refresh();
+}, 10_000);
+onUnmounted(() => { stop(); clearInterval(adminTimer); });
 const live = computed(() => s.value?.live?.state === 'live');
 const playerUrl = computed(() => (live.value ? s.value?.live?.playerUrl : s.value?.video?.playerUrl));
 const waiting = computed(() => {

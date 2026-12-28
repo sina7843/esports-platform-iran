@@ -25,7 +25,7 @@ export function startAcademyJobs(ct: Container, intervalMs = 15_000): () => void
   const timer = setInterval(() => {
     if (running) return;
     running = true;
-    void Promise.allSettled([videos.pollProcessing(), classes.sweep()]).then((rs) => {
+    void Promise.allSettled([videos.pollProcessing(), videos.sweepAbandoned(), classes.sweep()]).then((rs) => {
       for (const r of rs) if (r.status === 'rejected') ct.logger.error({ err: r.reason as unknown }, 'academy job failed');
       running = false;
     });

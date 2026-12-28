@@ -4,7 +4,7 @@ import { DevVideoAdapter } from '../adapters/dev.js';
 import { CommunityService } from '../community/community.js';
 import { seedIds } from '../db/seed.js';
 import { rid, testContainer } from '../test/harness.js';
-import { ClassService, MAX_LIVE_MS, MAX_READY_MS } from './classes.js';
+import { CREATE_GRACE_MS, ClassService, MAX_LIVE_MS, MAX_READY_MS } from './classes.js';
 import { CourseService } from './courses.js';
 import { VideoService } from './videos.js';
 
@@ -64,13 +64,16 @@ describe('class lifecycle', () => {
     expect(create).toHaveBeenCalledTimes(2);
   });
 
-  it('cancelling frees the class, even while the provider is still creating the stream', async () => {
+  it('cancelling frees the class, but not while the provider is still creating the stream', async () => {
     const { id } = await room('ready');
     await classes.cancel(id, teacher);
     expect(await live(id)).toMatchObject({ state: 'idle', streamId: null });
     const del = vi.spyOn(DevVideoAdapter.prototype, 'deleteStream');
     vi.spyOn(DevVideoAdapter.prototype, 'createStream').mockImplementationOnce(async () => {
-      await classes.cancel(id, teacher);
+      await expect(classes.cancel(id, teacher)).rejects.toMatchObject({ code: 'ILLEGAL_TRANSITION' });
+      await expect(courses.removeSession(id, teacher, rid())).rejects.toMatchObject({ code: 'CONFLICT' });
+      await t.c.courseSessions.updateOne({ _id: id }, { $set: { 'live.preparedAt': new Date(Date.now() - CREATE_GRACE_MS - 1000).toISOString() } });
+      await classes.cancel(id, teacher); // looks like a crash by now
       return { streamId: 'late', playerUrl: null };
     });
     await expect(classes.prepare(id, teacher, rid())).rejects.toMatchObject({ code: 'CONFLICT' });
@@ -103,6 +106,12 @@ describe('class lifecycle', () => {
     expect(del).toHaveBeenCalledTimes(2);
     expect((await live(id)).streamId).toBeNull();
     await expect(classes.finish(id, teacher, rid())).rejects.toMatchObject({ code: 'ILLEGAL_TRANSITION' });
+  });
+
+  it('a prepared class does not start after its course is archived', async () => {
+    const r = await room('ready');
+    await courses.setState(r.courseId, 'archived', teacher, rid());
+    await expect(classes.start(r.id, teacher, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
   });
 
   it('a site admin can end a live class but not start one', async () => {

@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DomainError, SITE_SCOPE } from '@esp/contracts';
 import { DevVideoAdapter } from '../adapters/dev.js';
+import { AccountService } from '../identity/account.js';
 import { DataRequestService } from '../admin/privacy.js';
 import { seedIds } from '../db/seed.js';
 import { rid, testContainer } from '../test/harness.js';
 import { CourseService } from './courses.js';
-import { VideoService } from './videos.js';
+import { ABANDONED_MS, VideoService } from './videos.js';
 
 let t: Awaited<ReturnType<typeof testContainer>>;
 let svc: CourseService;
@@ -104,6 +105,27 @@ describe('enrollment', () => {
     await svc.enroll(courseId, student, rid());
     await svc.enroll(courseId, seedIds.captain, rid());
     await expect(svc.update(courseId, { capacity: 1, expectedVersion: (await course(courseId)).version }, teacher, rid())).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
+  it('an enrollment does not make the open edit form of the teacher stale', async () => {
+    const { courseId } = await published('online');
+    const { version } = await course(courseId);
+    await svc.enroll(courseId, student, rid());
+    expect(await svc.update(courseId, { title: 'عنوان تازه', expectedVersion: version }, teacher, rid())).toMatchObject({ title: 'عنوان تازه', enrolledCount: 1 });
+  });
+
+  it('deleting an account frees its seats and closes the courses it taught', async () => {
+    const leaver = 'usr_academy_leaver';
+    await t.c.principals.insertOne({ ...(await t.c.principals.findOne({ _id: student }))!, _id: leaver });
+    const { courseId } = await published('online', 1);
+    await svc.enroll(courseId, leaver, rid());
+    const own = await published('online');
+    await t.c.courses.updateOne({ _id: own.courseId }, { $set: { teacherId: leaver } });
+    expect(JSON.stringify((await new DataRequestService(t).exportAll(leaver, rid())).data)).toContain(own.courseId);
+    await new AccountService(t).anonymize(leaver, seedIds.admin, rid());
+    expect((await course(courseId)).enrolledCount).toBe(0);
+    await svc.enroll(courseId, student, rid());
+    expect((await course(own.courseId)).state).toBe('archived');
   });
 
   it('drafts are invisible to others; an archived course stays open to its students only', async () => {
@@ -206,6 +228,37 @@ describe('session videos', () => {
       const second = (await stored(sessionId))!.videoId;
       await v.remove(sessionId, teacher, rid());
       expect(del).toHaveBeenLastCalledWith(second);
+      expect(await stored(sessionId)).toBeNull();
+    } finally {
+      del.mockRestore();
+    }
+  });
+
+  it('no unfinished upload stays at the provider: replaced, discarded, lost to another tab or abandoned', async () => {
+    const v = videos();
+    const del = vi.spyOn(DevVideoAdapter.prototype, 'deleteUpload');
+    try {
+      const { sessionId } = await published('offline');
+      const upload = async () => (await stored(sessionId))!.uploadId;
+      await v.start(sessionId, file, teacher);
+      const first = await upload();
+      await v.start(sessionId, { ...file, filename: 'b.mp4' }, teacher);
+      expect(del).toHaveBeenLastCalledWith(first);
+      const second = await upload();
+      await v.remove(sessionId, teacher, rid());
+      expect(del).toHaveBeenLastCalledWith(second);
+
+      del.mockClear();
+      const r = await Promise.allSettled([v.start(sessionId, file, teacher), v.start(sessionId, { ...file, filename: 'c.mp4' }, teacher)]);
+      expect(del).toHaveBeenCalledTimes(1);
+      expect(del).not.toHaveBeenCalledWith(await upload());
+      expect(r.some((x) => x.status === 'fulfilled')).toBe(true);
+
+      const last = await upload();
+      await v.sweepAbandoned(Date.now() + ABANDONED_MS - 60_000);
+      expect(await upload()).toBe(last);
+      await v.sweepAbandoned(Date.now() + ABANDONED_MS + 60_000);
+      expect(del).toHaveBeenLastCalledWith(last);
       expect(await stored(sessionId)).toBeNull();
     } finally {
       del.mockRestore();

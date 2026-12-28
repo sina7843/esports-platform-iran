@@ -191,6 +191,7 @@ describe('realtime over HTTP', () => {
     await container.realtime.publish({ channel: 'sse:test', type: 'hello', audience: { kind: 'principals', principalIds: [seedIds.player] }, payload: { ok: true } });
     await readUntil((s) => s.includes('event: hello'));
     expect(buf).toContain('event: hello');
+    expect(buf).not.toMatch(/audience|principalIds/); // the member list stays on the server
     await container.sessions.revoke(sessionId, 'test');
     await container.realtime.publish({ channel: 'sse:test', type: 'after-revoke', audience: { kind: 'public' }, payload: {} });
     await readUntil((s) => s.includes('event: close'));

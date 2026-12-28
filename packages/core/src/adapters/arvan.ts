@@ -1,4 +1,4 @@
-import { DomainError, type ProviderHealth } from '@esp/contracts';
+import { DomainError, type ErrorCode, type ProviderHealth } from '@esp/contracts';
 import type { VideoAdapter } from './types.js';
 
 /**
@@ -7,7 +7,7 @@ import type { VideoAdapter } from './types.js';
  *
  * Failure contract: account problems (401, 402, 403), 5xx, network errors and timeouts are PROVIDER_UNAVAILABLE and
  * trip the circuit breaker; 404 is NOT_FOUND, 409 CONFLICT, 429 RATE_LIMITED, any other 4xx VALIDATION_FAILED.
- * The API key is redacted from every message.
+ * Messages reach the browser, so they stay general; the request and Arvan's answer are in `cause`, without the API key.
  */
 export interface ArvanOptions {
   apiKey: string | undefined;
@@ -56,8 +56,10 @@ export class ArvanVideoAdapter implements VideoAdapter {
     this.fetchImpl = o.fetchImpl ?? fetch;
   }
 
-  private redact(s: string): string {
-    return this.o.apiKey ? s.split(this.o.apiKey).join('***') : s;
+  private failure(code: ErrorCode, message: string, detail: string): DomainError {
+    const e = new DomainError(code, message);
+    e.cause = new Error(this.o.apiKey ? detail.split(this.o.apiKey).join('***') : detail);
+    return e;
   }
 
   private async call(method: string, path: string, opts: { json?: unknown; body?: Buffer; headers?: Record<string, string>; timeoutMs?: number } = {}): Promise<{ headers: Headers; data: Json }> {
@@ -78,7 +80,7 @@ export class ArvanVideoAdapter implements VideoAdapter {
       });
       raw = await res.text();
     } catch (e) {
-      throw new DomainError('PROVIDER_UNAVAILABLE', this.redact(signal.aborted ? `${what} timed out after ${timeoutMs}ms` : `${what} network error: ${(e as Error).message}`));
+      throw this.failure('PROVIDER_UNAVAILABLE', 'the video provider did not answer', signal.aborted ? `${what} timed out after ${timeoutMs}ms` : `${what} network error: ${(e as Error).message}`);
     }
     let parsed: Json = {};
     try {
@@ -87,12 +89,12 @@ export class ArvanVideoAdapter implements VideoAdapter {
       /* empty or HTML body */
     }
     if (res.ok) return { headers: res.headers, data: obj(parsed['data']) };
-    const msg = this.redact(`${what} returned ${res.status}: ${String(parsed['message'] ?? '').slice(0, 200)}`);
-    if ([401, 402, 403].includes(res.status) || res.status >= 500) throw new DomainError('PROVIDER_UNAVAILABLE', msg);
-    if (res.status === 429) throw new DomainError('RATE_LIMITED', msg);
-    if (res.status === 404 || res.status === 410) throw new DomainError('NOT_FOUND', msg);
-    if (res.status === 409) throw new DomainError('CONFLICT', msg);
-    throw new DomainError('VALIDATION_FAILED', msg);
+    const fail = (code: ErrorCode) => this.failure(code, `the video provider answered ${res.status}`, `${what} returned ${res.status}: ${String(parsed['message'] ?? '').slice(0, 200)}`);
+    if ([401, 402, 403].includes(res.status) || res.status >= 500) throw fail('PROVIDER_UNAVAILABLE');
+    if (res.status === 429) throw fail('RATE_LIMITED');
+    if (res.status === 404 || res.status === 410) throw fail('NOT_FOUND');
+    if (res.status === 409) throw fail('CONFLICT');
+    throw fail('VALIDATION_FAILED');
   }
   /** Deleting what is already gone is a success. */
   private async remove(path: string): Promise<void> {
@@ -140,6 +142,9 @@ export class ArvanVideoAdapter implements VideoAdapter {
     return { offset: this.offset(headers) };
   }
 
+  async deleteUpload(uploadId: string) {
+    await this.remove(`/vod/2.0/files/${encodeURIComponent(uploadId)}`);
+  }
   async createVideo(input: { uploadId: string; title: string }) {
     const { data } = await this.call('POST', `/vod/2.0/channels/${encodeURIComponent(this.o.channelId ?? '')}/videos`, { json: { title: input.title, file_id: input.uploadId, convert_mode: 'auto' } });
     return { videoId: this.id(data, 'video') };
@@ -176,7 +181,7 @@ export class ArvanVideoAdapter implements VideoAdapter {
       await this.call('GET', `/vod/2.0/channels/${encodeURIComponent(this.o.channelId)}`, { timeoutMs: 5000 });
       return { ...base, status: 'ok', detail: 'VOD channel reachable' };
     } catch (e) {
-      return { ...base, status: 'down', detail: (e as Error).message };
+      return { ...base, status: 'down', detail: (((e as Error).cause ?? e) as Error).message };
     }
   }
 }
