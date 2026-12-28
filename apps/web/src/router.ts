@@ -44,6 +44,8 @@ export const routes: RouteRecordRaw[] = [
   { path: '/organizers/:slug', name: 'organizer-page', component: () => import('./views/OrganizerView.vue'), meta: { title: 'nav.organizers', layout: 'public', nav: 'organizers', redesigned: true } },
   { path: '/games', name: 'games', component: () => import('./views/GamesView.vue'), meta: { title: 'nav.games', layout: 'public', nav: 'games', redesigned: true } },
   { path: '/games/:id', name: 'game', component: () => import('./views/GameView.vue'), meta: { title: 'nav.games', layout: 'public', nav: 'games', redesigned: true } },
+  { path: '/academy', name: 'academy', component: () => import('./views/AcademyView.vue'), meta: { title: 'ac.title', layout: 'public', nav: 'academy', redesigned: true } },
+  { path: '/academy/:id', name: 'course', component: () => import('./views/CourseView.vue'), meta: { title: 'ac.title', layout: 'public', nav: 'academy', redesigned: true } },
   { path: '/rules', name: 'rules', component: () => import('./views/RulesView.vue'), meta: { title: 'nav.rules', layout: 'public', redesigned: true } },
   { path: '/rules/:id', name: 'rules-package', component: () => import('./views/RulesPackageView.vue'), meta: { title: 'nav.rules', layout: 'public', redesigned: true } },
   { path: '/search', name: 'search', component: () => import('./views/SearchView.vue'), meta: { title: 'nav.search', layout: 'public', redesigned: true } },
@@ -57,6 +59,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/account/security', name: 'security', component: () => import('./views/SecurityView.vue'), meta: { requiresAuth: true, title: 'nav.security', layout: 'panel', side: 'security', redesigned: true } },
   { path: '/account/notifications', name: 'notifications', component: () => import('./views/NotificationsView.vue'), meta: { requiresAuth: true, title: 'nav.notifications', layout: 'panel', side: 'notifications', redesigned: true } },
   { path: '/account/registrations', name: 'my-registrations', component: () => import('./views/MyRegistrationsView.vue'), meta: { requiresAuth: true, title: 'reg.mine', layout: 'panel', side: 'registrations', redesigned: true } },
+  { path: '/account/courses', name: 'my-courses', component: () => import('./views/MyCoursesView.vue'), meta: { requiresAuth: true, title: 'ac.mine', layout: 'panel', side: 'my-courses', redesigned: true } },
   { path: '/account/certificates', name: 'my-certificates', component: () => import('./views/CertificatesView.vue'), meta: { requiresAuth: true, title: 'cert.title', layout: 'panel', side: 'certificates', redesigned: true } },
   { path: '/account/calendar', name: 'my-calendar', component: () => import('./views/MyCalendarView.vue'), meta: { requiresAuth: true, title: 'cal.title', layout: 'panel', side: 'calendar', redesigned: true } },
   { path: '/events/:id/my-qr', name: 'my-qr', component: () => import('./views/MyQrView.vue'), meta: { requiresAuth: true, title: 'qr.title', layout: 'panel', side: 'registrations', redesigned: true } },
@@ -64,6 +67,9 @@ export const routes: RouteRecordRaw[] = [
   { path: '/account/settings', name: 'settings', component: () => import('./views/SettingsView.vue'), meta: { title: 'nav.settings', layout: 'panel', side: 'settings', redesigned: true } },
 
   { path: '/team', name: 'team', component: () => import('./views/TeamPanelView.vue'), meta: { requiresAuth: true, permission: 'team.read_private', title: 'nav.team', layout: 'panel', side: 'team-panel', redesigned: true } },
+  // no permission meta: teachers and site admins hold different permissions, and the API decides
+  { path: '/teach', name: 'teach', component: () => import('./views/TeachView.vue'), meta: { requiresAuth: true, title: 'ac.teach', layout: 'panel', side: 'teach', redesigned: true } },
+  { path: '/teach/:id', name: 'teach-course', component: () => import('./views/TeachCourseView.vue'), meta: { requiresAuth: true, title: 'ac.teach', layout: 'panel', side: 'teach', redesigned: true } },
   { path: '/organizer', name: 'organizer', component: () => import('./views/OrganizerEventsView.vue'), meta: { requiresAuth: true, permission: 'event.manage', title: 'nav.organizer', layout: 'panel', side: 'organizer', redesigned: true } },
   { path: '/organizer/events/:id', name: 'organizer-event', component: () => import('./views/OrganizerEventView.vue'), meta: { requiresAuth: true, permission: 'event.read_private', title: 'nav.organizer', layout: 'panel', side: 'organizer', redesigned: true } },
   { path: '/organizer/events/:id/operations', name: 'operations', component: () => import('./views/OperationsView.vue'), meta: { requiresAuth: true, permission: 'event.read_private', title: 'cops.title', layout: 'panel', side: 'organizer', redesigned: true } },

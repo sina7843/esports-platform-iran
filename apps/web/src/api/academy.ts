@@ -1,0 +1,34 @@
+import type { CourseMode, CourseState, SessionKind } from '@esp/contracts';
+import { request } from './client';
+
+/** Academy endpoints: courses, sessions, enrollment. */
+const enc = encodeURIComponent;
+const at = (p: string) => `/academy${p}`;
+
+export interface CourseCard {
+  id: string; title: string; description: string; mode: CourseMode; gameId: string | null; coverFileId: string | null; coverUrl: string | null;
+  capacity: number | null; enrolledCount: number; state: CourseState; teacher: { id: string; nickname: string | null }; publishedAt: string | null; version: number;
+}
+export interface CourseSession {
+  id: string; kind: SessionKind; title: string; description: string; order: number; startsAt: string | null;
+  liveState: 'idle' | 'ready' | 'live' | 'ended' | null; videoState: 'uploading' | 'processing' | 'ready' | 'failed' | null; durationSeconds: number | null;
+}
+export interface CourseDetail extends CourseCard { enrolled: boolean; canManage: boolean; sessions: CourseSession[] }
+
+export interface CourseBody { title: string; description: string; mode: CourseMode; gameId: string | null; coverFileId: string | null; capacity: number | null }
+export interface SessionBody { title: string; description: string; startsAt: string | null }
+
+export const academy = {
+  courses: () => request<{ items: CourseCard[] }>('GET', at('/courses')),
+  mine: () => request<{ items: CourseCard[] }>('GET', at('/my-courses')),
+  teaching: () => request<{ items: CourseCard[] }>('GET', at('/teaching')),
+  course: (id: string) => request<CourseDetail>('GET', at(`/courses/${enc(id)}`)),
+  create: (body: CourseBody) => request<CourseDetail>('POST', at('/courses'), { body }),
+  update: (id: string, body: CourseBody & { expectedVersion: number }) => request<CourseDetail>('PATCH', at(`/courses/${enc(id)}`), { body }),
+  setState: (id: string, state: 'published' | 'archived') => request<CourseDetail>('POST', at(`/courses/${enc(id)}/state`), { body: { state } }),
+  enroll: (id: string) => request<unknown>('POST', at(`/courses/${enc(id)}/enrollment`)),
+  withdraw: (id: string) => request<unknown>('DELETE', at(`/courses/${enc(id)}/enrollment`)),
+  addSession: (id: string, body: SessionBody & { kind: SessionKind }) => request<{ id: string }>('POST', at(`/courses/${enc(id)}/sessions`), { body }),
+  updateSession: (id: string, body: Partial<SessionBody> & { order?: number }) => request<unknown>('PATCH', at(`/sessions/${enc(id)}`), { body }),
+  removeSession: (id: string) => request<unknown>('DELETE', at(`/sessions/${enc(id)}`)),
+};
