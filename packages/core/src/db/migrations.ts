@@ -364,6 +364,17 @@ export const migrations: Migration[] = [
       }
     },
   },
+  {
+    id: '0012_academy',
+    revision: 1,
+    description: 'Academy indexes: published course list, courses by teacher, ordered sessions, video/live work queues, enrollments by person and by course',
+    async up(db) {
+      const c = collections(db);
+      await c.courses.createIndexes([{ key: { state: 1, publishedAt: -1 } }, { key: { teacherId: 1, createdAt: -1 } }]);
+      await c.courseSessions.createIndexes([{ key: { courseId: 1, order: 1 } }, { key: { 'video.state': 1 } }, { key: { 'live.state': 1 } }]);
+      await c.enrollments.createIndexes([{ key: { principalId: 1, state: 1 } }, { key: { courseId: 1, state: 1 } }]);
+    },
+  },
 ];
 
 // Deliberately independent of the compiled function text (tsx and tsc emit different source) — see `revision`.

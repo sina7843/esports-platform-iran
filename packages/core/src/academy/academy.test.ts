@@ -1,0 +1,126 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { SITE_SCOPE } from '@esp/contracts';
+import { DataRequestService } from '../admin/privacy.js';
+import { seedIds } from '../db/seed.js';
+import { rid, testContainer } from '../test/harness.js';
+import { CourseService } from './courses.js';
+
+let t: Awaited<ReturnType<typeof testContainer>>;
+let svc: CourseService;
+const teacher = seedIds.organizer;
+const other = seedIds.referee;
+const student = seedIds.player;
+const admin = () => ({ principalId: seedIds.admin, requestId: rid() });
+const makeTeacher = (principalId: string) => t.acl.grant({ principalId, role: 'teacher', scope: SITE_SCOPE, expiresAt: null, reason: 'test' }, admin());
+
+beforeAll(async () => {
+  t = await testContainer({ seed: true });
+  svc = new CourseService(t);
+  for (const p of [teacher, other]) await makeTeacher(p);
+});
+afterAll(async () => {
+  await t.drop();
+});
+
+const base = { title: 'آموزش CS2', description: 'از صفر تا رقابت', gameId: null, coverFileId: null, capacity: null };
+const live = { title: 'جلسه ۱', description: '', kind: 'live' as const, startsAt: new Date(Date.now() + 3600_000).toISOString() };
+const video = { title: 'جلسه ۲', description: '', kind: 'video' as const, startsAt: null };
+async function published(mode: 'online' | 'offline' | 'hybrid' = 'hybrid', capacity: number | null = null) {
+  const c = await svc.create({ ...base, mode, capacity }, teacher, rid());
+  const s = await svc.addSession(c._id, mode === 'offline' ? video : live, teacher, rid());
+  await svc.setState(c._id, 'published', teacher, rid());
+  return { courseId: c._id, sessionId: s._id };
+}
+const course = async (id: string) => (await t.c.courses.findOne({ _id: id }))!;
+
+describe('courses and sessions', () => {
+  it('only a teacher creates courses, and only the owner or an admin manages one', async () => {
+    await expect(svc.create({ ...base, mode: 'online' }, student, rid())).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    const { courseId } = await published();
+    await expect(svc.setState(courseId, 'archived', other, rid())).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await svc.setState(courseId, 'archived', seedIds.admin, rid());
+    await expect(svc.setState(courseId, 'published', teacher, rid())).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect((await svc.setState(courseId, 'published', seedIds.admin, rid())).state).toBe('published');
+  });
+
+  it('losing the teacher role ends management at once', async () => {
+    const { courseId } = await published();
+    const g = (await t.c.grants.findOne({ principalId: teacher, role: 'teacher', revokedAt: null }))!;
+    await t.acl.revoke(g._id, admin(), 'test');
+    await expect(svc.setState(courseId, 'archived', teacher, rid())).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await makeTeacher(teacher);
+  });
+
+  it('session kinds follow the course mode', async () => {
+    const on = await svc.create({ ...base, mode: 'online' }, teacher, rid());
+    await expect(svc.addSession(on._id, video, teacher, rid())).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    const off = await svc.create({ ...base, mode: 'offline' }, teacher, rid());
+    await expect(svc.addSession(off._id, live, teacher, rid())).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+
+  it('a course is published with a session and keeps its last one', async () => {
+    const c = await svc.create({ ...base, mode: 'online' }, teacher, rid());
+    await expect(svc.setState(c._id, 'published', teacher, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    const { sessionId } = await published();
+    await expect(svc.removeSession(sessionId, teacher, rid())).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(await t.c.courseSessions.findOne({ _id: sessionId })).not.toBeNull();
+  });
+
+  it('a partial update keeps the other fields and refuses a stale version', async () => {
+    const c = await svc.create({ ...base, mode: 'online', capacity: 5 }, teacher, rid());
+    const u = await svc.update(c._id, { title: 'عنوان تازه', capacity: undefined, expectedVersion: 0 }, teacher, rid());
+    expect(u).toMatchObject({ title: 'عنوان تازه', capacity: 5, description: base.description });
+    await expect(svc.update(c._id, { title: 'دیگر', expectedVersion: 0 }, teacher, rid())).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+  });
+});
+
+describe('enrollment', () => {
+  it('the last seat goes to exactly one of two simultaneous students', async () => {
+    const { courseId } = await published('online', 1);
+    const r = await Promise.allSettled([svc.enroll(courseId, student, rid()), svc.enroll(courseId, seedIds.captain, rid())]);
+    expect(r.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+    expect(r.find((x) => x.status === 'rejected')).toMatchObject({ reason: { code: 'CONFLICT' } });
+    expect((await course(courseId)).enrolledCount).toBe(1);
+  });
+
+  it('enrolling twice counts once; withdrawing frees the seat; the mode stays locked', async () => {
+    const { courseId } = await published('online', 1);
+    await svc.enroll(courseId, student, rid());
+    await svc.enroll(courseId, student, rid());
+    expect((await course(courseId)).enrolledCount).toBe(1);
+    await svc.withdraw(courseId, student, rid());
+    await expect(svc.withdraw(courseId, student, rid())).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    const c = await course(courseId);
+    expect(c.enrolledCount).toBe(0);
+    await expect(svc.update(courseId, { mode: 'hybrid', expectedVersion: c.version }, teacher, rid())).rejects.toMatchObject({ code: 'CONFLICT' });
+    await svc.enroll(courseId, seedIds.captain, rid());
+    expect((await course(courseId)).enrolledCount).toBe(1);
+  });
+
+  it('capacity never drops below the enrolled count', async () => {
+    const { courseId } = await published('online');
+    await svc.enroll(courseId, student, rid());
+    await svc.enroll(courseId, seedIds.captain, rid());
+    await expect(svc.update(courseId, { capacity: 1, expectedVersion: (await course(courseId)).version }, teacher, rid())).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
+  it('drafts are invisible to others; an archived course stays open to its students only', async () => {
+    const d = await svc.create({ ...base, mode: 'online' }, teacher, rid());
+    await expect(svc.detail(d._id, student)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(svc.enroll(d._id, student, rid())).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    const { courseId } = await published();
+    await svc.enroll(courseId, student, rid());
+    await svc.setState(courseId, 'archived', teacher, rid());
+    expect((await svc.detail(courseId, student)).enrolled).toBe(true);
+    await expect(svc.detail(courseId, null)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(svc.enroll(courseId, seedIds.captain, rid())).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect((await svc.list()).some((c) => c.id === courseId)).toBe(false);
+    expect((await svc.mine(student)).some((c) => c.id === courseId)).toBe(true);
+  });
+
+  it('enrollments are part of the personal data export', async () => {
+    const { courseId } = await published();
+    await svc.enroll(courseId, student, rid());
+    expect(JSON.stringify((await new DataRequestService(t).exportAll(student, rid())).data)).toContain(courseId);
+  });
+});

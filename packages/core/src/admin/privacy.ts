@@ -190,7 +190,7 @@ export class DataRequestService {
   async exportAll(principalId: string, requestId: string) {
     const base = await new AccountService(this.ct).exportData(principalId, { requestId } as never);
     const c = this.c;
-    const [registrations, orders, notifications, comments, messages, tickets, consents, requests, posts, honors, certificates] = await Promise.all([
+    const [registrations, orders, notifications, comments, messages, tickets, consents, requests, posts, honors, certificates, enrollments] = await Promise.all([
       c.registrations.find({ applicantPrincipalId: principalId }).limit(1000).toArray(),
       c.orders.find({ payerPrincipalId: principalId }).limit(1000).toArray(),
       c.notifications.find({ principalId }).limit(2000).toArray(),
@@ -202,11 +202,13 @@ export class DataRequestService {
       c.newsPosts.find({ authorId: principalId }).limit(1000).toArray(),
       c.honors.find({ 'recipients.principalId': principalId }).toArray(),
       c.certificates.find({ principalId }).toArray(),
+      c.enrollments.find({ principalId }).toArray(),
     ]);
     return {
       ...base,
       data: {
         ...base.data,
+        courses: enrollments.map((e) => ({ courseId: e.courseId, state: e.state, enrolledAt: e.enrolledAt })),
         registrations: registrations.map((r) => ({ id: r._id, eventId: r.eventId, state: r.state, createdAt: r.createdAt })),
         orders: orders.map((o) => ({ id: o._id, kind: o.kind, totalRial: o.totalRial, state: o.state, createdAt: o.createdAt })),
         notifications: notifications.map((n) => ({ category: n.category, title: n.title, deliverAt: n.deliverAt, readAt: n.readAt })),
