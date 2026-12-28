@@ -31,7 +31,8 @@ const OPEN_MS = 30_000;
 const IDEMPOTENT: Record<string, string[]> = {
   payment: ['verify'], // createPayment/refund carry idempotency keys but are not retried blindly; their callers reconcile
   storage: ['put', 'get', 'delete'],
-  video: ['streamInfo'],
+  // a repeated createVideo or createStream would make a second paid item; uploadChunk is resumed by its caller
+  video: ['streamInfo', 'uploadOffset', 'videoInfo', 'classStream', 'deleteUpload', 'deleteVideo', 'deleteStream'],
   map: ['geocode'],
   scanner: ['scan'],
   publisher: ['availability'],
@@ -42,7 +43,7 @@ const CALLS: Record<string, string[]> = {
   sms: ['send', 'deliveryStatus'],
   email: ['send'],
   storage: ['put', 'get', 'delete'],
-  video: ['streamInfo'],
+  video: ['streamInfo', 'createUpload', 'uploadOffset', 'uploadChunk', 'createVideo', 'videoInfo', 'deleteUpload', 'deleteVideo', 'createStream', 'classStream', 'deleteStream'],
   map: ['geocode'],
   publisher: ['availability'],
   scanner: ['scan'],

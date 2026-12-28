@@ -35,18 +35,21 @@ export class ApiClientError extends Error {
 
 type Query = Record<string, string | number | undefined>;
 
-export async function request<T>(method: string, path: string, opts: { body?: unknown; query?: Query } = {}): Promise<T> {
+export async function request<T>(method: string, path: string, opts: { body?: unknown; raw?: Blob; query?: Query; signal?: AbortSignal } = {}): Promise<T> {
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(opts.query ?? {})) if (v !== undefined && v !== '') qs.set(k, String(v));
   const url = `${API_BASE}${path}${qs.size ? `?${qs.toString()}` : ''}`;
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (method !== 'GET') headers['X-Requested-With'] = 'fetch'; // CSRF guard
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+  if (opts.raw) headers['Content-Type'] = 'application/octet-stream';
 
   let res: Response;
   try {
     const init: RequestInit = { method, credentials: 'include', headers };
     if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
+    if (opts.raw) init.body = opts.raw;
+    if (opts.signal) init.signal = opts.signal;
     res = await fetch(url, init);
   } catch {
     throw new ApiClientError({ code: 'NETWORK', message: 'Network failure', status: 0 });

@@ -1,7 +1,10 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { DomainError, RealtimePollQuerySchema, RealtimePollResponseSchema, type RealtimeEvent } from '@esp/contracts';
+import { DomainError, RealtimeClientEventSchema, RealtimePollQuerySchema, RealtimePollResponseSchema, type RealtimeEvent } from '@esp/contracts';
 import type { Container, Viewer } from '@esp/core';
+import { perViewer } from '../plugins/auth.js';
+
+const forClient = (e: RealtimeEvent) => JSON.stringify(RealtimeClientEventSchema.parse(e));
 
 /**
  * Realtime transports (selectable): SSE (`/realtime/stream`), WebSocket (`/realtime/ws`) and polling fallback
@@ -34,7 +37,7 @@ export function realtimeRoutes(app: FastifyInstance, container: Container): void
     req.raw.socket.once('close', release);
   };
 
-  r.get('/realtime/events', { schema: { tags: ['realtime'], querystring: RealtimePollQuerySchema, response: { 200: RealtimePollResponseSchema } } }, async (req) => {
+  r.get('/realtime/events', { config: perViewer, schema: { tags: ['realtime'], querystring: RealtimePollQuerySchema, response: { 200: RealtimePollResponseSchema } } }, async (req) => {
     const { events, cursor, resync } = await container.realtime.poll(viewerOf(req.auth), req.query.after, channelsOf(req.query.channels), req.query.limit);
     return { events, cursor, serverTime: new Date().toISOString(), ...(resync ? { resync } : {}) };
   });
@@ -49,7 +52,7 @@ export function realtimeRoutes(app: FastifyInstance, container: Container): void
     const unsubscribe = container.realtime.subscribe(viewerOf(req.auth), {
       after,
       channels: channelsOf(req.query.channels),
-      onEvent: (e: RealtimeEvent) => reply.raw.write(`id: ${e.seq}\nevent: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`),
+      onEvent: (e: RealtimeEvent) => reply.raw.write(`id: ${e.seq}\nevent: ${e.type}\ndata: ${forClient(e)}\n\n`),
       onClose: (reason) => {
         clearInterval(ping);
         if (!reply.raw.writableEnded) {
@@ -71,7 +74,7 @@ export function realtimeRoutes(app: FastifyInstance, container: Container): void
     const unsubscribe = container.realtime.subscribe(viewerOf(req.auth), {
       after,
       channels,
-      onEvent: (e) => socket.send(JSON.stringify(e)),
+      onEvent: (e) => socket.send(forClient(e)),
       onClose: (reason) => socket.close(reason === 'session_revoked' ? 4401 : reason === 'resync_required' ? 4409 : 1000, reason),
     });
     socket.on('close', unsubscribe);

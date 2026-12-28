@@ -5,7 +5,7 @@ import vueParser from 'vue-eslint-parser';
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/node_modules/**', '**/coverage/**', 'docs/**', 'tools/**', 'prompts/**', '.claude/**', '.esports-backups/**', 'data/**'],
+    ignores: ['**/dist/**', '**/node_modules/**', '**/coverage/**', 'docs/**', 'tools/**', 'prompts/**', '.claude/**', '.esports-backups/**', 'data/**', 'e2e/.tmp/**'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

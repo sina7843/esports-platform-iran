@@ -40,7 +40,7 @@ watch(() => route.fullPath, async () => {
 });
 
 const L = (k: string) => t(`shell.${k}` as MessageKey);
-const topItems = computed(() => (['events', 'rankings', 'games', 'news', 'recruitment', 'organizers'] as const).map((k) => ({ key: k, label: L(k), href: `/${k}` })));
+const topItems = computed(() => (['events', 'rankings', 'games', 'academy', 'news', 'recruitment', 'organizers'] as const).map((k) => ({ key: k, label: k === 'academy' ? t('acad.title') : L(k), href: `/${k}` })));
 
 const unread = ref<number | undefined>(undefined);
 watch(() => session.me?.principal.id, async (id) => {
@@ -78,13 +78,14 @@ const sections = computed(() => {
     it('news', 'news', 'news', '/news'), it('search', 'search', 'search', '/search')] }];
   if (session.me) out.push({ title: L('my_account'), items: [
     it('account', 'user', 'my_account', '/account'), it('profile', 'edit', 'profile', '/account/profile'), it('my-teams', 'users', 'my_teams', '/teams'),
-    it('registrations', 'ticket', 'my_registrations', '/account/registrations'), it('calendar', 'calendar', 'my_calendar', '/account/calendar'),
+    it('registrations', 'ticket', 'my_registrations', '/account/registrations'), { key: 'my-courses', icon: 'play', label: t('acad.mine'), href: '/account/courses' }, it('calendar', 'calendar', 'my_calendar', '/account/calendar'),
     it('certificates', 'award', 'certificates', '/account/certificates'), it('notifications', 'bell', 'notifications', '/account/notifications'),
     it('messages', 'message', 'messages', '/messages'), it('support', 'inbox', 'support', '/support'), it('security', 'lock', 'security', '/account/security'),
     it('privacy', 'shield', 'privacy', '/account/privacy'), it('settings', 'settings', 'settings', '/account/settings')] });
   else out.push({ title: L('my_account'), items: [it('settings', 'settings', 'settings', '/account/settings')] });
   const roles: Item[] = [];
   if (can('team.read_private')) roles.push(it('team-panel', 'users', 'team_panel', '/team'));
+  if (can('course.teach') || can('course.manage_any')) roles.push({ key: 'teach', icon: 'monitor', label: t('acad.teach'), href: '/teach' });
   if (can('event.manage')) roles.push(it('organizer', 'trophy', 'organizer', '/organizer'));
   if (can('acl.read')) roles.push(it('organizer-access', 'lock', 'access', '/organizer/access'));
   if (can('match.result.verify')) roles.push(it('referee', 'gavel', 'refereeing', '/referee'));

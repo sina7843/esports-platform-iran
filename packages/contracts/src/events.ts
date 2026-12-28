@@ -66,6 +66,9 @@ export const RealtimeEventSchema = z.object({
   payload: z.record(z.string(), z.unknown()),
 });
 export type RealtimeEvent = z.infer<typeof RealtimeEventSchema>;
+/** What a client receives: `audience` can list every member of a room, so it stays on the server. */
+export const RealtimeClientEventSchema = RealtimeEventSchema.omit({ audience: true });
+export type RealtimeClientEvent = z.infer<typeof RealtimeClientEventSchema>;
 
 export const RealtimePollQuerySchema = z.object({
   after: z.coerce.number().int().nonnegative().default(0),
@@ -74,7 +77,7 @@ export const RealtimePollQuerySchema = z.object({
 });
 
 export const RealtimePollResponseSchema = z.object({
-  events: z.array(RealtimeEventSchema),
+  events: z.array(RealtimeClientEventSchema),
   cursor: z.number().int().nonnegative(),
   serverTime: z.string(),
   /** LIVE-006: the cursor is older than the retention floor; the client must reload a snapshot */

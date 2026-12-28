@@ -157,8 +157,8 @@ export interface CommentDoc {
   createdAt: string;
 }
 export interface ChatRoomDoc {
-  _id: string; // event_spectator: `ev:<eventId>`, team: `team:<teamId>`, dm: `dm:<a>:<b>` (sorted)
-  kind: 'event_spectator' | 'team' | 'dm';
+  _id: string; // event_spectator: `ev:<eventId>`, team: `team:<teamId>`, dm: `dm:<a>:<b>` (sorted), class: `cls:<sessionId>`
+  kind: 'event_spectator' | 'team' | 'dm' | 'class';
   eventId: string | null;
   teamId: string | null;
   members: string[];

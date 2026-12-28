@@ -3,6 +3,7 @@ import type { AppConfig } from '../config.js';
 import type { AdapterBase, Adapters } from './types.js';
 import type { Db } from 'mongodb';
 import { DevGatewayAdapter } from './devGateway.js';
+import { ArvanVideoAdapter } from './arvan.js';
 import { ClamAvAdapter } from './clamav.js';
 import { KavenegarSmsAdapter } from './kavenegar.js';
 import { resilient } from '../integrations/providers.js';
@@ -42,7 +43,12 @@ export function buildAdapters(config: AppConfig, db: Db): Adapters {
           : unconfigured('sms', ['send']),
     email: config.EMAIL_ADAPTER === 'dev' ? new DevEmailAdapter(config.DATA_DIR) : unconfigured('email', ['send']),
     storage: config.STORAGE_ADAPTER === 'local' ? new LocalStorageAdapter(config.DATA_DIR, config.PUBLIC_API_ORIGIN, storageMode) : unconfigured('storage', ['put', 'get', 'delete', 'publicUrl']),
-    video: config.VIDEO_ADAPTER === 'dev' ? new DevVideoAdapter() : unconfigured('video', ['streamInfo']),
+    video:
+      config.VIDEO_ADAPTER === 'dev'
+        ? new DevVideoAdapter(config.DATA_DIR)
+        : config.VIDEO_ADAPTER === 'arvan'
+          ? new ArvanVideoAdapter({ apiKey: config.ARVAN_API_KEY, channelId: config.ARVAN_VOD_CHANNEL_ID, baseUrl: config.ARVAN_BASE_URL, secureLink: config.ARVAN_SECURE_LINK })
+          : unconfigured('video', ['streamInfo', 'createUpload', 'uploadOffset', 'uploadChunk', 'createVideo', 'videoInfo', 'deleteVideo', 'createStream', 'classStream', 'deleteStream']),
     map: config.MAP_ADAPTER === 'dev' ? new DevMapAdapter() : unconfigured('map', ['geocode', 'staticMapUrl']),
     publisher: new NoPublisherAdapter(),
     scanner: config.SCANNER_ADAPTER === 'dev' ? new DevScannerAdapter() : config.SCANNER_ADAPTER === 'clamav' && config.CLAMAV_HOST ? new ClamAvAdapter(config.CLAMAV_HOST, config.CLAMAV_PORT ?? 3310) : unconfigured('scanner', ['scan']),

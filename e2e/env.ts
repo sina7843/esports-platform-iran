@@ -15,7 +15,7 @@ export const apiEnv: Record<string, string> = {
   LOG_LEVEL: 'warn',
   PUBLIC_WEB_ORIGIN: WEB_URL,
   PUBLIC_API_ORIGIN: `http://127.0.0.1:${API_PORT}`,
-  MONGO_URL: 'mongodb://127.0.0.1:27018/esp_e2e?directConnection=true',
+  MONGO_URL: process.env['E2E_MONGO_URL'] ?? 'mongodb://127.0.0.1:27018/esp_e2e?directConnection=true',
   DATA_DIR: join(TMP_DIR, 'data'),
   AUTH_DEV_LOGIN_ENABLED: 'true',
   AUTH_DEV_CODE: DEV_CODE,

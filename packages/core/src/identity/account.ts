@@ -126,6 +126,11 @@ export class AccountService {
       await c.honors.updateMany({ 'recipients.principalId': principalId }, { $set: { 'recipients.$[r].displayName': DELETED_DISPLAY_NAME } }, { ...o, arrayFilters: [{ 'r.principalId': principalId }] });
       await c.certificates.updateMany({ principalId }, { $set: { displayName: DELETED_DISPLAY_NAME } }, o);
       await c.ratings.updateMany({ subjectId: principalId }, { $set: { displayName: DELETED_DISPLAY_NAME } }, o);
+      // academy: free the seats, and close the courses nobody can teach any more
+      const seats = await c.enrollments.find({ principalId, state: 'active' }, o).toArray();
+      await c.enrollments.updateMany({ principalId, state: 'active' }, { $set: { state: 'withdrawn', withdrawnAt: now } }, o);
+      await c.courses.updateMany({ _id: { $in: seats.map((e) => e.courseId) } }, { $inc: { enrolledCount: -1 } }, o);
+      await c.courses.updateMany({ teacherId: principalId, state: 'published' }, { $set: { state: 'archived', updatedAt: now }, $inc: { version: 1 } }, o);
       await c.notifications.deleteMany({ principalId }, o);
       await appendTombstoneLog(this.ct, { kind: 'principal', ref: principalId, at: now, reason: 'deletion' });
       await c.tombstones.updateOne({ _id: `principal:${principalId}` }, { $setOnInsert: { _id: `principal:${principalId}`, kind: 'principal', ref: principalId, at: now, reason: actor === principalId ? 'self deletion' : 'data request' } }, { ...o, upsert: true });

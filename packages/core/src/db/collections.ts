@@ -5,6 +5,7 @@ import { esp04CollectionNames, esp04Collections, type Esp04Collections, type Mat
 import { esp05CollectionNames, esp05Collections, type Esp05Collections, type MatchEsp05Fields } from './collections-esp05.js';
 import { esp06CollectionNames, esp06Collections, type Esp06Collections } from './collections-esp06.js';
 import { esp07CollectionNames, esp07Collections, type Esp07Collections } from './collections-esp07.js';
+import { academyCollectionNames, academyCollections, type AcademyCollections } from './collections-academy.js';
 import type { Grant, OutboxRecord, RealtimeEvent, Scope, Approval, FileRecord, AuditEntry, EventState, MatchState, RegistrationState } from '@esp/contracts';
 
 /**
@@ -265,7 +266,7 @@ export interface ResultVersionDoc {
   createdAt: string;
 }
 
-export interface Collections extends Esp02Collections, Esp03Collections, Esp04Collections, Esp05Collections, Esp06Collections, Esp07Collections {
+export interface Collections extends Esp02Collections, Esp03Collections, Esp04Collections, Esp05Collections, Esp06Collections, Esp07Collections, AcademyCollections {
   principals: Collection<PrincipalDoc>;
   sessions: Collection<SessionDoc>;
   grants: Collection<GrantDoc>;
@@ -317,6 +318,7 @@ export const collectionNames = {
   ...esp05CollectionNames,
   ...esp06CollectionNames,
   ...esp07CollectionNames,
+  ...academyCollectionNames,
 } as const satisfies Record<keyof Collections, string>;
 
 export function collections(db: Db): Collections {
@@ -348,6 +350,7 @@ export function collections(db: Db): Collections {
     ...esp05Collections(db),
     ...esp06Collections(db),
     ...esp07Collections(db),
+    ...academyCollections(db),
   };
 }
 

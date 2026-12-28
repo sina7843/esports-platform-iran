@@ -1,5 +1,6 @@
 /** QeSB redesign copy: one module per page under ./redesign/ (keys from the page specs). */
 import * as pShell from './redesign/shell';
+import * as pAcademy from './redesign/academy';
 import * as pHome from './redesign/home';
 import * as pEvents from './redesign/events';
 import * as pEvent from './redesign/event';
@@ -71,6 +72,7 @@ import * as pForms from './redesign/forms';
 
 export const faRedesign = {
   ...pShell.fa,
+  ...pAcademy.fa,
   ...pHome.fa,
   ...pEvents.fa,
   ...pEvent.fa,
@@ -143,6 +145,7 @@ export const faRedesign = {
 
 export const enRedesign: Record<keyof typeof faRedesign, string> = {
   ...pShell.en,
+  ...pAcademy.en,
   ...pHome.en,
   ...pEvents.en,
   ...pEvent.en,

@@ -39,6 +39,7 @@ export const Roles = [
   'platform_admin',
   'rules_officer',
   'disciplinary_admin',
+  'teacher',
 ] as const;
 export type Role = (typeof Roles)[number];
 
@@ -65,6 +66,7 @@ export const roleScopeTypes: Record<Role, readonly ScopeType[]> = {
   platform_admin: ['site'],
   rules_officer: ['site'],
   disciplinary_admin: ['site'],
+  teacher: ['site'],
 };
 
 /** Permission identifiers are `domain.action`. New domains in later stages extend this list; checks stay deny-by-default. */
@@ -143,6 +145,8 @@ export const Permissions = [
   'providers.manage',
   'partner.manage',
   'ops.backup',
+  'course.teach',
+  'course.manage_any',
 ] as const;
 export type Permission = (typeof Permissions)[number];
 
@@ -248,9 +252,11 @@ export const rolePermissions: Record<Role, readonly Permission[]> = {
     'providers.manage',
     'partner.manage',
     'ops.backup',
+    'course.manage_any',
   ],
   rules_officer: ['catalog.manage', 'rules.manage', 'rules.review', 'rules.publish', 'ranking.manage'],
   disciplinary_admin: ['discipline.platform_wide', 'event.evidence.read', 'approval.request', 'approval.read', 'honor.revoke'],
+  teacher: ['course.teach', 'file.upload_public', 'file.upload_private'],
 };
 
 /**

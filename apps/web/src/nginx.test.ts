@@ -13,6 +13,11 @@ describe('nginx.conf security headers', () => {
     for (const l of locations) expect(l).not.toContain('add_header');
   });
 
+  it('lets the uploads the API accepts reach it', () => {
+    const api = conf.slice(conf.indexOf('location /api/'), conf.indexOf('location /assets/'));
+    expect(Number(/client_max_body_size (\d+)m;/.exec(api)?.[1])).toBeGreaterThan(25);
+  });
+
   it('runs only our own scripts and allows the one foreign image the footer shows', () => {
     expect(csp['script-src']).toEqual(["'self'"]);
     expect(csp['default-src']).toEqual(["'self'"]);
