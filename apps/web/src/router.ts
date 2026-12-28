@@ -46,6 +46,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/games/:id', name: 'game', component: () => import('./views/GameView.vue'), meta: { title: 'nav.games', layout: 'public', nav: 'games', redesigned: true } },
   { path: '/academy', name: 'academy', component: () => import('./views/AcademyView.vue'), meta: { title: 'acad.title', layout: 'public', nav: 'academy', redesigned: true } },
   { path: '/academy/:id', name: 'course', component: () => import('./views/CourseView.vue'), meta: { title: 'acad.title', layout: 'public', nav: 'academy', redesigned: true } },
+  { path: '/academy/sessions/:id', name: 'class-session', component: () => import('./views/ClassSessionView.vue'), meta: { requiresAuth: true, title: 'acad.title', layout: 'public', nav: 'academy', redesigned: true } },
   { path: '/rules', name: 'rules', component: () => import('./views/RulesView.vue'), meta: { title: 'nav.rules', layout: 'public', redesigned: true } },
   { path: '/rules/:id', name: 'rules-package', component: () => import('./views/RulesPackageView.vue'), meta: { title: 'nav.rules', layout: 'public', redesigned: true } },
   { path: '/search', name: 'search', component: () => import('./views/SearchView.vue'), meta: { title: 'nav.search', layout: 'public', redesigned: true } },

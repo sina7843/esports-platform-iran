@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onUnmounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { SessionCreateSchema, type SessionKind } from '@esp/contracts';
 import { QAlert, QBadge, QButton, QCard, QConfirmDialog, QContainer, QDataState, QDateField, QPageHeader, QSection, QSelect, QTextField, formatJalali, useToast } from '@esp/ui';
 import { academy, type CourseBody, type CourseSession } from '../api/academy';
 import CourseForm from '../components/CourseForm.vue';
+import VideoUploader from '../components/VideoUploader.vue';
 import { errorText, toClientError } from '../errors';
 import { t } from '../i18n';
 import { can, session } from '../session';
@@ -42,6 +43,11 @@ async function save(body: CourseBody) {
   push({ tone: 'success', message: t('acad.saved'), duration: 3000 });
   await load();
 }
+
+// ---- videos
+const takesVideo = (x: CourseSession) => x.kind === 'video' || (course.value?.mode === 'hybrid' && x.liveState === 'ended');
+const poll = setInterval(() => { if (course.value?.sessions.some((x) => x.videoState === 'processing')) void load(); }, 15_000);
+onUnmounted(() => clearInterval(poll));
 
 // ---- sessions
 const kinds = computed<SessionKind[]>(() => (course.value?.mode === 'online' ? ['live'] : course.value?.mode === 'offline' ? ['video'] : ['live', 'video']));
@@ -114,6 +120,7 @@ async function remove() {
                 <QButton icon-only size="sm" variant="ghost" icon="edit" :disabled="busy" :aria-label="t('acad.editOf', { name: x.title })" @click="edit(x)" />
                 <QButton icon-only size="sm" variant="ghost" icon="trash" :disabled="busy" :aria-label="t('acad.removeOf', { name: x.title })" @click="removing = x" />
               </span>
+              <VideoUploader v-if="takesVideo(x)" class="p-tc-video" :session="x" @changed="load" />
             </li>
           </ol>
         </QCard>
@@ -146,6 +153,7 @@ async function remove() {
 .p-tc-list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-5); }
 .p-tc-list li + li { border-block-start: 1px solid var(--line); }
 .p-tc-s { display: flex; flex: 1 1 200px; flex-direction: column; min-inline-size: 0; overflow-wrap: anywhere; }
+.p-tc-video { flex: 1 0 100%; }
 .p-tc-muted { color: var(--ink-muted); font-size: 14px; }
 .p-tc-none { margin: 0; padding: var(--space-5); color: var(--ink-muted); }
 .p-tc-form { margin-block-start: var(--space-4); }

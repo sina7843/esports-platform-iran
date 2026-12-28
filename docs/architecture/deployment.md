@@ -27,7 +27,7 @@ Imageها چندمرحله‌ای، non-root (`esp` / nginx-unprivileged)، فق
 | پرداخت | `PaymentAdapter` (create/verify/refund با idempotency) + double | تأمین‌کننده/قرارداد انتخاب نشده |
 | ایمیل | `EmailAdapter` + double | انتخاب نشده (سرور تحت کنترل محصول گزینه است) |
 | نقشه | `MapAdapter`؛ آدرس متنی همیشه نمایش داده می‌شود | انتخاب نشده |
-| پخش/ویدئو | `VideoAdapter` | انتخاب نشده (ESP-06) |
+| پخش/ویدئو | `VideoAdapter`: dev / `arvan` (VOD و Live آروان، برای آکادمی)؛ `ARVAN_API_KEY` و `ARVAN_VOD_CHANNEL_ID` | adapter با fetch شبیه‌سازی‌شده آزموده شده؛ آزمون زنده انجام نشده و CSP `frame-src` تا مشخص شدن دامنهٔ player بسته است |
 | اسکن فایل | `ScannerAdapter`: dev / clamav خودمیزبان | ClamAV در ESP-07 نصب و آزمون می‌شود |
 | کپچا/ضدسوءاستفاده | راهکار داخلی/خودمیزبان | ESP-02/07 |
 | آمار/خطا/جست‌وجو | خودمیزبان | ESP-06/07 |

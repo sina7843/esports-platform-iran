@@ -63,7 +63,7 @@ const withdraw = () => act(() => academy.withdraw(id.value));
                 <li v-for="(s, i) in course.sessions" :key="s.id">
                   <span class="p-course-n">{{ fa(i + 1) }}</span>
                   <span class="p-course-s">
-                    <strong><bdi>{{ s.title }}</bdi></strong>
+                    <strong><RouterLink v-if="s.videoState === 'ready' && (course.enrolled || course.canManage)" :to="`/academy/sessions/${encodeURIComponent(s.id)}`"><bdi>{{ s.title }}</bdi></RouterLink><bdi v-else>{{ s.title }}</bdi></strong>
                     <span v-if="s.description" class="p-course-muted" dir="auto">{{ s.description }}</span>
                     <span v-if="s.startsAt" class="p-course-muted">{{ formatJalali(s.startsAt, 'datetime') }}</span>
                   </span>

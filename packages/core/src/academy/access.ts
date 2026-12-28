@@ -34,6 +34,6 @@ export async function memberSession(ct: Container, sessionId: string, actor: str
   const course = session && (await ct.c.courses.findOne({ _id: session.courseId }));
   if (!session || !course) throw new DomainError('NOT_FOUND', 'session not found');
   const manager = await canManage(ct, course, actor);
-  if (!manager && (course.state === 'draft' || !(await isEnrolled(ct, course._id, actor)))) throw new DomainError('FORBIDDEN', 'enroll in the course first');
+  if (!manager && (course.state === 'draft' || !(await isEnrolled(ct, course._id, actor)))) throw new DomainError('FORBIDDEN', 'enroll in the course first', course.state === 'published' ? { courseId: course._id } : undefined);
   return { session, course, manager };
 }

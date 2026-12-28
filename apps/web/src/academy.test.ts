@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory } from 'vue-router';
 import type { Role } from '@esp/contracts';
-import { QDateField } from '@esp/ui';
+import { QDateField, QFileUpload } from '@esp/ui';
+import ClassSessionView from './views/ClassSessionView.vue';
 import CourseView from './views/CourseView.vue';
 import TeachCourseView from './views/TeachCourseView.vue';
 import TeachView from './views/TeachView.vue';
@@ -142,5 +143,57 @@ describe('teaching panel', () => {
     const w = await at('/teach/c1', TeachCourseView);
     expect(w.find('#se-title').exists()).toBe(false);
     expect(w.find('#co-title').exists()).toBe(false);
+  });
+});
+
+describe('session video', () => {
+  const video = (videoState: string | null, extra = {}) => ({ ...course, mode: 'offline', canManage: true, sessions: [{ ...session('v', 1), kind: 'video', liveState: null, startsAt: null, videoState, ...extra }] });
+  const choose = async (w: W, file: File) => {
+    w.findAllComponents(QFileUpload).find((c) => c.props('id') === 'vu-v')!.vm.$emit('files', [file]);
+    await flushPromises();
+  };
+
+  it('uploads the chosen file: start, chunk, complete', async () => {
+    const f = server([[/POST .*video$/, { offset: 0, chunkBytes: 4 }], [/offset=0/, { offset: 4 }], [/offset=4/, { offset: 6 }], [/POST .*complete/, { ok: true }], [/courses\/c1/, video(null)]]);
+    const w = await at('/teach/c1', TeachCourseView, 'usr_t', 'teacher');
+    await choose(w, new File(['012345'], 'a.mp4', { type: 'video/mp4' }));
+    const calls = f.mock.calls.filter((c) => (c[1]?.method ?? 'GET') !== 'GET');
+    expect(calls.map((c) => `${c[1]!.method} ${c[0]}`)).toEqual(['POST /api/v1/academy/sessions/v/video', 'PATCH /api/v1/academy/sessions/v/video?offset=0', 'PATCH /api/v1/academy/sessions/v/video?offset=4', 'POST /api/v1/academy/sessions/v/video/complete']);
+    expect((calls[1]![1]!.headers as Record<string, string>)['Content-Type']).toBe('application/octet-stream');
+    expect((calls[2]![1]!.body as Blob).size).toBe(2);
+  });
+
+  it('refuses a wrong file before any request, and names the file of an unfinished upload', async () => {
+    const f = server([[/courses\/c1/, video('uploading', { videoFile: 'lesson.mp4' })]]);
+    const w = await at('/teach/c1', TeachCourseView, 'usr_t', 'teacher');
+    expect(w.text()).toContain('lesson.mp4');
+    await choose(w, new File(['x'], 'a.exe', { type: 'application/x-msdownload' }));
+    expect(writes(f)).toHaveLength(0);
+    expect(w.text()).toContain(t('acad.v.bad'));
+  });
+
+  it('links a ready video for students only', async () => {
+    for (const [enrolled, links] of [[true, 1], [false, 0]] as const) {
+      server([[/courses\/c1/, { ...video('ready'), canManage: false, enrolled }]]);
+      const w = await at('/academy/c1', CourseView);
+      expect(w.findAll('a[href="/academy/sessions/v"]')).toHaveLength(links);
+      w.unmount();
+    }
+  });
+
+  it('plays in a frame, says when playback is simulated, and sends others to the course', async () => {
+    const watch = { id: 'v', title: 'جلسه', description: '', kind: 'video', startsAt: null, course: { id: 'c1', title: 'دوره' }, canManage: false, video: { state: 'ready', playerUrl: 'https://player.test/v', durationSeconds: 60 }, liveState: null, simulated: false };
+    server([[/sessions\/v/, watch]]);
+    const w = await at('/academy/sessions/v', ClassSessionView);
+    expect(w.get('iframe').attributes()).toMatchObject({ src: 'https://player.test/v', title: 'جلسه' });
+    w.unmount();
+    server([[/sessions\/v/, { ...watch, simulated: true, video: { ...watch.video, playerUrl: null } }]]);
+    const dev = await at('/academy/sessions/v', ClassSessionView);
+    expect(dev.find('iframe').exists()).toBe(false);
+    expect(dev.text()).toContain(t('acad.s.simulated'));
+    dev.unmount();
+    server([[/sessions\/v/, { error: { code: 'FORBIDDEN', message: 'x', requestId: 'r', details: { courseId: 'c1' } } }, 403]]);
+    const out = await at('/academy/sessions/v', ClassSessionView);
+    expect(out.find('a[href="/academy/c1"]').exists()).toBe(true);
   });
 });

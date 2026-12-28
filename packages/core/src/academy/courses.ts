@@ -146,7 +146,7 @@ export class CourseService {
     const sessions = await this.c.courseSessions.find({ courseId }).sort({ order: 1 }).toArray();
     return {
       ...(await this.cards([course]))[0]!, enrolled, canManage: manager,
-      sessions: sessions.map((s) => ({ id: s._id, kind: s.kind, title: s.title, description: s.description, order: s.order, startsAt: s.startsAt, liveState: s.live?.state ?? null, videoState: s.video?.state ?? null, durationSeconds: s.video?.durationSeconds ?? null })),
+      sessions: sessions.map((s) => ({ id: s._id, kind: s.kind, title: s.title, description: s.description, order: s.order, startsAt: s.startsAt, liveState: s.live?.state ?? null, videoState: s.video?.state ?? null, durationSeconds: s.video?.durationSeconds ?? null, ...(manager ? { videoFile: s.video?.filename ?? null } : {}) })),
     };
   }
 }

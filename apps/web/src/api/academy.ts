@@ -1,7 +1,8 @@
 import type { CourseMode, CourseState, SessionKind } from '@esp/contracts';
+import type { UploadApi } from '../videoUpload';
 import { request } from './client';
 
-/** Academy endpoints: courses, sessions, enrollment. */
+/** Academy endpoints: courses, sessions, enrollment, session videos. */
 const enc = encodeURIComponent;
 const at = (p: string) => `/academy${p}`;
 
@@ -12,8 +13,16 @@ export interface CourseCard {
 export interface CourseSession {
   id: string; kind: SessionKind; title: string; description: string; order: number; startsAt: string | null;
   liveState: 'idle' | 'ready' | 'live' | 'ended' | null; videoState: 'uploading' | 'processing' | 'ready' | 'failed' | null; durationSeconds: number | null;
+  /** Only for whoever manages the course: the file of an unfinished upload. */
+  videoFile?: string | null;
 }
 export interface CourseDetail extends CourseCard { enrolled: boolean; canManage: boolean; sessions: CourseSession[] }
+
+export interface WatchSession {
+  id: string; title: string; description: string; kind: SessionKind; startsAt: string | null; course: { id: string; title: string }; canManage: boolean;
+  video: { state: NonNullable<CourseSession['videoState']>; playerUrl: string | null; durationSeconds: number | null } | null;
+  liveState: CourseSession['liveState']; simulated: boolean;
+}
 
 export interface CourseBody { title: string; description: string; mode: CourseMode; gameId: string | null; coverFileId: string | null; capacity: number | null }
 export interface SessionBody { title: string; description: string; startsAt: string | null }
@@ -31,4 +40,11 @@ export const academy = {
   addSession: (id: string, body: SessionBody & { kind: SessionKind }) => request<{ id: string }>('POST', at(`/courses/${enc(id)}/sessions`), { body }),
   updateSession: (id: string, body: Partial<SessionBody> & { order?: number }) => request<unknown>('PATCH', at(`/sessions/${enc(id)}`), { body }),
   removeSession: (id: string) => request<unknown>('DELETE', at(`/sessions/${enc(id)}`)),
+  session: (id: string) => request<WatchSession>('GET', at(`/sessions/${enc(id)}`)),
+  removeVideo: (id: string) => request<unknown>('DELETE', at(`/sessions/${enc(id)}/video`)),
+  video: (id: string): UploadApi => ({
+    start: (body) => request('POST', at(`/sessions/${enc(id)}/video`), { body }),
+    chunk: (offset, raw, signal) => request('PATCH', at(`/sessions/${enc(id)}/video`), { raw, query: { offset }, signal }),
+    complete: () => request('POST', at(`/sessions/${enc(id)}/video/complete`)),
+  }),
 };
