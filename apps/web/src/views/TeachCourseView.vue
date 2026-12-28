@@ -113,7 +113,8 @@ async function remove() {
           <ol v-else class="p-tc-list">
             <li v-for="(x, i) in course.sessions" :key="x.id">
               <span class="p-tc-s"><strong><bdi>{{ x.title }}</bdi></strong><span v-if="x.startsAt" class="p-tc-muted">{{ formatJalali(x.startsAt, 'datetime') }}</span></span>
-              <QBadge :tone="x.kind === 'live' ? 'red' : 'info'">{{ t(`acad.kind.${x.kind}`) }}</QBadge>
+              <QBadge :tone="x.kind === 'live' ? 'red' : 'info'">{{ x.liveState === 'live' ? t('acad.l.now') : t(`acad.kind.${x.kind}`) }}</QBadge>
+              <QButton v-if="x.kind === 'live' && course.state !== 'draft'" size="sm" variant="secondary" icon="broadcast" :href="`/academy/sessions/${encodeURIComponent(x.id)}`" :aria-label="t('acad.l.enterOf', { name: x.title })">{{ t('acad.l.enter') }}</QButton>
               <span class="k-row">
                 <QButton icon-only size="sm" variant="ghost" icon="chevron-up" :disabled="busy || i === 0" :aria-label="t('acad.up', { name: x.title })" @click="move(i, -1)" />
                 <QButton icon-only size="sm" variant="ghost" icon="chevron-down" :disabled="busy || i === course.sessions.length - 1" :aria-label="t('acad.down', { name: x.title })" @click="move(i, 1)" />

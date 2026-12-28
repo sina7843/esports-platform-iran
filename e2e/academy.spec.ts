@@ -70,3 +70,58 @@ test('a teacher publishes a course with a video; a player enrolls, opens it and 
   await admin.goto(`/academy/${id}`);
   await admin.screenshot({ path: info.outputPath('course-desktop.png'), fullPage: true });
 });
+
+/** Prepare, start, notice, chat both ways, hide, mute, finish; every change reaches the other page by itself. */
+test('a teacher runs a live class with chat', async ({ browser }, info) => {
+  test.setTimeout(120_000);
+  const [adminCtx, teacherCtx, playerCtx] = await Promise.all([browser.newContext(), browser.newContext(), browser.newContext({ viewport: { width: 390, height: 844 } })]);
+  const [admin, teacher, player] = await Promise.all([adminCtx.newPage(), teacherCtx.newPage(), playerCtx.newPage()]);
+  const post = async (page: typeof admin, path: string, data?: unknown) => {
+    const r = await page.request.post(`/api/v1${path}`, { headers: { 'x-requested-with': 'fetch' }, ...(data ? { data } : {}) });
+    expect(r.ok(), `${path} ${await r.text()}`).toBe(true);
+    return (await r.json()) as { id: string };
+  };
+  await loginAs(admin, 'admin');
+  await admin.request.post('/api/v1/acl/grants', { headers: { 'x-requested-with': 'fetch' }, data: { principalId: 'usr_seed_organizer', role: 'teacher', scope: { type: 'site', id: 'site' }, expiresAt: null, reason: 'e2e' } }); // the test above may have granted it
+  await loginAs(teacher, 'organizer', '/teach');
+  const course = await post(teacher, '/academy/courses', { title: 'تمرین تیمی زنده', description: 'مرور یک نقشه.', mode: 'hybrid' });
+  const session = await post(teacher, `/academy/courses/${course.id}/sessions`, { title: 'کلاس اول', kind: 'live', startsAt: new Date(Date.now() + 600_000).toISOString() });
+  await post(teacher, `/academy/courses/${course.id}/state`, { state: 'published' });
+  await loginAs(player, 'player', `/academy/${course.id}`);
+  await post(player, `/academy/courses/${course.id}/enrollment`);
+
+  await player.reload();
+  await player.getByRole('link', { name: 'کلاس اول' }).click();
+  await expect(player.getByText('چت با شروع کلاس باز می‌شود.')).toBeVisible();
+  await expect(player.getByRole('button', { name: 'آماده‌سازی کلاس' })).toHaveCount(0);
+
+  await teacher.goto(`/teach/${course.id}`);
+  await teacher.getByRole('link', { name: 'ورود به کلاس: کلاس اول' }).click();
+  await teacher.getByRole('button', { name: 'آماده‌سازی کلاس' }).click();
+  await expect(teacher.getByText('rtmp://dev.invalid/live', { exact: true })).toBeVisible();
+  await teacher.screenshot({ path: info.outputPath('class-ready.png'), fullPage: true });
+  await teacher.getByRole('button', { name: 'شروع کلاس' }).click();
+  await teacher.getByRole('button', { name: 'شروع کلاس' }).last().click();
+  await expect(teacher.getByRole('button', { name: 'پایان کلاس' })).toBeVisible();
+
+  const input = player.locator('#cc-text'); // appears without a reload
+  await input.fill('سلام، صدا می‌آید؟');
+  await input.press('Enter');
+  await teacher.locator('#cc-text').fill('بله، خوش آمدید');
+  await teacher.locator('#cc-text').press('Enter');
+  await expect(teacher.getByText('سلام، صدا می‌آید؟')).toBeVisible();
+  await expect(player.getByText('بله، خوش آمدید')).toBeVisible();
+  await teacher.screenshot({ path: info.outputPath('class-live-teacher.png'), fullPage: true });
+  await player.screenshot({ path: info.outputPath('class-live-mobile.png'), fullPage: true });
+  await expect.poll(async () => JSON.stringify(await (await player.request.get('/api/v1/me/notifications')).json()), { timeout: 30_000 }).toContain(`/academy/sessions/${session.id}`);
+
+  await teacher.getByRole('button', { name: 'بی‌صدا کردن' }).click();
+  await expect(player.getByText('مدرس ارسال پیام شما را در این کلاس بسته است.')).toBeVisible();
+  await teacher.getByRole('listitem').filter({ hasText: 'سلام، صدا می‌آید؟' }).getByRole('button', { name: 'حذف پیام' }).click();
+  await expect(player.getByText('سلام، صدا می‌آید؟')).toHaveCount(0);
+  await teacher.getByRole('button', { name: 'پایان کلاس' }).click();
+  await teacher.getByRole('button', { name: 'پایان کلاس' }).last().click();
+  await expect(player.getByText('کلاس تمام شده و چت بسته است.')).toBeVisible();
+  await expect(teacher.getByText('کلاس تمام شده و چت بسته است.')).toBeVisible();
+  await player.screenshot({ path: info.outputPath('class-over-mobile.png'), fullPage: true });
+});

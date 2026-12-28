@@ -19,9 +19,13 @@ export interface CourseSession {
 export interface CourseDetail extends CourseCard { enrolled: boolean; canManage: boolean; sessions: CourseSession[] }
 
 export interface WatchSession {
-  id: string; title: string; description: string; kind: SessionKind; startsAt: string | null; course: { id: string; title: string }; canManage: boolean;
+  id: string; title: string; description: string; kind: SessionKind; startsAt: string | null; course: { id: string; title: string; mode: CourseMode; teacherId: string }; canManage: boolean;
   video: { state: NonNullable<CourseSession['videoState']>; playerUrl: string | null; durationSeconds: number | null } | null;
-  liveState: CourseSession['liveState']; simulated: boolean;
+  live: { state: NonNullable<CourseSession['liveState']>; playerUrl: string | null; startedAt: string | null } | null;
+  /** False for an admin who only reads. */
+  canChat: boolean; muted: boolean; simulated: boolean;
+  /** Only for the teacher of the course. */
+  mutedIds?: string[];
 }
 
 export interface CourseBody { title: string; description: string; mode: CourseMode; gameId: string | null; coverFileId: string | null; capacity: number | null }
@@ -41,6 +45,11 @@ export const academy = {
   updateSession: (id: string, body: Partial<SessionBody> & { order?: number }) => request<unknown>('PATCH', at(`/sessions/${enc(id)}`), { body }),
   removeSession: (id: string) => request<unknown>('DELETE', at(`/sessions/${enc(id)}`)),
   session: (id: string) => request<WatchSession>('GET', at(`/sessions/${enc(id)}`)),
+  /** prepare, start, finish; cancel goes back from prepared. */
+  liveStep: (id: string, step: 'prepare' | 'cancel' | 'start' | 'finish') => request<unknown>('POST', at(`/sessions/${enc(id)}/live/${step}`)),
+  ingest: (id: string) => request<{ ingestUrl: string | null; status: 'live' | 'offline' | 'unknown' }>('GET', at(`/sessions/${enc(id)}/live/ingest`)),
+  mute: (id: string, principalId: string, muted: boolean) => request<unknown>('POST', at(`/sessions/${enc(id)}/mute`), { body: { principalId, muted } }),
+  hideMessage: (id: string, messageId: string) => request<unknown>('POST', at(`/sessions/${enc(id)}/messages/${enc(messageId)}/hide`)),
   removeVideo: (id: string) => request<unknown>('DELETE', at(`/sessions/${enc(id)}/video`)),
   video: (id: string): UploadApi => ({
     start: (body) => request('POST', at(`/sessions/${enc(id)}/video`), { body }),

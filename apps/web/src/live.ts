@@ -1,11 +1,12 @@
+import type { RealtimeEvent } from '@esp/contracts';
 import { api } from './api/client';
 
 /**
  * Follows realtime channels by cursor polling of the durable, gap-free event feed (the documented fallback of the SSE
- * stream). Calls `onChange` whenever anything arrives; pauses while the tab is hidden. Returns a stop function.
+ * stream). Calls `onChange` with the new events whenever any arrive; pauses while the tab is hidden. Returns a stop function.
  * Timers shown on screen always come from server deadlines, so missing a beat never shifts them.
  */
-export function watchChannels(channels: string[], onChange: () => void, intervalMs = 2500): () => void {
+export function watchChannels(channels: string[], onChange: (events: RealtimeEvent[]) => void, intervalMs = 2500): () => void {
   let cursor = 0;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -15,7 +16,7 @@ export function watchChannels(channels: string[], onChange: () => void, interval
     if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
       try {
         const r = await api.realtimeEvents(cursor, channels.join(','));
-        if (primed && r.events.length) onChange();
+        if (primed && r.events.length) onChange(r.events);
         cursor = r.cursor;
         primed = true;
       } catch {

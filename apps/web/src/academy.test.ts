@@ -182,7 +182,7 @@ describe('session video', () => {
   });
 
   it('plays in a frame, says when playback is simulated, and sends others to the course', async () => {
-    const watch = { id: 'v', title: 'جلسه', description: '', kind: 'video', startsAt: null, course: { id: 'c1', title: 'دوره' }, canManage: false, video: { state: 'ready', playerUrl: 'https://player.test/v', durationSeconds: 60 }, liveState: null, simulated: false };
+    const watch = { id: 'v', title: 'جلسه', description: '', kind: 'video', startsAt: null, course: { id: 'c1', title: 'دوره', mode: 'offline', teacherId: 'usr_t' }, canManage: false, canChat: true, muted: false, video: { state: 'ready', playerUrl: 'https://player.test/v', durationSeconds: 60 }, live: null, simulated: false };
     server([[/sessions\/v/, watch]]);
     const w = await at('/academy/sessions/v', ClassSessionView);
     expect(w.get('iframe').attributes()).toMatchObject({ src: 'https://player.test/v', title: 'جلسه' });
@@ -195,5 +195,90 @@ describe('session video', () => {
     server([[/sessions\/v/, { error: { code: 'FORBIDDEN', message: 'x', requestId: 'r', details: { courseId: 'c1' } } }, 403]]);
     const out = await at('/academy/sessions/v', ClassSessionView);
     expect(out.find('a[href="/academy/c1"]').exists()).toBe(true);
+  });
+});
+
+describe('live class', () => {
+  const cls = (state: string, extra = {}) => ({ id: 'a', title: 'جلسه', description: '', kind: 'live', startsAt: null, course: { id: 'c1', title: 'دوره', mode: 'online', teacherId: 'usr_t' }, canManage: false, canChat: true, muted: false, video: null, live: { state, playerUrl: state === 'live' ? 'https://player.test/a' : null, startedAt: null }, simulated: false, ...extra });
+  const message = { _id: 'm1', principalId: 'usr_2', nickname: 'ali', text: 'سلام', removed: false, blocked: false, createdAt: '2027-01-10T15:00:00.000Z' };
+  const open = async (s: unknown, user: string, events: unknown[] = []) => {
+    const f = server([[/realtime/, { events, cursor: 1 }], [/GET .*ingest/, { ingestUrl: 'rtmp://in.test/live/abc-1', status: 'offline' }], [/GET .*messages/, { items: [message] }], [/sessions\/a$/, s], [/POST/, { ok: true }]]);
+    return { f, w: await at('/academy/sessions/a', ClassSessionView, user) };
+  };
+
+  it('opens the chat input only while the class is live and the viewer may write', async () => {
+    const cases = [
+      [cls('idle'), 'acad.c.soon', 'acad.s.liveSoon'], [cls('ended'), 'acad.c.over', 'acad.s.liveOver'],
+      [cls('live', { muted: true }), 'acad.c.muted', null], [cls('live', { canChat: false, canManage: true }), 'acad.c.readOnly', null],
+    ] as const;
+    for (const [s, reason, stage] of cases) {
+      const { w } = await open(s, 'usr_1');
+      expect(w.text()).toContain(t(reason));
+      if (stage) expect(w.text()).toContain(t(stage));
+      expect(w.find('#cc-text').exists(), reason).toBe(false);
+      w.unmount();
+    }
+    const { w, f } = await open(cls('live'), 'usr_1');
+    expect(w.get('iframe').attributes('src')).toBe('https://player.test/a');
+    await submit(w, '#cc-text');
+    expect(writes(f)).toEqual([]);
+    await w.get('#cc-text').setValue(' سلام ');
+    await submit(w, '#cc-text');
+    expect(writes(f)).toEqual([{ call: 'POST /api/v1/chat/rooms/cls%3Aa/messages', body: { text: 'سلام' } }]);
+    w.unmount();
+  });
+
+  it('gives moderation and class controls to the teacher, and reporting to students', async () => {
+    const student = await open(cls('live'), 'usr_1');
+    for (const k of ['acad.c.hide', 'acad.c.mute', 'acad.l.finish'] as const) expect(button(student.w, t(k)), k).toBeUndefined();
+    await button(student.w, t('live.report'))!.trigger('click');
+    expect(writes(student.f)[0]!.body).toMatchObject({ targetType: 'chat', targetId: 'm1' });
+    student.w.unmount();
+
+    const teacher = await open(cls('live', { canManage: true, mutedIds: [] }), 'usr_t');
+    expect(button(teacher.w, t('live.report'))).toBeUndefined();
+    expect(button(teacher.w, t('acad.l.finish'))).toBeDefined();
+    await button(teacher.w, t('acad.c.mute'))!.trigger('click');
+    await flushPromises();
+    await button(teacher.w, t('acad.c.hide'))!.trigger('click');
+    await flushPromises();
+    expect(writes(teacher.f)).toEqual([
+      { call: 'POST /api/v1/academy/sessions/a/mute', body: { principalId: 'usr_2', muted: true } },
+      { call: 'POST /api/v1/academy/sessions/a/messages/m1/hide', body: null },
+    ]);
+    teacher.w.unmount();
+  });
+
+  it('keeps the stream key covered until asked, and starts only after a confirmation', async () => {
+    const { w, f } = await open(cls('ready', { canManage: true, mutedIds: [] }), 'usr_t');
+    expect(w.text()).toContain('rtmp://in.test/live');
+    expect(w.html()).not.toContain('abc-1');
+    await button(w, t('acad.l.showKey'))!.trigger('click');
+    expect(w.text()).toContain('abc-1');
+    await button(w, t('acad.l.start'))!.trigger('click');
+    await flushPromises();
+    expect(writes(f)).toEqual([]);
+    expect(document.body.textContent).toContain(t('acad.l.startNoSignal'));
+    const dialog = new DOMWrapper(document.body).get('[role=dialog], [role=alertdialog], dialog');
+    await dialog.findAll('button').find((b) => b.text().includes(t('acad.l.start')))!.trigger('click');
+    await flushPromises();
+    expect(writes(f).map((c) => c.call)).toEqual(['POST /api/v1/academy/sessions/a/live/start']);
+    w.unmount();
+  });
+
+  it('loads the page and the chat again when the feed reports a change, and stops after leaving', async () => {
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    const { w, f } = await open(cls('live'), 'usr_1', [{ type: 'class.changed' }]);
+    const loads = () => ['/sessions/a', '/messages'].map((p) => f.mock.calls.filter((c) => c[0].endsWith(p)).length);
+    const beat = () => timers.mock.calls.filter((c) => c[1] === 2500).at(-1)![0] as () => void;
+    expect(loads()).toEqual([1, 1]);
+    beat()();
+    await flushPromises();
+    expect(loads()).toEqual([2, 2]);
+    w.unmount();
+    beat()();
+    await flushPromises();
+    expect(loads()).toEqual([2, 2]);
+    timers.mockRestore();
   });
 });
