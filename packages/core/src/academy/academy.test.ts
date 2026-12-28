@@ -1,9 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SITE_SCOPE } from '@esp/contracts';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { DomainError, SITE_SCOPE } from '@esp/contracts';
+import { DevVideoAdapter } from '../adapters/dev.js';
 import { DataRequestService } from '../admin/privacy.js';
 import { seedIds } from '../db/seed.js';
 import { rid, testContainer } from '../test/harness.js';
 import { CourseService } from './courses.js';
+import { VideoService } from './videos.js';
 
 let t: Awaited<ReturnType<typeof testContainer>>;
 let svc: CourseService;
@@ -122,5 +124,101 @@ describe('enrollment', () => {
     const { courseId } = await published();
     await svc.enroll(courseId, student, rid());
     expect(JSON.stringify((await new DataRequestService(t).exportAll(student, rid())).data)).toContain(courseId);
+  });
+});
+
+describe('session videos', () => {
+  const videos = () => new VideoService(t);
+  const bytes = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(20)]);
+  const file = { filename: 'a.mp4', size: bytes.length, contentType: 'video/mp4' };
+  const stored = async (id: string) => (await t.c.courseSessions.findOne({ _id: id }))!.video;
+  async function uploaded(sessionId: string) {
+    const v = videos();
+    await v.start(sessionId, file, teacher);
+    await v.chunk(sessionId, 0, bytes, teacher);
+    await v.complete(sessionId, teacher);
+  }
+
+  it('only whoever manages the course uploads, and only a real video', async () => {
+    const { sessionId } = await published('offline');
+    const v = videos();
+    for (const p of [other, student]) await expect(v.start(sessionId, file, p)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await v.start(sessionId, file, teacher);
+    await expect(v.chunk(sessionId, 0, bytes, other)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(v.chunk(sessionId, 0, Buffer.alloc(20, 'x'), teacher)).rejects.toMatchObject({ code: 'UNSUPPORTED_MEDIA_TYPE' });
+    await expect(v.chunk(sessionId, 0, Buffer.concat([bytes, bytes]), teacher)).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+
+  it('continues an interrupted upload and reports the real offset for a repeated chunk', async () => {
+    const { sessionId } = await published('offline');
+    const v = videos();
+    await v.start(sessionId, file, teacher);
+    await v.chunk(sessionId, 0, bytes.subarray(0, 16), teacher);
+    await expect(v.chunk(sessionId, 0, bytes.subarray(0, 16), teacher)).rejects.toMatchObject({ code: 'CONFLICT', details: { offset: 16 } });
+    await expect(v.complete(sessionId, teacher)).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    expect((await v.start(sessionId, file, teacher)).offset).toBe(16);
+    expect((await v.start(sessionId, { ...file, filename: 'b.mp4' }, teacher)).offset).toBe(0); // another file starts over
+  });
+
+  it('is watchable by students only, after processing, until they leave', async () => {
+    const { courseId, sessionId } = await published('offline');
+    const v = videos();
+    await svc.enroll(courseId, student, rid());
+    await uploaded(sessionId);
+    expect((await v.watch(sessionId, student)).video).toMatchObject({ state: 'processing', playerUrl: null });
+    await expect(v.start(sessionId, file, teacher)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await v.pollProcessing();
+    expect(await v.watch(sessionId, student)).toMatchObject({ canManage: false, simulated: true, video: { state: 'ready' } });
+    await expect(v.watch(sessionId, seedIds.captain)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await svc.withdraw(courseId, student, rid());
+    await expect(v.watch(sessionId, student)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('completing twice registers one video, and a failed registration can be repeated', async () => {
+    const { sessionId } = await published('offline');
+    const v = videos();
+    await v.start(sessionId, file, teacher);
+    await v.chunk(sessionId, 0, bytes, teacher);
+    const create = vi.spyOn(DevVideoAdapter.prototype, 'createVideo').mockRejectedValueOnce(new DomainError('VALIDATION_FAILED', 'no'));
+    try {
+      await expect(v.complete(sessionId, teacher)).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+      expect((await stored(sessionId))!.state).toBe('uploading');
+      await Promise.allSettled([v.complete(sessionId, teacher), v.complete(sessionId, teacher)]);
+      expect(create).toHaveBeenCalledTimes(2);
+      expect((await stored(sessionId))!.videoId).toBeTruthy();
+    } finally {
+      create.mockRestore();
+    }
+  });
+
+  it('removing deletes at the provider, and replacing a failed video does too', async () => {
+    const { sessionId } = await published('offline');
+    const v = videos();
+    const del = vi.spyOn(DevVideoAdapter.prototype, 'deleteVideo');
+    try {
+      await uploaded(sessionId);
+      const first = (await stored(sessionId))!.videoId;
+      await t.c.courseSessions.updateOne({ _id: sessionId }, { $set: { 'video.state': 'failed' } });
+      expect((await v.start(sessionId, file, teacher)).offset).toBe(0);
+      expect(del).toHaveBeenLastCalledWith(first);
+      await v.chunk(sessionId, 0, bytes, teacher);
+      await v.complete(sessionId, teacher);
+      const second = (await stored(sessionId))!.videoId;
+      await v.remove(sessionId, teacher, rid());
+      expect(del).toHaveBeenLastCalledWith(second);
+      expect(await stored(sessionId)).toBeNull();
+    } finally {
+      del.mockRestore();
+    }
+  });
+
+  it('a live session takes a video only in a hybrid course and after the class', async () => {
+    const v = videos();
+    const online = await published('online');
+    const hybrid = await published('hybrid');
+    for (const s of [online, hybrid]) await expect(v.start(s.sessionId, file, teacher)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await t.c.courseSessions.updateMany({ _id: { $in: [online.sessionId, hybrid.sessionId] } }, { $set: { 'live.state': 'ended' } });
+    await expect(v.start(online.sessionId, file, teacher)).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect((await v.start(hybrid.sessionId, file, teacher)).offset).toBe(0);
   });
 });

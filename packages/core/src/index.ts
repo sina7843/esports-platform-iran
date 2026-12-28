@@ -82,6 +82,8 @@ export { resolveView, projectMatches, isVisible, cutoffOf, maxDelaySeconds, publ
 export { registerEsp06Consumers, startEsp06Jobs } from './live/consumers.js';
 export { NotificationService, NOTIFICATION_CATEGORIES, quietWait } from './notifications/notifications.js';
 export { CourseService } from './academy/courses.js';
+export { VideoService } from './academy/videos.js';
+export { startAcademyJobs } from './academy/jobs.js';
 export { CommunityService, REACTIONS } from './community/community.js';
 export { SearchService, HomeService, safeReturnPath, SEARCH_TYPES } from './discovery/discovery.js';
 export { stripMetadata } from './files/strip.js';

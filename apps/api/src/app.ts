@@ -33,7 +33,7 @@ import { financeRoutes } from './routes/finance.js';
 import { operationsRoutes } from './routes/operations.js';
 import { integrityRoutes } from './routes/integrity.js';
 import { liveRoutes } from './routes/live.js';
-import { academyRoutes } from './routes/academy.js';
+import { academyRoutes, academyUploadRoutes } from './routes/academy.js';
 import { adminRoutes } from './routes/admin.js';
 import { partnerRoutes } from './routes/partner.js';
 import { smsWebhookRoutes } from './routes/sms-webhooks.js';
@@ -115,6 +115,7 @@ export async function buildApp(container: Container): Promise<FastifyInstance> {
       adminRoutes(api, container);
       // encapsulated: its form-urlencoded parser must not widen the other /api/v1 routes
       void api.register(async (s) => smsWebhookRoutes(s, container));
+      void api.register(async (s) => academyUploadRoutes(s, container));
     },
     { prefix: '/api/v1' },
   );

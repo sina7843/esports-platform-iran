@@ -76,4 +76,44 @@ describe('academy over HTTP', () => {
     expect((await app.inject({ url: url('/teaching'), headers: player })).statusCode).toBe(403);
     expect((await app.inject({ url: url('/teaching'), headers: teacher })).json().items.length).toBeGreaterThan(0);
   });
+
+  it('takes a video in raw chunks, from the teacher only, and shows it to students only', async () => {
+    const teacher = await as(seedIds.organizer);
+    const player = await as(seedIds.player);
+    const id = (await app.inject({ method: 'POST', url: url('/courses'), headers: teacher, payload: { ...course, mode: 'offline' } })).json().id as string;
+    const sid = (await app.inject({ method: 'POST', url: url(`/courses/${id}/sessions`), headers: teacher, payload: { title: 'جلسه ۱', kind: 'video' } })).json().id as string;
+    await app.inject({ method: 'POST', url: url(`/courses/${id}/state`), headers: teacher, payload: { state: 'published' } });
+    const at = url(`/sessions/${sid}/video`);
+    const raw = { 'content-type': 'application/octet-stream' };
+    const size = 8 * 1024 * 1024 + 5; // one full chunk, above the 1 MB default limit, and a short one
+    const bytes = Buffer.alloc(size);
+    bytes.write('ftypisom', 4);
+
+    expect((await app.inject({ method: 'POST', url: at, headers: teacher, payload: { filename: 'a.exe', size, contentType: 'application/x-msdownload' } })).statusCode).toBe(400);
+    const started = await app.inject({ method: 'POST', url: at, headers: teacher, payload: { filename: 'a.mp4', size, contentType: 'video/mp4' } });
+    expect(started.json(), started.body).toEqual({ offset: 0, chunkBytes: 8 * 1024 * 1024 });
+    const send = (offset: number, headers: Record<string, string>, payload: Buffer) => app.inject({ method: 'PATCH', url: `${at}?offset=${offset}`, headers: { ...headers, ...raw }, payload });
+    expect((await send(0, { 'x-requested-with': 'fetch' }, bytes.subarray(0, 100))).statusCode).toBe(401);
+    expect((await send(0, player, bytes.subarray(0, 100))).statusCode).toBe(403);
+    expect((await send(0, teacher, bytes)).statusCode).toBe(413);
+    const first = await send(0, teacher, bytes.subarray(0, 8 * 1024 * 1024));
+    expect(first.json(), first.body).toEqual({ offset: 8 * 1024 * 1024 });
+    const repeat = await send(0, teacher, bytes.subarray(0, 100));
+    expect([repeat.statusCode, repeat.json().error.details]).toEqual([409, { offset: 8 * 1024 * 1024 }]);
+    expect((await app.inject({ method: 'POST', url: `${at}/complete`, headers: teacher })).statusCode).toBe(412);
+    expect((await send(8 * 1024 * 1024, teacher, bytes.subarray(8 * 1024 * 1024))).json()).toEqual({ offset: size });
+    expect((await app.inject({ method: 'POST', url: `${at}/complete`, headers: teacher })).statusCode).toBe(200);
+
+    const page = url(`/sessions/${sid}`);
+    expect((await app.inject(page)).statusCode).toBe(401);
+    expect((await app.inject({ url: page, headers: player })).statusCode).toBe(403);
+    await app.inject({ method: 'POST', url: url(`/courses/${id}/enrollment`), headers: player });
+    const seen = await app.inject({ url: page, headers: player });
+    expect(seen.json()).toMatchObject({ canManage: false, video: { state: 'processing' } });
+    expect(seen.headers['cache-control']).toBe('no-store');
+    expect(seen.body).not.toMatch(/uploadId|videoId/);
+    expect((await app.inject({ method: 'DELETE', url: at, headers: player })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'DELETE', url: at, headers: teacher })).statusCode).toBe(200);
+    expect((await app.inject({ url: page, headers: player })).json().video).toBeNull();
+  });
 });
