@@ -63,6 +63,20 @@ export interface StorageAdapter extends AdapterBase {
 export interface VideoAdapter extends AdapterBase {
   /** Returns stream descriptors for a channel; provider is Iranian or self-hosted (CAST-001). */
   streamInfo(streamKey: string): Promise<{ status: 'live' | 'offline' | 'unknown'; playbackUrl: string | null }>;
+  createUpload(input: { filename: string; size: number; contentType: string }): Promise<{ uploadId: string }>;
+  /** NOT_FOUND when the provider no longer has the upload. */
+  uploadOffset(uploadId: string): Promise<number>;
+  /** Appends at `offset`; CONFLICT when the provider is at another offset. */
+  uploadChunk(input: { uploadId: string; offset: number; data: Buffer }): Promise<{ offset: number }>;
+  createVideo(input: { uploadId: string; title: string }): Promise<{ videoId: string }>;
+  /** `viewerIp` matters only for secure links, which the provider binds to one address. */
+  videoInfo(videoId: string, viewerIp?: string): Promise<{ status: 'processing' | 'ready' | 'failed'; playerUrl: string | null; durationSeconds: number | null }>;
+  deleteVideo(videoId: string): Promise<void>;
+  /** `slug`: lower-case letters and digits only. */
+  createStream(input: { title: string; slug: string }): Promise<{ streamId: string; playerUrl: string | null }>;
+  /** `ingestUrl` contains the stream key: show it to the teacher, never store or log it. */
+  classStream(streamId: string): Promise<{ status: 'live' | 'offline' | 'unknown'; ingestUrl: string | null; playerUrl: string | null }>;
+  deleteStream(streamId: string): Promise<void>;
 }
 
 export interface MapAdapter extends AdapterBase {

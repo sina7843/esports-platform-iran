@@ -68,7 +68,13 @@ const EnvSchema = z.object({
   KAVENEGAR_CALLBACK_TOKEN: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(24).optional()),
   EMAIL_ADAPTER: z.enum(['dev', 'none']).default('dev'),
   STORAGE_ADAPTER: z.enum(['local', 'none']).default('local'),
-  VIDEO_ADAPTER: z.enum(['dev', 'none']).default('dev'),
+  VIDEO_ADAPTER: z.enum(['dev', 'arvan', 'none']).default('dev'),
+  /** ArvanCloud VOD and Live (academy). The key goes only to ARVAN_BASE_URL, in a header, and never to the browser. */
+  ARVAN_API_KEY: z.string().min(8).optional(),
+  ARVAN_VOD_CHANNEL_ID: z.string().min(8).max(64).optional(),
+  ARVAN_BASE_URL: z.string().url().default('https://napi.arvancloud.ir'),
+  /** Turn on together with the channel's own secure link, which the basic package does not include. */
+  ARVAN_SECURE_LINK: envBool,
   MAP_ADAPTER: z.enum(['dev', 'none']).default('dev'),
   PUBLISHER_ADAPTER: z.enum(['none']).default('none'),
   SCANNER_ADAPTER: z.enum(['dev', 'clamav', 'none']).default('dev'),
@@ -119,6 +125,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (c.SMS_ADAPTER === 'kavenegar' && !c.KAVENEGAR_BASE_URL.startsWith('https://')) problems.push('KAVENEGAR_BASE_URL must use https (the API key travels in the path)');
     if (c.EMAIL_ADAPTER === 'dev') problems.push('EMAIL_ADAPTER=dev (test double) is forbidden');
     if (c.VIDEO_ADAPTER === 'dev') problems.push('VIDEO_ADAPTER=dev (test double) is forbidden');
+    if (c.VIDEO_ADAPTER === 'arvan' && !c.ARVAN_API_KEY) problems.push('VIDEO_ADAPTER=arvan requires ARVAN_API_KEY');
+    if (c.VIDEO_ADAPTER === 'arvan' && !c.ARVAN_VOD_CHANNEL_ID) problems.push('VIDEO_ADAPTER=arvan requires ARVAN_VOD_CHANNEL_ID');
+    if (c.VIDEO_ADAPTER === 'arvan' && !c.ARVAN_BASE_URL.startsWith('https://')) problems.push('ARVAN_BASE_URL must use https (it receives the API key)');
     if (c.MAP_ADAPTER === 'dev') problems.push('MAP_ADAPTER=dev (test double) is forbidden');
     if (c.SCANNER_ADAPTER === 'dev') problems.push('SCANNER_ADAPTER=dev (test double) is forbidden');
     if (c.MFA_ENFORCED === 'false') problems.push('MFA_ENFORCED=false is forbidden');

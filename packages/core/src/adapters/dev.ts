@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile, unlink, appendFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
@@ -105,13 +106,57 @@ export class LocalStorageAdapter implements StorageAdapter {
 export class DevVideoAdapter implements VideoAdapter {
   readonly name = 'dev-video';
   readonly mode = 'development_double' as const;
-  readonly capabilities = ['stream-info'] as const;
+  readonly capabilities = ['stream-info', 'vod', 'class-stream'] as const;
+  constructor(private readonly dataDir: string) {}
   async health() {
-    return health('video', this.name, [...this.capabilities], 'test double: no streaming provider selected (CAST-001 pending owner evaluation)');
+    return health('video', this.name, [...this.capabilities], 'test double: video bytes are counted and thrown away, nothing plays');
   }
   async streamInfo(streamKey: string) {
     return { status: 'unknown' as const, playbackUrl: null, streamKey } as { status: 'unknown'; playbackUrl: null };
   }
+
+  /** Upload state lives in files because the API and the worker are separate processes. */
+  private file(id: string) {
+    return join(this.dataDir, 'dev-video', `${id.replace(/[^\w-]/g, '')}.json`);
+  }
+  private async upload(id: string): Promise<{ size: number; offset: number }> {
+    const raw = await readFile(this.file(id), 'utf8').catch(() => null);
+    if (raw === null) throw new DomainError('NOT_FOUND', 'upload not found');
+    return JSON.parse(raw) as { size: number; offset: number };
+  }
+  async createUpload(input: { size: number }) {
+    const uploadId = randomUUID();
+    await mkdir(join(this.dataDir, 'dev-video'), { recursive: true });
+    await writeFile(this.file(uploadId), JSON.stringify({ size: input.size, offset: 0 }));
+    return { uploadId };
+  }
+  async uploadOffset(uploadId: string) {
+    return (await this.upload(uploadId)).offset;
+  }
+  async uploadChunk(input: { uploadId: string; offset: number; data: Buffer }) {
+    const u = await this.upload(input.uploadId);
+    if (u.offset !== input.offset) throw new DomainError('CONFLICT', 'wrong offset');
+    const offset = u.offset + input.data.length;
+    if (offset > u.size) throw new DomainError('VALIDATION_FAILED', 'more bytes than announced');
+    await writeFile(this.file(input.uploadId), JSON.stringify({ size: u.size, offset }));
+    return { offset };
+  }
+  async createVideo(input: { uploadId: string }) {
+    return { videoId: input.uploadId };
+  }
+  async videoInfo() {
+    return { status: 'ready' as const, playerUrl: null, durationSeconds: null };
+  }
+  async deleteVideo(videoId: string) {
+    await unlink(this.file(videoId)).catch(() => undefined);
+  }
+  async createStream(input: { slug: string }) {
+    return { streamId: input.slug, playerUrl: null };
+  }
+  async classStream(streamId: string) {
+    return { status: 'unknown' as const, ingestUrl: `rtmp://dev.invalid/live/${streamId}`, playerUrl: null };
+  }
+  async deleteStream() {}
 }
 
 export class DevMapAdapter implements MapAdapter {
