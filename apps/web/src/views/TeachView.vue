@@ -22,12 +22,12 @@ async function create(body: CourseBody) {
 <template>
   <QContainer>
     <div class="k-stack p-teach">
-      <QPageHeader compact :title="t('ac.teach')" :description="t('ac.teachLead')" />
+      <QPageHeader compact :title="t('acad.teach')" :description="t('acad.teachLead')" />
       <QDataState v-if="ds.state.value !== 'content'" v-bind="ds.props.value" skeleton="cards" @retry="load" />
       <template v-else>
-        <QEmptyState v-if="!data?.items.length" compact icon="play" :title="t('ac.teachEmpty')" />
+        <QEmptyState v-if="!data?.items.length" compact icon="play" :title="t('acad.teachEmpty')" />
         <CourseGrid v-else :courses="data.items" base="/teach" show-state />
-        <QSection v-if="can('course.teach')" id="new" small :title="t('ac.new')"><QCard><CourseForm :submit-label="t('ac.create')" :save="create" /></QCard></QSection>
+        <QSection v-if="can('course.teach')" id="new" small :title="t('acad.new')"><QCard><CourseForm :submit-label="t('acad.create')" :save="create" /></QCard></QSection>
       </template>
     </div>
   </QContainer>

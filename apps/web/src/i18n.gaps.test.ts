@@ -16,6 +16,18 @@ beforeEach(() => { setLocale('fa'); setDigits('fa'); });
 afterEach(() => { vi.unstubAllGlobals(); setLocale('fa'); setDigits('fa'); });
 
 describe('i18n', () => {
+  it('no two redesign modules define the same key: the later one would silently replace the copy of the other page', () => {
+    const owner = new Map<string, string>();
+    const shared: string[] = [];
+    for (const [file, m] of Object.entries(import.meta.glob<{ fa: Record<string, string> }>('./locales/redesign/*.ts', { eager: true }))) {
+      for (const k of Object.keys(m.fa)) {
+        if (owner.has(k)) shared.push(`${k}: ${owner.get(k)} and ${file}`);
+        owner.set(k, file);
+      }
+    }
+    expect(shared).toEqual([]);
+  });
+
   it('interpolates params and blanks missing ones; unknown keys fall back to the key', () => {
     expect(t('lg.phoneHint' as MessageKey, { sample: '۰۹۱۲' })).toContain('۰۹۱۲');
     expect(t('lg.phoneHint' as MessageKey)).not.toContain('۰۹۱۲');

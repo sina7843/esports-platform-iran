@@ -32,14 +32,14 @@ async function act(fn: () => Promise<unknown>, done?: string) {
     if (done) push({ tone: 'success', message: done, duration: 4000 });
   } catch (e) {
     const err = toClientError(e);
-    failure.value = (err.details as { reason?: string } | undefined)?.reason === 'full' ? t('ac.full') : errorText(err.code);
+    failure.value = (err.details as { reason?: string } | undefined)?.reason === 'full' ? t('acad.full') : errorText(err.code);
   } finally {
     asking.value = false;
     busy.value = false;
   }
   if (course.value) await load(); // the seat count may have changed even when the action failed
 }
-const enroll = () => act(() => academy.enroll(id.value), t('ac.enrolledToast'));
+const enroll = () => act(() => academy.enroll(id.value), t('acad.enrolledToast'));
 const withdraw = () => act(() => academy.withdraw(id.value));
 </script>
 
@@ -47,18 +47,18 @@ const withdraw = () => act(() => academy.withdraw(id.value));
   <QContainer>
     <QDataState v-if="!course" v-bind="ds.props.value" skeleton="rows" @retry="load" />
     <div v-else class="k-stack p-course">
-      <QPageHeader :title="course.title" :breadcrumb="[{ label: t('ac.title'), href: '/academy' }, { label: course.title }]" :status="{ label: t(`ac.mode.${course.mode}`) }" :description="t('ac.teacher', { name: course.teacher.nickname ?? '—' })">
-        <template v-if="course.canManage" #actions><QButton variant="secondary" icon="edit" :href="`/teach/${encodeURIComponent(course.id)}`">{{ t('ac.manage') }}</QButton></template>
+      <QPageHeader :title="course.title" :breadcrumb="[{ label: t('acad.title'), href: '/academy' }, { label: course.title }]" :status="{ label: t(`acad.mode.${course.mode}`) }" :description="t('acad.teacher', { name: course.teacher.nickname ?? '—' })">
+        <template v-if="course.canManage" #actions><QButton variant="secondary" icon="edit" :href="`/teach/${encodeURIComponent(course.id)}`">{{ t('acad.manage') }}</QButton></template>
       </QPageHeader>
       <QAlert v-if="failure" tone="danger">{{ failure }}</QAlert>
 
       <div class="k-split">
         <div class="k-stack p-course">
           <img v-if="course.coverUrl" class="p-course-cover" :src="course.coverUrl" alt="" />
-          <QSection id="about" small :title="t('ac.about')"><p class="p-course-text" dir="auto">{{ course.description }}</p></QSection>
-          <QSection id="sessions" small :title="t('ac.sessions')">
+          <QSection id="about" small :title="t('acad.about')"><p class="p-course-text" dir="auto">{{ course.description }}</p></QSection>
+          <QSection id="sessions" small :title="t('acad.sessions')">
             <QCard padding="none">
-              <p v-if="!course.sessions.length" class="p-course-none">{{ t('ac.noSessions') }}</p>
+              <p v-if="!course.sessions.length" class="p-course-none">{{ t('acad.noSessions') }}</p>
               <ol v-else class="p-course-list">
                 <li v-for="(s, i) in course.sessions" :key="s.id">
                   <span class="p-course-n">{{ fa(i + 1) }}</span>
@@ -67,7 +67,7 @@ const withdraw = () => act(() => academy.withdraw(id.value));
                     <span v-if="s.description" class="p-course-muted" dir="auto">{{ s.description }}</span>
                     <span v-if="s.startsAt" class="p-course-muted">{{ formatJalali(s.startsAt, 'datetime') }}</span>
                   </span>
-                  <QBadge :tone="s.kind === 'live' ? 'red' : 'info'">{{ t(`ac.kind.${s.kind}`) }}</QBadge>
+                  <QBadge :tone="s.kind === 'live' ? 'red' : 'info'">{{ t(`acad.kind.${s.kind}`) }}</QBadge>
                 </li>
               </ol>
             </QCard>
@@ -76,21 +76,21 @@ const withdraw = () => act(() => academy.withdraw(id.value));
 
         <QCard class="p-course-join">
           <div class="k-stack">
-            <strong class="p-course-free">{{ t('ac.free') }}</strong>
-            <p class="p-course-muted">{{ course.capacity === null ? t('ac.students', { n: fa(course.enrolledCount) }) : t('ac.seats', { n: fa(Math.max(0, course.capacity - course.enrolledCount)) }) }}</p>
+            <strong class="p-course-free">{{ t('acad.free') }}</strong>
+            <p class="p-course-muted">{{ course.capacity === null ? t('acad.students', { n: fa(course.enrolledCount) }) : t('acad.seats', { n: fa(Math.max(0, course.capacity - course.enrolledCount)) }) }}</p>
             <template v-if="course.enrolled">
-              <p class="p-course-in"><QIcon name="check-circle" :size="18" /> {{ t('ac.enrolled') }}</p>
-              <QButton variant="ghost" :disabled="busy" @click="asking = true">{{ t('ac.withdraw') }}</QButton>
+              <p class="p-course-in"><QIcon name="check-circle" :size="18" /> {{ t('acad.enrolled') }}</p>
+              <QButton variant="ghost" :disabled="busy" @click="asking = true">{{ t('acad.withdraw') }}</QButton>
             </template>
             <template v-else-if="!own && course.state === 'published'">
-              <QButton v-if="full" variant="secondary" size="lg" block disabled>{{ t('ac.full') }}</QButton>
-              <QButton v-else-if="!session.me" variant="primary" size="lg" block :href="`/login?redirect=${encodeURIComponent(route.fullPath)}`">{{ t('ac.signIn') }}</QButton>
-              <QButton v-else variant="primary" size="lg" block :loading="busy" @click="enroll">{{ t('ac.enroll') }}</QButton>
+              <QButton v-if="full" variant="secondary" size="lg" block disabled>{{ t('acad.full') }}</QButton>
+              <QButton v-else-if="!session.me" variant="primary" size="lg" block :href="`/login?redirect=${encodeURIComponent(route.fullPath)}`">{{ t('acad.signIn') }}</QButton>
+              <QButton v-else variant="primary" size="lg" block :loading="busy" @click="enroll">{{ t('acad.enroll') }}</QButton>
             </template>
           </div>
         </QCard>
       </div>
-      <QConfirmDialog v-model:open="asking" :require-reason="false" :title="t('ac.withdrawAsk')" :message="t('ac.withdrawNote')" :confirm-label="t('ac.withdraw')" :loading="busy" @confirm="withdraw" />
+      <QConfirmDialog v-model:open="asking" :require-reason="false" :title="t('acad.withdrawAsk')" :message="t('acad.withdrawNote')" :confirm-label="t('acad.withdraw')" :loading="busy" @confirm="withdraw" />
     </div>
   </QContainer>
 </template>

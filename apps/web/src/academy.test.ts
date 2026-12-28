@@ -57,14 +57,14 @@ describe('CourseView enrollment', () => {
   it('sends a visitor to sign-in with a way back', async () => {
     server([[/courses\/c1/, course]]);
     const w = await at('/academy/c1', CourseView, null);
-    expect(decodeURIComponent(button(w, t('ac.signIn'))!.attributes('href')!)).toBe('/login?redirect=/academy/c1');
-    expect(button(w, t('ac.enroll'))).toBeUndefined();
+    expect(decodeURIComponent(button(w, t('acad.signIn'))!.attributes('href')!)).toBe('/login?redirect=/academy/c1');
+    expect(button(w, t('acad.enroll'))).toBeUndefined();
   });
 
   it('enrolls with one request', async () => {
     const f = server([[/POST .*enrollment/, { ok: true }], [/courses\/c1/, course]]);
     const w = await at('/academy/c1', CourseView);
-    await button(w, t('ac.enroll'))!.trigger('click');
+    await button(w, t('acad.enroll'))!.trigger('click');
     await flushPromises();
     expect(writes(f).map((x) => x.call)).toEqual(['POST /api/v1/academy/courses/c1/enrollment']);
   });
@@ -72,22 +72,22 @@ describe('CourseView enrollment', () => {
   it('shows a full course as full, before the click and after losing the last seat', async () => {
     server([[/courses\/c1/, { ...course, enrolledCount: 2 }]]);
     const w = await at('/academy/c1', CourseView);
-    expect(button(w, t('ac.full'))!.attributes('disabled')).toBeDefined();
+    expect(button(w, t('acad.full'))!.attributes('disabled')).toBeDefined();
     w.unmount();
     server([[/POST .*enrollment/, { error: { code: 'CONFLICT', message: 'x', requestId: 'r', details: { reason: 'full' } } }, 409], [/courses\/c1/, course]]);
     const late = await at('/academy/c1', CourseView);
-    await button(late, t('ac.enroll'))!.trigger('click');
+    await button(late, t('acad.enroll'))!.trigger('click');
     await flushPromises();
-    expect(late.text()).toContain(t('ac.full'));
+    expect(late.text()).toContain(t('acad.full'));
   });
 
   it('withdraws only after confirmation', async () => {
     const f = server([[/DELETE .*enrollment/, { ok: true }], [/courses\/c1/, { ...course, enrolled: true }]]);
     const w = await at('/academy/c1', CourseView);
-    await button(w, t('ac.withdraw'))!.trigger('click');
+    await button(w, t('acad.withdraw'))!.trigger('click');
     await flushPromises();
     expect(writes(f)).toHaveLength(0);
-    const same = new DOMWrapper(document.body).findAll('button').filter((b) => b.text().trim() === t('ac.withdraw'));
+    const same = new DOMWrapper(document.body).findAll('button').filter((b) => b.text().trim() === t('acad.withdraw'));
     expect(same).toHaveLength(2); // the page button and the dialog's confirm button
     await same[1]!.trigger('click');
     await flushPromises();
@@ -97,8 +97,8 @@ describe('CourseView enrollment', () => {
   it('offers the teacher management instead of enrollment', async () => {
     server([[/courses\/c1/, { ...course, canManage: true }]]);
     const w = await at('/academy/c1', CourseView, 'usr_t', 'teacher');
-    expect(button(w, t('ac.enroll'))).toBeUndefined();
-    expect(button(w, t('ac.manage'))!.attributes('href')).toBe('/teach/c1');
+    expect(button(w, t('acad.enroll'))).toBeUndefined();
+    expect(button(w, t('acad.manage'))!.attributes('href')).toBe('/teach/c1');
   });
 });
 
@@ -110,7 +110,7 @@ describe('teaching panel', () => {
     await w.get('#co-cap').setValue('۰');
     await submit(w, '#co-title');
     expect(writes(f)).toHaveLength(0);
-    expect(w.text()).toContain(t('ac.f.capacityErr'));
+    expect(w.text()).toContain(t('acad.f.capacityErr'));
     await w.get('#co-title').setValue('  دوره‌ی تازه ');
     await w.get('#co-desc').setValue('توضیح کافی دوره');
     await w.get('#co-cap').setValue('۲۰');
@@ -132,7 +132,7 @@ describe('teaching panel', () => {
   it('reorders by swapping two order numbers', async () => {
     const f = server([[/PATCH/, { ok: true }], [/courses\/c1/, { ...course, canManage: true }]]);
     const w = await at('/teach/c1', TeachCourseView, 'usr_t', 'teacher');
-    await w.get(`[aria-label="${t('ac.down', { name: 'جلسه a' })}"]`).trigger('click');
+    await w.get(`[aria-label="${t('acad.down', { name: 'جلسه a' })}"]`).trigger('click');
     await flushPromises();
     expect(writes(f).map((x) => x.body)).toEqual([{ order: 2 }, { order: 1 }]);
   });

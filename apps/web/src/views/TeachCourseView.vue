@@ -39,7 +39,7 @@ const archiving = ref(false);
 const setState = async (s: 'published' | 'archived') => { await act(() => academy.setState(id, s)); archiving.value = false; };
 async function save(body: CourseBody) {
   await academy.update(id, { ...body, expectedVersion: course.value!.version });
-  push({ tone: 'success', message: t('ac.saved'), duration: 3000 });
+  push({ tone: 'success', message: t('acad.saved'), duration: 3000 });
   await load();
 }
 
@@ -54,7 +54,7 @@ const kind = computed(() => editing.value?.kind ?? (kinds.value.includes(s.value
 const body = computed(() => ({ title: s.value.title.trim(), description: s.value.description.trim(), startsAt: kind.value === 'live' ? toInstant(s.value.startsAt) : null }));
 const problems = computed(() => {
   const e = contractErrors(SessionCreateSchema, { ...body.value, kind: kind.value });
-  if (kind.value === 'live' && !body.value.startsAt) e['startsAt'] = t('ac.f.startsErr');
+  if (kind.value === 'live' && !body.value.startsAt) e['startsAt'] = t('acad.f.startsErr');
   return e;
 });
 const errs = computed<Record<string, string>>(() => (touched.value ? problems.value : {}));
@@ -90,52 +90,52 @@ async function remove() {
     <QDataState v-if="!course" v-bind="ds.props.value" skeleton="rows" @retry="load" />
     <QDataState v-else-if="!course.canManage" state="forbidden" />
     <div v-else class="k-stack p-tc">
-      <QPageHeader compact :title="course.title" :breadcrumb="[{ label: t('ac.teach'), href: '/teach' }, { label: course.title }]" :status="{ label: t(`ac.state.${course.state}`), tone: course.state === 'published' ? 'success' : 'neutral' }">
+      <QPageHeader compact :title="course.title" :breadcrumb="[{ label: t('acad.teach'), href: '/teach' }, { label: course.title }]" :status="{ label: t(`acad.state.${course.state}`), tone: course.state === 'published' ? 'success' : 'neutral' }">
         <template #actions>
-          <QButton v-if="course.state !== 'draft'" variant="secondary" icon="eye" :href="`/academy/${encodeURIComponent(course.id)}`">{{ t('ac.open') }}</QButton>
-          <QButton v-if="canPublish" variant="primary" :loading="busy" :disabled="!course.sessions.length" @click="setState('published')">{{ t('ac.publish') }}</QButton>
-          <QButton v-if="course.state === 'published'" variant="secondary" :disabled="busy" @click="archiving = true">{{ t('ac.archive') }}</QButton>
+          <QButton v-if="course.state !== 'draft'" variant="secondary" icon="eye" :href="`/academy/${encodeURIComponent(course.id)}`">{{ t('acad.open') }}</QButton>
+          <QButton v-if="canPublish" variant="primary" :loading="busy" :disabled="!course.sessions.length" @click="setState('published')">{{ t('acad.publish') }}</QButton>
+          <QButton v-if="course.state === 'published'" variant="secondary" :disabled="busy" @click="archiving = true">{{ t('acad.archive') }}</QButton>
         </template>
       </QPageHeader>
-      <QAlert v-if="course.teacher.id !== session.me?.principal.id" tone="info">{{ t('ac.adminNote') }}</QAlert>
-      <QAlert v-if="canPublish && !course.sessions.length" tone="info">{{ t('ac.publishNeeds') }}</QAlert>
+      <QAlert v-if="course.teacher.id !== session.me?.principal.id" tone="info">{{ t('acad.adminNote') }}</QAlert>
+      <QAlert v-if="canPublish && !course.sessions.length" tone="info">{{ t('acad.publishNeeds') }}</QAlert>
       <QAlert v-if="failure" tone="danger">{{ failure }}</QAlert>
 
-      <QSection id="sessions" small :title="t('ac.sessions')">
+      <QSection id="sessions" small :title="t('acad.sessions')">
         <QCard padding="none">
-          <p v-if="!course.sessions.length" class="p-tc-none">{{ t('ac.noSessions') }}</p>
+          <p v-if="!course.sessions.length" class="p-tc-none">{{ t('acad.noSessions') }}</p>
           <ol v-else class="p-tc-list">
             <li v-for="(x, i) in course.sessions" :key="x.id">
               <span class="p-tc-s"><strong><bdi>{{ x.title }}</bdi></strong><span v-if="x.startsAt" class="p-tc-muted">{{ formatJalali(x.startsAt, 'datetime') }}</span></span>
-              <QBadge :tone="x.kind === 'live' ? 'red' : 'info'">{{ t(`ac.kind.${x.kind}`) }}</QBadge>
+              <QBadge :tone="x.kind === 'live' ? 'red' : 'info'">{{ t(`acad.kind.${x.kind}`) }}</QBadge>
               <span class="k-row">
-                <QButton icon-only size="sm" variant="ghost" icon="chevron-up" :disabled="busy || i === 0" :aria-label="t('ac.up', { name: x.title })" @click="move(i, -1)" />
-                <QButton icon-only size="sm" variant="ghost" icon="chevron-down" :disabled="busy || i === course.sessions.length - 1" :aria-label="t('ac.down', { name: x.title })" @click="move(i, 1)" />
-                <QButton icon-only size="sm" variant="ghost" icon="edit" :disabled="busy" :aria-label="t('ac.editOf', { name: x.title })" @click="edit(x)" />
-                <QButton icon-only size="sm" variant="ghost" icon="trash" :disabled="busy" :aria-label="t('ac.removeOf', { name: x.title })" @click="removing = x" />
+                <QButton icon-only size="sm" variant="ghost" icon="chevron-up" :disabled="busy || i === 0" :aria-label="t('acad.up', { name: x.title })" @click="move(i, -1)" />
+                <QButton icon-only size="sm" variant="ghost" icon="chevron-down" :disabled="busy || i === course.sessions.length - 1" :aria-label="t('acad.down', { name: x.title })" @click="move(i, 1)" />
+                <QButton icon-only size="sm" variant="ghost" icon="edit" :disabled="busy" :aria-label="t('acad.editOf', { name: x.title })" @click="edit(x)" />
+                <QButton icon-only size="sm" variant="ghost" icon="trash" :disabled="busy" :aria-label="t('acad.removeOf', { name: x.title })" @click="removing = x" />
               </span>
             </li>
           </ol>
         </QCard>
         <QCard class="p-tc-form">
           <form class="k-stack" novalidate @submit.prevent="saveSession">
-            <h3 class="p-tc-h">{{ editing ? t('ac.editSession') : t('ac.addSession') }}</h3>
-            <QSelect v-if="!editing && kinds.length > 1" id="se-kind" :model-value="kind" :label="t('ac.f.kind')" :options="kinds.map((k) => ({ value: k, label: t(`ac.kind.${k}`) }))" @update:model-value="s.kind = $event ?? ''" />
-            <QTextField id="se-title" v-model="s.title" :label="t('ac.f.title')" required :max-length="120" :error="errs['title']" />
-            <QTextField id="se-desc" v-model="s.description" :label="t('ac.f.desc')" multiline :rows="3" :max-length="2000" :error="errs['description']" />
-            <QDateField v-if="kind === 'live'" id="se-start" v-model="s.startsAt" with-time required :label="t('ac.f.startsAt')" :error="errs['startsAt']" />
+            <h3 class="p-tc-h">{{ editing ? t('acad.editSession') : t('acad.addSession') }}</h3>
+            <QSelect v-if="!editing && kinds.length > 1" id="se-kind" :model-value="kind" :label="t('acad.f.kind')" :options="kinds.map((k) => ({ value: k, label: t(`acad.kind.${k}`) }))" @update:model-value="s.kind = $event ?? ''" />
+            <QTextField id="se-title" v-model="s.title" :label="t('acad.f.title')" required :max-length="120" :error="errs['title']" />
+            <QTextField id="se-desc" v-model="s.description" :label="t('acad.f.desc')" multiline :rows="3" :max-length="2000" :error="errs['description']" />
+            <QDateField v-if="kind === 'live'" id="se-start" v-model="s.startsAt" with-time required :label="t('acad.f.startsAt')" :error="errs['startsAt']" />
             <div class="k-row">
-              <QButton type="submit" variant="secondary" :icon="editing ? 'check' : 'plus'" :loading="busy">{{ editing ? t('ac.save') : t('ac.addSession') }}</QButton>
-              <QButton v-if="editing" variant="ghost" @click="reset">{{ t('ac.cancel') }}</QButton>
+              <QButton type="submit" variant="secondary" :icon="editing ? 'check' : 'plus'" :loading="busy">{{ editing ? t('acad.save') : t('acad.addSession') }}</QButton>
+              <QButton v-if="editing" variant="ghost" @click="reset">{{ t('acad.cancel') }}</QButton>
             </div>
           </form>
         </QCard>
       </QSection>
 
-      <QSection id="details" small :title="t('ac.edit')"><QCard><CourseForm :key="course.version" :course="course" :submit-label="t('ac.save')" :save="save" /></QCard></QSection>
+      <QSection id="details" small :title="t('acad.edit')"><QCard><CourseForm :key="course.version" :course="course" :submit-label="t('acad.save')" :save="save" /></QCard></QSection>
 
-      <QConfirmDialog v-model:open="archiving" :require-reason="false" :title="t('ac.archiveAsk')" :message="t('ac.archiveNote')" :confirm-label="t('ac.archive')" :loading="busy" @confirm="setState('archived')" />
-      <QConfirmDialog :open="!!removing" :require-reason="false" :title="t('ac.removeAsk')" :message="t('ac.removeNote')" :confirm-label="t('ac.remove')" :loading="busy" @update:open="removing = null" @confirm="remove" />
+      <QConfirmDialog v-model:open="archiving" :require-reason="false" :title="t('acad.archiveAsk')" :message="t('acad.archiveNote')" :confirm-label="t('acad.archive')" :loading="busy" @confirm="setState('archived')" />
+      <QConfirmDialog :open="!!removing" :require-reason="false" :title="t('acad.removeAsk')" :message="t('acad.removeNote')" :confirm-label="t('acad.remove')" :loading="busy" @update:open="removing = null" @confirm="remove" />
     </div>
   </QContainer>
 </template>

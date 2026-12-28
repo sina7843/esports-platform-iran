@@ -14,10 +14,10 @@ const ds = useDataState({ loading: computed(() => loading.value && !data.value),
 <template>
   <QContainer>
     <div class="k-stack p-mycourses">
-      <QPageHeader compact :title="t('ac.mine')" :description="t('ac.mineLead')" />
+      <QPageHeader compact :title="t('acad.mine')" :description="t('acad.mineLead')" />
       <QDataState v-if="ds.state.value !== 'content'" v-bind="ds.props.value" skeleton="cards" @retry="load" />
-      <QEmptyState v-else-if="!data?.items.length" icon="play" :title="t('ac.mineEmpty')">
-        <template #action><QButton variant="secondary" href="/academy">{{ t('ac.browse') }}</QButton></template>
+      <QEmptyState v-else-if="!data?.items.length" icon="play" :title="t('acad.mineEmpty')">
+        <template #action><QButton variant="secondary" href="/academy">{{ t('acad.browse') }}</QButton></template>
       </QEmptyState>
       <CourseGrid v-else :courses="data.items" base="/academy" />
     </div>

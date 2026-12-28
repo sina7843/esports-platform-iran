@@ -14,8 +14,8 @@ const ds = useDataState({ loading: computed(() => loading.value && !data.value),
 <template>
   <QContainer>
     <div class="k-stack p-academy">
-      <QPageHeader :title="t('ac.title')" :description="t('ac.lead')" :breadcrumb="[{ label: t('shell.home'), href: '/' }, { label: t('ac.title') }]" />
-      <QDataState v-if="ds.state.value !== 'content'" v-bind="ds.props.value" skeleton="cards" icon="play" :empty-title="t('ac.empty')" @retry="load" />
+      <QPageHeader :title="t('acad.title')" :description="t('acad.lead')" :breadcrumb="[{ label: t('shell.home'), href: '/' }, { label: t('acad.title') }]" />
+      <QDataState v-if="ds.state.value !== 'content'" v-bind="ds.props.value" skeleton="cards" icon="play" :empty-title="t('acad.empty')" @retry="load" />
       <CourseGrid v-else :courses="data!.items" base="/academy" />
     </div>
   </QContainer>
