@@ -116,4 +116,47 @@ describe('academy over HTTP', () => {
     expect((await app.inject({ method: 'DELETE', url: at, headers: teacher })).statusCode).toBe(200);
     expect((await app.inject({ url: page, headers: player })).json().video).toBeNull();
   });
+
+  it('runs a live class: key for the teacher only, chat for members, mute and hide by the teacher', async () => {
+    const teacher = await as(seedIds.organizer);
+    const player = await as(seedIds.player);
+    const admin = await as(seedIds.admin);
+    const id = (await app.inject({ method: 'POST', url: url('/courses'), headers: teacher, payload: course })).json().id as string;
+    const sid = (await app.inject({ method: 'POST', url: url(`/courses/${id}/sessions`), headers: teacher, payload: { title: 'جلسه ۱', kind: 'live', startsAt: '2027-01-10T15:00:00.000Z' } })).json().id as string;
+    await app.inject({ method: 'POST', url: url(`/courses/${id}/state`), headers: teacher, payload: { state: 'published' } });
+    const step = async (name: string, headers: Record<string, string>) => (await app.inject({ method: 'POST', url: url(`/sessions/${sid}/live/${name}`), headers })).statusCode;
+    const ingest = (headers: Record<string, string>) => app.inject({ url: url(`/sessions/${sid}/live/ingest`), headers });
+    const room = `/api/v1/chat/rooms/${encodeURIComponent(`cls:${sid}`)}/messages`;
+    const say = (headers: Record<string, string>, text: string) => app.inject({ method: 'POST', url: room, headers, payload: { text } });
+
+    expect([await step('prepare', { 'x-requested-with': 'fetch' }), await step('prepare', player), await step('prepare', admin), await step('start', teacher)]).toEqual([401, 403, 403, 409]);
+    expect(await step('prepare', teacher)).toBe(200);
+    const key = await ingest(teacher);
+    expect(key.json().ingestUrl, key.body).toMatch(/^rtmp:/);
+    expect(key.headers['cache-control']).toBe('no-store');
+    expect([(await ingest(player)).statusCode, (await ingest(admin)).statusCode]).toEqual([403, 403]);
+    expect(await step('start', teacher)).toBe(200);
+
+    expect((await say(player, 'سلام')).statusCode).toBe(403);
+    await app.inject({ method: 'POST', url: url(`/courses/${id}/enrollment`), headers: player });
+    const sent = await say(player, 'سلام');
+    expect(sent.statusCode, sent.body).toBe(200);
+    const seen = await app.inject({ url: url(`/sessions/${sid}`), headers: player });
+    expect(seen.json()).toMatchObject({ live: { state: 'live' }, muted: false, canChat: true, course: { teacherId: seedIds.organizer } });
+    expect((await app.inject({ url: url(`/sessions/${sid}`), headers: admin })).json()).toMatchObject({ canManage: true, canChat: false });
+    expect(seen.body).not.toMatch(/rtmp:|streamId|mutedIds/);
+
+    const mute = (headers: Record<string, string>, payload: unknown) => app.inject({ method: 'POST', url: url(`/sessions/${sid}/mute`), headers, payload: payload as object });
+    expect([(await mute(player, { principalId: seedIds.player, muted: true })).statusCode, (await mute(teacher, { principalId: seedIds.player })).statusCode, (await mute(teacher, { principalId: seedIds.player, muted: true })).statusCode]).toEqual([403, 400, 200]);
+    const silenced = await say(player, 'باز');
+    expect([silenced.statusCode, silenced.json().error.details]).toEqual([403, { reason: 'muted' }]);
+    const list = (await app.inject({ url: room, headers: player })).json().items as { _id: string }[];
+    const hide = async (headers: Record<string, string>) => (await app.inject({ method: 'POST', url: url(`/sessions/${sid}/messages/${list[0]!._id}/hide`), headers })).statusCode;
+    expect([list.length, await hide(player), await hide(teacher)]).toEqual([1, 403, 200]);
+    expect((await app.inject({ url: room, headers: player })).json().items).toMatchObject([{ text: '', removed: true }]);
+
+    expect([await step('finish', player), await step('finish', teacher), await step('finish', teacher)]).toEqual([403, 200, 409]);
+    expect((await ingest(teacher)).statusCode).toBe(409);
+    expect((await say(teacher, 'دیر')).statusCode).toBe(409);
+  });
 });

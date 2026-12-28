@@ -1,5 +1,8 @@
 import { DomainError } from '@esp/contracts';
 import type { Container } from '../container.js';
+import { isEnrolled, memberSession } from '../academy/access.js';
+import { ClassService } from '../academy/classes.js';
+import type { CourseDoc, CourseSessionDoc } from '../db/collections-academy.js';
 import type { ChatMessageDoc, ChatRoomDoc, CommentDoc, ContentReportDoc } from '../db/collections-esp06.js';
 import { newId } from '../ids.js';
 import { clean } from '../news/news.js';
@@ -71,7 +74,7 @@ export class CommunityService {
   }
 
   // ------------------------------------------------------------------ rooms
-  private async room(roomId: string, actor: string): Promise<{ room: ChatRoomDoc; since: string | null }> {
+  private async room(roomId: string, actor: string): Promise<{ room: ChatRoomDoc; since: string | null; cls?: { session: CourseSessionDoc; course: CourseDoc } }> {
     if (roomId.startsWith('ev:')) {
       const eventId = roomId.slice(3);
       const e = await this.c.events.findOne({ _id: eventId }, { projection: { visibility: 1, state: 1 } });
@@ -85,6 +88,12 @@ export class CommunityService {
       if (!mem) throw new DomainError('FORBIDDEN', 'only current team members use the team room');
       const room = (await this.c.chatRooms.findOneAndUpdate({ _id: roomId }, { $setOnInsert: { _id: roomId, kind: 'team', eventId: null, teamId, members: [], createdAt: iso() } }, { upsert: true, returnDocument: 'after' }))!;
       return { room, since: mem.from };
+    }
+    if (roomId.startsWith('cls:')) {
+      const { session, course } = await memberSession(this.ct, roomId.slice(4), actor);
+      if (!session.live) throw new DomainError('NOT_FOUND', 'room not found');
+      const room = (await this.c.chatRooms.findOneAndUpdate({ _id: roomId }, { $setOnInsert: { _id: roomId, kind: 'class', eventId: null, teamId: null, members: [], createdAt: iso() } }, { upsert: true, returnDocument: 'after' }))!;
+      return { room, since: null, cls: { session, course } };
     }
     if (roomId.startsWith('dm:')) {
       const room = await this.c.chatRooms.findOne({ _id: roomId });
@@ -112,7 +121,7 @@ export class CommunityService {
     ];
   }
   async send(roomId: string, text: string, actor: string): Promise<ChatMessageDoc> {
-    const { room } = await this.room(roomId, actor);
+    const { room, cls } = await this.room(roomId, actor);
     const body = clean(text, 1000);
     if (!body) throw new DomainError('VALIDATION_FAILED', 'empty message');
     if (room.kind === 'dm') {
@@ -121,22 +130,37 @@ export class CommunityService {
       const d = await canMessage(this.c, actor, other);
       if (!d.allowed) throw new DomainError('FORBIDDEN', `you cannot message this person (${d.reason})`);
     }
+    if (cls) {
+      if (cls.course.teacherId !== actor && !(await isEnrolled(this.ct, cls.course._id, actor))) throw new DomainError('FORBIDDEN', 'only the teacher and students write in the class');
+      if (cls.session.live!.state !== 'live') throw new DomainError('ILLEGAL_TRANSITION', 'the class is not live');
+      if (cls.session.mutedIds.includes(actor)) throw new DomainError('FORBIDDEN', 'the teacher muted you in this class', { reason: 'muted' });
+    }
     await this.rate('chat', actor);
     const doc: ChatMessageDoc = { _id: newId('chm'), roomId, principalId: actor, text: body, hidden: null, createdAt: iso() };
     await this.c.chatMessages.insertOne(doc);
-    const audience = room.kind === 'event_spectator' ? ({ kind: 'public' } as const) : ({ kind: 'principals', principalIds: room.kind === 'dm' ? room.members : (await this.c.teamMemberships.find({ teamId: room.teamId!, to: null }).toArray()).map((m) => m.principalId) } as const);
+    const people = async (): Promise<string[] | null> => {
+      switch (room.kind) {
+        case 'dm': return room.members;
+        case 'class': return new ClassService(this.ct).members(cls!.course);
+        case 'team': return (await this.c.teamMemberships.find({ teamId: room.teamId!, to: null }).toArray()).map((m) => m.principalId);
+        case 'event_spectator': return null;
+      }
+    };
+    const principalIds = await people();
+    const audience = principalIds ? ({ kind: 'principals', principalIds } as const) : ({ kind: 'public' } as const);
     await this.ct.realtime.publish({ channel: `chat:${roomId}`, type: 'chat.message', audience, payload: { id: doc._id, roomId } });
     return doc;
   }
   async messages(roomId: string, actor: string, opts: { before?: string | undefined; limit: number }) {
-    const { since } = await this.room(roomId, actor);
+    const { since, cls } = await this.room(roomId, actor);
     const q: Record<string, unknown> = { roomId };
     const range: Record<string, string> = {};
     if (since) range['$gte'] = since; // no history from before the actor joined the team
     if (opts.before) range['$lt'] = opts.before;
     if (Object.keys(range).length) q['createdAt'] = range;
     const rows = await this.c.chatMessages.find(q).sort({ createdAt: -1 }).limit(Math.min(opts.limit, 100)).toArray();
-    return this.withNames(rows, actor);
+    // personal blocks do not hide anything from the teacher, or a student could block them and write unseen
+    return this.withNames(rows, cls?.course.teacherId === actor ? null : actor);
   }
   /** Public spectator room reading needs no account. */
   async spectatorMessages(eventId: string, opts: { before?: string | undefined; limit: number }) {

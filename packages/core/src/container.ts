@@ -20,6 +20,7 @@ import { registerEsp03Consumers } from './finance/consumers.js';
 import { registerEsp04Consumers } from './competition/consumers.js';
 import { registerEsp05Consumers } from './integrity/consumers.js';
 import { registerEsp06Consumers } from './live/consumers.js';
+import { registerAcademyConsumers } from './academy/jobs.js';
 
 /** Composition root shared by api, worker, CLIs and tests. */
 export interface Container {
@@ -84,6 +85,7 @@ export async function createContainer(opts: { serviceName: string; env?: NodeJS.
   registerEsp04Consumers(container);
   registerEsp05Consumers(container);
   registerEsp06Consumers(container);
+  registerAcademyConsumers(container);
   registerPartnerConsumers(container);
   return container;
 }

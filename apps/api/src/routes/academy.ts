@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { ChunkQuerySchema, CourseCreateSchema, CoursePatchSchema, CourseStateSchema, DomainError, ErrorResponse, SessionCreateSchema, SessionPatchSchema, VIDEO_CHUNK_BYTES, VideoUploadStartSchema } from '@esp/contracts';
-import { CourseService, VideoService, type Container } from '@esp/core';
+import { ChunkQuerySchema, CourseCreateSchema, CoursePatchSchema, CourseStateSchema, DomainError, ErrorResponse, MuteSchema, SessionCreateSchema, SessionPatchSchema, VIDEO_CHUNK_BYTES, VideoUploadStartSchema } from '@esp/contracts';
+import { ClassService, CourseService, VideoService, type Container } from '@esp/core';
 
 const Id = z.object({ id: z.string().min(1).max(64) });
 const Out = z.record(z.string(), z.unknown());
@@ -19,6 +19,7 @@ export function academyRoutes(app: FastifyInstance, ct: Container): void {
   const r = app.withTypeProvider<ZodTypeProvider>();
   const courses = new CourseService(ct);
   const videos = new VideoService(ct);
+  const classes = new ClassService(ct);
 
   r.get('/academy/courses', { schema: { tags, response: { 200: Items, ...errors } } }, async () => ({ items: await courses.list() }));
   r.get('/academy/my-courses', { schema: { tags, response: { 200: Items, ...errors } } }, async (req) => ({ items: await courses.mine(me(req)) }));
@@ -67,6 +68,25 @@ export function academyRoutes(app: FastifyInstance, ct: Container): void {
   });
   r.delete('/academy/sessions/:id/video', { schema: { tags, params: Id, response: { 200: Ok, ...errors } } }, async (req) => {
     await videos.remove(req.params.id, me(req), req.id);
+    return ok;
+  });
+
+  for (const step of ['prepare', 'cancel', 'start', 'finish'] as const) {
+    r.post(`/academy/sessions/:id/live/${step}`, { schema: { tags, params: Id, response: { 200: Ok, ...errors } } }, async (req) => {
+      await classes[step](req.params.id, me(req), req.id);
+      return ok;
+    });
+  }
+  r.get('/academy/sessions/:id/live/ingest', { schema: { tags, params: Id, response: { 200: z.object({ ingestUrl: z.string().nullable(), status: z.enum(['live', 'offline', 'unknown']) }), ...errors } } }, async (req, reply) => {
+    void reply.header('Cache-Control', 'no-store'); // carries the stream key
+    return classes.ingest(req.params.id, me(req));
+  });
+  r.post('/academy/sessions/:id/mute', { schema: { tags, params: Id, body: MuteSchema, response: { 200: Ok, ...errors } } }, async (req) => {
+    await classes.mute(req.params.id, req.body.principalId, req.body.muted, me(req), req.id);
+    return ok;
+  });
+  r.post('/academy/sessions/:id/messages/:messageId/hide', { schema: { tags, params: Id.extend({ messageId: z.string().min(1).max(64) }), response: { 200: Ok, ...errors } } }, async (req) => {
+    await classes.hideMessage(req.params.id, req.params.messageId, me(req), req.id);
     return ok;
   });
 }

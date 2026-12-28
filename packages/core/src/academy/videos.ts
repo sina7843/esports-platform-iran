@@ -1,7 +1,7 @@
 import { DomainError, SITE_SCOPE, VIDEO_CHUNK_BYTES } from '@esp/contracts';
 import type { Container } from '../container.js';
 import type { CourseDoc, CourseSessionDoc } from '../db/collections-academy.js';
-import { managedSession, memberSession } from './access.js';
+import { managedSession, memberSession, isEnrolled } from './access.js';
 
 const iso = () => new Date().toISOString();
 const REGISTER_GRACE_MS = 600_000;
@@ -92,9 +92,11 @@ export class VideoService {
     if (v?.state === 'ready' && v.videoId && this.ct.config.ARVAN_SECURE_LINK) playerUrl = (await this.api.videoInfo(v.videoId, viewerIp)).playerUrl;
     return {
       id: session._id, title: session.title, description: session.description, kind: session.kind, startsAt: session.startsAt,
-      course: { id: course._id, title: course.title }, canManage: manager,
+      course: { id: course._id, title: course.title, mode: course.mode, teacherId: course.teacherId }, canManage: manager,
       video: v ? { state: v.state, playerUrl, durationSeconds: v.durationSeconds } : null,
-      liveState: session.live?.state ?? null, simulated: this.api.mode === 'development_double',
+      live: session.live ? { state: session.live.state, playerUrl: session.live.state === 'live' ? session.live.playerUrl : null, startedAt: session.live.startedAt } : null,
+      canChat: !manager || course.teacherId === actor || (await isEnrolled(this.ct, course._id, actor)), // an admin only reads
+      muted: session.mutedIds.includes(actor), ...(manager && course.teacherId === actor ? { mutedIds: session.mutedIds } : {}), simulated: this.api.mode === 'development_double',
     };
   }
 

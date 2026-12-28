@@ -51,6 +51,8 @@ export interface NotifyInput {
   deliverAt?: string | undefined;
   ackRequired?: boolean | undefined;
   officialMessageId?: string | null | undefined;
+  /** Bell only: no SMS or email cost whatever the preferences say. */
+  inSiteOnly?: boolean | undefined;
 }
 
 /**
@@ -112,7 +114,7 @@ export class NotificationService {
       }
       const wait = input.essential ? 0 : quietWait(prefs.quietHours, now);
       const external = new Date(Math.max(Date.parse(input.deliverAt ?? now.toISOString()), now.getTime() + wait * 60_000)).toISOString();
-      const ch = (channel: NotificationChannel, on: boolean, reason: string | null): NotificationDoc['channels'][number] => ({ channel, status: on ? 'pending' : 'skipped', attempts: 0, nextAttemptAt: on ? external : null, lastError: null, providerRef: null, sentAt: null, deliveredAt: null, reason: on ? null : reason });
+      const ch = (channel: NotificationChannel, on: boolean, reason: string | null): NotificationDoc['channels'][number] => ({ channel, status: on && !input.inSiteOnly ? 'pending' : 'skipped', attempts: 0, nextAttemptAt: on && !input.inSiteOnly ? external : null, lastError: null, providerRef: null, sentAt: null, deliveredAt: null, reason: input.inSiteOnly ? 'in-site only' : on ? null : reason });
       const pushAvailable = false; // no Iranian push provider selected (COM-001); in-site notice is unaffected
       const doc: NotificationDoc = {
         _id: newId('ntf'), principalId, category: input.category, title: clean(input.title, 200), body: clean(input.body, 1000), link: input.link ?? null, data: input.data ?? {},
