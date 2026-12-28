@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { DomainError, RealtimePollQuerySchema, RealtimePollResponseSchema, type RealtimeEvent } from '@esp/contracts';
 import type { Container, Viewer } from '@esp/core';
+import { perViewer } from '../plugins/auth.js';
 
 /**
  * Realtime transports (selectable): SSE (`/realtime/stream`), WebSocket (`/realtime/ws`) and polling fallback
@@ -34,7 +35,7 @@ export function realtimeRoutes(app: FastifyInstance, container: Container): void
     req.raw.socket.once('close', release);
   };
 
-  r.get('/realtime/events', { schema: { tags: ['realtime'], querystring: RealtimePollQuerySchema, response: { 200: RealtimePollResponseSchema } } }, async (req) => {
+  r.get('/realtime/events', { config: perViewer, schema: { tags: ['realtime'], querystring: RealtimePollQuerySchema, response: { 200: RealtimePollResponseSchema } } }, async (req) => {
     const { events, cursor, resync } = await container.realtime.poll(viewerOf(req.auth), req.query.after, channelsOf(req.query.channels), req.query.limit);
     return { events, cursor, serverTime: new Date().toISOString(), ...(resync ? { resync } : {}) };
   });

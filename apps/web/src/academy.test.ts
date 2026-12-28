@@ -247,6 +247,12 @@ describe('live class', () => {
       { call: 'POST /api/v1/academy/sessions/a/messages/m1/hide', body: null },
     ]);
     teacher.w.unmount();
+
+    const admin = await open(cls('live', { canManage: true, canChat: false }), 'usr_9');
+    expect(button(admin.w, t('acad.l.finish'))).toBeDefined();
+    expect(button(admin.w, t('acad.l.showKey'))).toBeUndefined();
+    expect(admin.f.mock.calls.some((c) => c[0].includes('ingest'))).toBe(false);
+    admin.w.unmount();
   });
 
   it('keeps the stream key covered until asked, and starts only after a confirmation', async () => {

@@ -3,6 +3,7 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { ChunkQuerySchema, CourseCreateSchema, CoursePatchSchema, CourseStateSchema, DomainError, ErrorResponse, MuteSchema, SessionCreateSchema, SessionPatchSchema, VIDEO_CHUNK_BYTES, VideoUploadStartSchema } from '@esp/contracts';
 import { ClassService, CourseService, VideoService, type Container } from '@esp/core';
+import { perViewer } from '../plugins/auth.js';
 
 const Id = z.object({ id: z.string().min(1).max(64) });
 const Out = z.record(z.string(), z.unknown());
@@ -57,7 +58,7 @@ export function academyRoutes(app: FastifyInstance, ct: Container): void {
     return ok;
   });
 
-  r.get('/academy/sessions/:id', { schema: { tags, params: Id, response: { 200: Out, ...errors } } }, async (req, reply) => {
+  r.get('/academy/sessions/:id', { config: perViewer, schema: { tags, params: Id, response: { 200: Out, ...errors } } }, async (req, reply) => {
     void reply.header('Cache-Control', 'no-store'); // carries the player address
     return videos.watch(req.params.id, me(req), req.ip);
   });

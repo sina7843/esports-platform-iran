@@ -61,7 +61,7 @@ const waiting = computed(() => {
         <template v-if="s.canManage" #actions><QButton variant="secondary" icon="edit" :href="`/teach/${encodeURIComponent(s.course.id)}`">{{ t('acad.manage') }}</QButton></template>
       </QPageHeader>
       <QAlert v-if="s.simulated" tone="warning">{{ t('acad.s.simulated') }}</QAlert>
-      <ClassControls v-if="teaches && s.live" :key="s.id" :session="s" @changed="load" />
+      <ClassControls v-if="s.canManage && s.live" :key="s.id" :session="s" :teaches="teaches" @changed="load" />
       <div :class="{ 'p-cs-class': s.live }">
         <div class="k-stack p-cs-main">
           <iframe v-if="playerUrl" class="p-cs-player" :src="playerUrl" :title="s.title" allow="fullscreen; autoplay" allowfullscreen referrerpolicy="origin" />

@@ -5,11 +5,11 @@ import { academy, type WatchSession } from '../api/academy';
 import { errorText, toClientError } from '../errors';
 import { t } from '../i18n';
 
-/** The teacher's side of a live class: prepare, stream details for OBS, start and finish. */
-const p = defineProps<{ session: WatchSession }>();
+/** The teacher's side of a live class: prepare, stream details for OBS, start and finish. A site admin can only end it. */
+const p = defineProps<{ session: WatchSession; teaches: boolean }>();
 const emit = defineEmits<{ changed: [] }>();
 const state = computed(() => p.session.live?.state);
-const streaming = computed(() => state.value === 'ready' || state.value === 'live');
+const streaming = computed(() => p.teaches && (state.value === 'ready' || state.value === 'live'));
 
 const busy = ref(false);
 const failure = ref('');
@@ -59,7 +59,7 @@ const guide = computed(() => [t('acad.l.g1'), t('acad.l.g2'), t('acad.l.g3'), t(
 </script>
 
 <template>
-  <QCard v-if="state && state !== 'ended'">
+  <QCard v-if="teaches ? state && state !== 'ended' : state === 'live'">
     <section class="k-stack" :aria-label="t('acad.l.title')">
       <div class="k-row p-ck-head">
         <h2 class="p-ck-h">{{ t('acad.l.title') }}</h2>
@@ -71,20 +71,23 @@ const guide = computed(() => [t('acad.l.g1'), t('acad.l.g2'), t('acad.l.g3'), t(
         <div><QButton variant="primary" icon="broadcast" :loading="busy" @click="step('prepare')">{{ t('acad.l.prepare') }}</QButton></div>
       </template>
       <template v-else>
-        <div v-if="parts" class="p-ck-grid">
-          <div class="p-ck-f"><span>{{ t('acad.l.server') }}</span><QCode :value="parts.server" copy wrap /></div>
-          <div class="p-ck-f">
-            <span>{{ t('acad.l.key') }}</span>
-            <QCode v-if="keyShown" :value="parts.streamKey" copy wrap />
-            <div><QButton variant="secondary" size="sm" icon="eye" @click="keyShown = !keyShown">{{ t(keyShown ? 'acad.l.hideKey' : 'acad.l.showKey') }}</QButton></div>
+        <template v-if="teaches">
+          <div v-if="parts" class="p-ck-grid">
+            <div class="p-ck-f"><span>{{ t('acad.l.server') }}</span><QCode :value="parts.server" copy wrap /></div>
+            <div class="p-ck-f">
+              <span>{{ t('acad.l.key') }}</span>
+              <QCode v-if="keyShown" :value="parts.streamKey" copy wrap />
+              <div><QButton variant="secondary" size="sm" icon="eye" @click="keyShown = !keyShown">{{ t(keyShown ? 'acad.l.hideKey' : 'acad.l.showKey') }}</QButton></div>
+            </div>
           </div>
-        </div>
-        <p v-else class="p-ck-note">{{ t('acad.l.noAddress') }}</p>
-        <p class="p-ck-note">{{ t('acad.l.keyNote') }}</p>
-        <details :open="state === 'ready'">
-          <summary>{{ t('acad.l.guide') }}</summary>
-          <ol class="p-ck-guide"><li v-for="g in guide" :key="g">{{ g }}</li></ol>
-        </details>
+          <p v-else class="p-ck-note">{{ t('acad.l.noAddress') }}</p>
+          <p class="p-ck-note">{{ t('acad.l.keyNote') }}</p>
+          <details :open="state === 'ready'">
+            <summary>{{ t('acad.l.guide') }}</summary>
+            <ol class="p-ck-guide"><li v-for="g in guide" :key="g">{{ g }}</li></ol>
+          </details>
+        </template>
+        <p v-else class="p-ck-note">{{ t('acad.l.adminNote') }}</p>
         <div class="k-row">
           <template v-if="state === 'ready'">
             <QButton variant="primary" icon="play" :disabled="busy" @click="asking = 'start'">{{ t('acad.l.start') }}</QButton>

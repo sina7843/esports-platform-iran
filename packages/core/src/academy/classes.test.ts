@@ -105,6 +105,16 @@ describe('class lifecycle', () => {
     await expect(classes.finish(id, teacher, rid())).rejects.toMatchObject({ code: 'ILLEGAL_TRANSITION' });
   });
 
+  it('a site admin can end a live class but not start one', async () => {
+    const ready = await room('ready');
+    await expect(classes.start(ready.id, seedIds.admin, rid())).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    const { id } = await room();
+    await expect(classes.finish(id, student, rid())).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await classes.finish(id, seedIds.admin, rid());
+    expect(await live(id)).toMatchObject({ state: 'ended', streamId: null });
+    expect(await t.c.audit.findOne({ action: 'course.class.finish', actorPrincipalId: seedIds.admin })).toMatchObject({ details: { sessionId: id } });
+  });
+
   it('the job ends a forgotten class and drops an unused preparation, and leaves current ones alone', async () => {
     const forgotten = await room();
     const unused = await room('ready');

@@ -1,7 +1,7 @@
 import { DomainError, SITE_SCOPE } from '@esp/contracts';
 import type { Container } from '../container.js';
 import type { CourseDoc } from '../db/collections-academy.js';
-import { taughtSession } from './access.js';
+import { managedSession, taughtSession } from './access.js';
 
 const iso = (ms = Date.now()) => new Date(ms).toISOString();
 const HOUR = 3600_000;
@@ -82,8 +82,9 @@ export class ClassService {
     await this.changed(sessionId, course);
     await this.audit(actor, 'course.class.start', course, { sessionId }, requestId);
   }
+  /** The teacher, or a site admin who has to stop a stream. */
   async finish(sessionId: string, actor: string, requestId: string): Promise<void> {
-    const { course } = await taughtSession(this.ct, sessionId, actor);
+    const { course } = await managedSession(this.ct, sessionId, actor);
     if (!(await this.end(sessionId))) throw new DomainError('ILLEGAL_TRANSITION', 'the class is not live');
     await this.audit(actor, 'course.class.finish', course, { sessionId }, requestId);
   }

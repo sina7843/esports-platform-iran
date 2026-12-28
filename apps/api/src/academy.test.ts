@@ -159,4 +159,13 @@ describe('academy over HTTP', () => {
     expect((await ingest(teacher)).statusCode).toBe(409);
     expect((await say(teacher, 'دیر')).statusCode).toBe(409);
   });
+
+  it('a class behind one shared address is counted per person, and visitors per address', async () => {
+    const [player, captain] = [await as(seedIds.player), await as(seedIds.captain)];
+    const remoteAddress = '203.0.113.90'; // not on the development allow-list
+    const left = async (path: string, headers: Record<string, string> = {}) => Number((await app.inject({ url: `/api/v1${path}`, headers, remoteAddress })).headers['x-ratelimit-remaining']);
+    const poll = '/realtime/events?after=0&channels=system&limit=1';
+    expect([await left(poll, player), await left(poll, player), await left(poll, captain), await left(poll), await left(poll)]).toEqual([4999, 4998, 4999, 4999, 4998]);
+    expect([await left('/academy/courses', player), await left('/academy/courses', captain)]).toEqual([4999, 4998]); // every other route stays per address
+  });
 });

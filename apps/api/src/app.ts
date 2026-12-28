@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
-import rateLimit, { normalizeIP } from '@fastify/rate-limit';
+import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import websocket from '@fastify/websocket';
@@ -11,7 +11,7 @@ import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fast
 import type { Container } from '@esp/core';
 import { REDACT_PATHS } from '@esp/core';
 import { registerErrorHandling } from './plugins/errors.js';
-import { registerAuth } from './plugins/auth.js';
+import { ipKey, registerAuth } from './plugins/auth.js';
 import { healthRoutes } from './routes/health.js';
 import { authRoutes } from './routes/auth.js';
 import { aclRoutes } from './routes/acl.js';
@@ -62,7 +62,7 @@ export async function buildApp(container: Container): Promise<FastifyInstance> {
   await app.register(cors, { origin: [config.PUBLIC_WEB_ORIGIN], credentials: true, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'X-Requested-With', 'X-Approval-Id', 'Authorization', 'Last-Event-ID'] });
   await app.register(cookie, { secret: config.appSecret });
   // req.ip is undefined once the client socket is gone (aborted/proxied request); the default key generator would throw
-  await app.register(rateLimit, { max: config.RATE_LIMIT_MAX, timeWindow: config.RATE_LIMIT_WINDOW_MS, allowList: config.isProduction ? [] : ['127.0.0.1', '::1'], keyGenerator: (req) => (req.ip ? normalizeIP(req.ip) : 'unknown-ip') });
+  await app.register(rateLimit, { max: config.RATE_LIMIT_MAX, timeWindow: config.RATE_LIMIT_WINDOW_MS, allowList: config.isProduction ? [] : ['127.0.0.1', '::1'], keyGenerator: ipKey });
   await app.register(multipart, { limits: { fileSize: config.UPLOAD_MAX_BYTES_PRIVATE, files: 1 } });
   await app.register(websocket);
   await app.register(swagger, {

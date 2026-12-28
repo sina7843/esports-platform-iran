@@ -19,7 +19,7 @@ export async function managedSession(ct: Container, sessionId: string, actor: st
   if (!session) throw new DomainError('NOT_FOUND', 'session not found');
   return { session, course: await managed(ct, session.courseId, actor) };
 }
-/** Live controls, ingest details and class moderation belong to the teacher alone, not to admins. */
+/** Live controls, ingest details and class moderation belong to the teacher alone; an admin can only end a class. */
 export async function taughtSession(ct: Container, sessionId: string, actor: string) {
   const r = await managedSession(ct, sessionId, actor);
   if (r.course.teacherId !== actor) throw new DomainError('FORBIDDEN', 'only the teacher runs the class');

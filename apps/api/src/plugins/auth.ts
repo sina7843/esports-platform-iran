@@ -1,8 +1,16 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { normalizeIP } from '@fastify/rate-limit';
 import { DomainError, MfaRequiredRoles, type Permission, type Scope } from '@esp/contracts';
 import { assertMfaForRole, type Container, type SessionContext } from '@esp/core';
 
 export const SESSION_COOKIE = 'esp_session';
+
+export const ipKey = (req: FastifyRequest): string => (req.ip ? normalizeIP(req.ip) : 'unknown-ip');
+/**
+ * Route config for pages that poll: the global limit then counts per signed-in person, because a whole class can sit
+ * behind one mobile carrier address. Visitors still count per address. Not for sign-in or code routes.
+ */
+export const perViewer = { rateLimit: { keyGenerator: (req: FastifyRequest) => (req.auth ? `viewer:${req.auth.principal._id}` : ipKey(req)) } };
 
 /** Routes a not-yet-stepped-up session of a sensitive-role holder may still use (login, step-up, MFA enrolment, logout, health). */
 const MFA_EXEMPT = /^\/api\/v1\/(auth\/|me\/mfa|health|dev\/inbox)/;

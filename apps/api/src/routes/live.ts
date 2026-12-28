@@ -8,6 +8,7 @@ import {
 } from '@esp/contracts';
 import { shared } from '../plugins/microcache.js';
 import { BroadcastService, CommunityService, HomeService, LiveService, NewsService, NotificationService, SearchService, type Container } from '@esp/core';
+import { perViewer } from '../plugins/auth.js';
 
 /**
  * ESP-06 API. The live centre has two separate families of endpoints: the stream-synced view (default, delayed by
@@ -102,8 +103,8 @@ export function liveRoutes(app: FastifyInstance, ct: Container): void {
   r.post('/events/:id/spectator-chat', { schema: { tags: ['community'], params: Id, body: ChatSendSchema, response: { 200: Out, ...errors } } }, async (req) => plain(await com.send(`ev:${req.params.id}`, req.body.text, me(req))));
   r.get('/chat/rooms', { schema: { tags: ['community'], response: { 200: Items, ...errors } } }, async (req) => ({ items: plainAll(await com.myRooms(me(req))) }));
   r.post('/chat/dm', { schema: { tags: ['community'], body: z.object({ principalId: z.string().min(1).max(64) }), response: { 200: Out, ...errors } } }, async (req) => plain(await com.openDm(me(req), req.body.principalId)));
-  r.get('/chat/rooms/:id/messages', { schema: { tags: ['community'], params: z.object({ id: z.string().min(1).max(200) }), querystring: PageBeforeSchema, response: { 200: Items, ...errors } } }, async (req) => ({ items: plainAll(await com.messages(req.params.id, me(req), req.query)) }));
-  r.post('/chat/rooms/:id/messages', { schema: { tags: ['community'], params: z.object({ id: z.string().min(1).max(200) }), body: ChatSendSchema, response: { 200: Out, ...errors } } }, async (req) => plain(await com.send(req.params.id, req.body.text, me(req))));
+  r.get('/chat/rooms/:id/messages', { config: perViewer, schema: { tags: ['community'], params: z.object({ id: z.string().min(1).max(200) }), querystring: PageBeforeSchema, response: { 200: Items, ...errors } } }, async (req) => ({ items: plainAll(await com.messages(req.params.id, me(req), req.query)) }));
+  r.post('/chat/rooms/:id/messages', { config: perViewer, schema: { tags: ['community'], params: z.object({ id: z.string().min(1).max(200) }), body: ChatSendSchema, response: { 200: Out, ...errors } } }, async (req) => plain(await com.send(req.params.id, req.body.text, me(req))));
   r.post('/reports', { schema: { tags: ['community'], body: ReportSchema, response: { 200: Out, ...errors } } }, async (req) => {
     const d = await com.report(req.body, me(req));
     return { id: d._id, state: d.state };
