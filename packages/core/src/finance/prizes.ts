@@ -1,6 +1,8 @@
 import { DomainError, prizeMachine, type Scope } from '@esp/contracts';
 import type { Container } from '../container.js';
+import type { ResultVersionDoc } from '../db/collections.js';
 import type { PrizeDoc } from '../db/collections-esp03.js';
+import { matchLabel } from '../directory/directory.js';
 import { applyTransition } from '../domain/transition.js';
 import { Ledger } from './ledger.js';
 
@@ -77,13 +79,33 @@ export class PrizeService {
     return doc;
   }
 
+  /** The final results of this event that still stand: a reopened or corrected result no longer counts in its old version. */
+  private async newestFinals(eventId: string) {
+    const [stages, matches] = await Promise.all([
+      this.c.stages.find({ eventId }, { projection: { name: 1, order: 1 } }).sort({ order: 1 }).toArray(),
+      this.c.matches.find({ eventId }, { projection: { sides: 1, slot: 1 } }).toArray(),
+    ]);
+    const label = new Map([...stages.map((s) => [s._id, s.name] as const), ...matches.map((m) => [m._id, matchLabel(m)] as const)]);
+    const newest = await this.c.resultVersions
+      .aggregate<ResultVersionDoc>([{ $match: { targetType: { $in: ['standing', 'match'] }, targetId: { $in: [...label.keys()] } } }, { $sort: { version: -1 } }, { $group: { _id: { t: '$targetType', id: '$targetId' }, doc: { $first: '$$ROOT' } } }, { $replaceRoot: { newRoot: '$doc' } }])
+      .toArray();
+    return newest
+      .filter((x) => x.data['final'] === true)
+      .map((x) => ({ targetId: x.targetId, targetType: x.targetType, version: x.version, label: label.get(x.targetId)!, createdAt: x.createdAt }))
+      .sort((a, b) => b.targetType.localeCompare(a.targetType) || b.createdAt.localeCompare(a.createdAt)); // standings first, then the latest matches
+  }
+  async finalResults(eventId: string, actor: string, requestId: string) {
+    await this.manager(actor, eventId, requestId);
+    return this.newestFinals(eventId);
+  }
+
   /** END-004/006: release only from a final result of a finished/closed event. */
   async release(prizeId: string, resultRef: { matchOrStandingId: string; resultVersion: number; final: true }, expectedVersion: number, actor: string, requestId: string): Promise<PrizeDoc> {
     const p = await this.load(prizeId);
     await this.ct.acl.require(actor, 'finance.payout', this.scope(p.eventId), requestId); // finance releases; organizers cannot
     const e = await this.c.events.findOne({ _id: p.eventId });
     if (!e || !['finished', 'closed'].includes(e.state)) throw new DomainError('PRECONDITION_FAILED', 'prizes are released only after the event is finished');
-    const final = await this.c.resultVersions.findOne({ targetId: resultRef.matchOrStandingId, version: resultRef.resultVersion, 'data.final': true });
+    const final = (await this.newestFinals(p.eventId)).find((x) => x.targetId === resultRef.matchOrStandingId && x.version === resultRef.resultVersion);
     if (!final) throw new DomainError('PRECONDITION_FAILED', 'a final result version is required (ESP-05)');
     const roles = await this.roles(actor, p.eventId);
     const doc = await this.ct.dbh.withTransaction(async (session) => {

@@ -153,7 +153,7 @@ export type Permission = (typeof Permissions)[number];
 /** Role → permissions inside the scope where the role is granted. */
 export const rolePermissions: Record<Role, readonly Permission[]> = {
   guest: ['file.read_public'],
-  player: ['session.read_self', 'session.revoke_self', 'file.read_public', 'file.upload_private', 'approval.read'],
+  player: ['session.read_self', 'session.revoke_self', 'file.read_public', 'file.upload_private'],
   team_owner: ['team.read_private', 'team.manage', 'team.roster.manage', 'team.ownership.transfer', 'recruitment.manage', 'scrim.manage', 'organization.read', 'file.upload_private', 'file.upload_public'],
   team_manager: ['team.read_private', 'team.manage', 'team.roster.manage', 'recruitment.manage', 'scrim.manage', 'file.upload_private', 'file.upload_public'],
   team_captain: ['team.read_private', 'team.roster.manage', 'scrim.manage', 'match.result.submit', 'match.lobby.read', 'match.read_private'],

@@ -45,6 +45,11 @@ const TeamPublic = z.object({
   honors: TeamHonorsSchema,
 });
 
+const TeamActivity = z.object({
+  registrations: z.array(z.object({ id: z.string(), trackingCode: z.string(), eventId: z.string(), eventName: z.string().nullable(), disciplineName: z.string().nullable(), state: z.string(), createdAt: z.string() })),
+  matches: z.array(z.object({ id: z.string(), eventId: z.string(), eventName: z.string().nullable(), sides: z.array(z.string()), state: z.string(), scheduledAt: z.string().nullable() })),
+});
+
 /** TEAM-001..007. Mutations need a session (+ X-Requested-With for cookies); permissions are resolved server-side per team/organization. */
 export function teamsRoutes(app: FastifyInstance, container: Container): void {
   const r = app.withTypeProvider<ZodTypeProvider>();
@@ -67,6 +72,7 @@ export function teamsRoutes(app: FastifyInstance, container: Container): void {
   r.get('/teams/:id/profile', { schema: { tags: ['teams'], summary: 'Public team page (public member projection only)', params: id, response: { 200: TeamPublic, 404: ErrorResponse } } }, async (req) => svc.teamProfile(req.params.id, req.auth?.principal._id ?? null));
   r.get('/me/teams', { schema: { tags: ['teams'], response: { 200: List, ...errs } } }, async (req) => ({ items: await svc.myTeams(who(req)) }));
   r.get('/teams/:id/members', { schema: { tags: ['teams'], summary: 'Current roster (team.read_private)', params: id, response: { 200: List, ...errs } } }, async (req) => ({ items: await svc.listMembers(who(req), req.params.id, req.id) }));
+  r.get('/teams/:id/activity', { schema: { tags: ['teams'], summary: "The team's event registrations and open matches (members, or team.read_private)", params: id, response: { 200: TeamActivity, ...errs } } }, async (req) => svc.activity(who(req), req.params.id, req.id));
   r.get('/teams/:id/membership-at', { schema: { tags: ['teams'], summary: 'Roster at an instant, from history (ROS-006 foundation)', params: id, querystring: MembershipSnapshotQuerySchema, response: { 200: List, ...errs } } }, async (req) => ({
     items: await svc.membershipAt(who(req), req.params.id, req.query.at, req.id),
   }));

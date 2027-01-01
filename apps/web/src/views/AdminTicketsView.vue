@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
-import { QAlert, QBadge, QButton, QCard, QCheckbox, QContainer, QDataState, QPageHeader, QSection, QSelect, QStatusBadge, QTextField, formatJalali, useToast } from '@esp/ui';
+import { QAlert, QBadge, QButton, QCard, QCheckbox, QContainer, QDataState, QPageHeader, QSection, QSelect, QStatusBadge, QTextField, formatJalali, resolveStatus, useToast } from '@esp/ui';
 import type { ApiClientError } from '../api/client';
 import { esp07 as esp07Api } from '../api/esp07';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
+import { labelOf } from '../names';
 import { useLoad } from '../useLoad';
 import { cleanOrNull, compact, textError } from '../validators';
+import NameOf from '../components/NameOf.vue';
+import PersonField from '../components/PersonField.vue';
 
 /**
  * ADM-008 support queue (priority, category, assignee, SLA, links to match/payment, history, internal notes) and
@@ -74,6 +77,12 @@ const assign = () => {
   if (busy.value || !open.value || assignErr.value) return;
   return act(async () => { await esp07.manageTicket(open.value!._id, { assigneeId: cleanOrNull(assignee.value) }); await show(open.value!._id); }, [queue.load]);
 };
+/** "state:resolved", "priority:high", "assign:usr_…" or a plain action */
+function histText(action: string): string {
+  const [key, v] = action.split(':') as [string, string?];
+  const text = v === undefined ? '' : key === 'state' ? resolveStatus(v, 'ticket').label : key === 'priority' ? t(`a7.prio.${v}` as never) : v === 'none' ? '—' : labelOf(v);
+  return t(`tk.h.${key}` as never, { v: text });
+}
 </script>
 
 <template>
@@ -109,7 +118,7 @@ const assign = () => {
             <p class="p-tk-meta">{{ t('a7.tickets.links') }}: <bdi class="q-ltr q-mono">{{ JSON.stringify(open.links) }}</bdi></p>
             <ol class="p-tk-thread">
               <li v-for="(m, i) in open.messages" :key="i" :class="{ 'p-tk-note': m.internal }">
-                <span class="p-tk-meta">{{ formatJalali(m.at) }} · <bdi class="q-ltr">{{ m.by }}</bdi><QBadge v-if="m.internal" tone="warning">{{ t('a7.tickets.internal') }}</QBadge></span>
+                <span class="p-tk-meta">{{ formatJalali(m.at) }} · <NameOf :id="m.by" /><QBadge v-if="m.internal" tone="warning">{{ t('a7.tickets.internal') }}</QBadge></span>
                 <p dir="auto">{{ m.text }}</p>
               </li>
             </ol>
@@ -121,12 +130,12 @@ const assign = () => {
             <div class="k-row">
               <QButton v-for="s in STATES.filter((x) => x !== open!.state)" :key="s" size="sm" variant="secondary" :disabled="busy" @click="setState(s)">{{ t(`a7.tstate.${s}` as never) }}</QButton>
             </div>
-            <div class="p-tk-assign">
+            <div class="p-tk-assign k-fields">
               <QSelect id="tk-prio" v-model="prioModel" :label="t('a7.priority')" :options="PRIOS.map((p) => ({ value: p, label: t(`a7.prio.${p}` as never) }))" />
-              <QTextField id="tk-as" v-model="assignee" :label="t('a7.tickets.assignee')" ltr :error="assignErr" />
+              <PersonField id="tk-as" v-model="assignee" :label="t('a7.tickets.assignee')" :error="assignErr" />
               <QButton size="sm" variant="secondary" :loading="busy" @click="assign">{{ t('a7.tickets.assign') }}</QButton>
             </div>
-            <details class="p-tk-more"><summary>{{ t('a7.tickets.history') }}</summary><ul class="p-tk-log"><li v-for="(h, i) in open.history" :key="i">{{ formatJalali(h.at) }} — {{ h.action }} (<bdi class="q-ltr">{{ h.by }}</bdi>)</li></ul></details>
+            <details class="p-tk-more"><summary>{{ t('a7.tickets.history') }}</summary><ul class="p-tk-log"><li v-for="(h, i) in open.history" :key="i">{{ formatJalali(h.at) }} — {{ histText(h.action) }} (<NameOf :id="h.by" />)</li></ul></details>
           </div>
         </QCard>
       </div>
@@ -167,7 +176,7 @@ const assign = () => {
 .p-tk-thread li { padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-sunken); }
 .p-tk-thread li.p-tk-note { border-color: var(--warning-line, var(--line-strong)); background: var(--warning-soft); }
 .p-tk-thread p { margin: var(--space-1) 0 0; white-space: pre-wrap; }
-.p-tk-assign { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-3); align-items: end; }
+.p-tk-assign { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-3); }
 .p-tk-more summary { cursor: pointer; min-block-size: 44px; display: flex; align-items: center; font-weight: 700; color: var(--green-text); }
 .p-tk-log { margin: 0; padding-inline-start: var(--space-5); font-size: var(--text-caption); color: var(--ink-muted); }
 @media (max-width: 1200px) { .p-tk-grid, .p-tk-assign { grid-template-columns: minmax(0, 1fr); } }

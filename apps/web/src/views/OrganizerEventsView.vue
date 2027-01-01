@@ -2,18 +2,18 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { EventCreateSchema, zonedWallTimeToUtc } from '@esp/contracts';
-import { QAlert, QButton, QCard, QContainer, QDataState, QDateField, QEventCard, QPageHeader, QSection, QSelect, QTextField, formatJalali } from '@esp/ui';
+import { QAlert, QButton, QCard, QContainer, QDataState, QDateField, QEmptyState, QEventCard, QPageHeader, QSection, QSelect, QTextField, formatJalali } from '@esp/ui';
 import type { ApiClientError } from '../api/client';
 import { esp03 } from '../api/esp03';
 import { toClientError } from '../errors';
 import { formErrors, numOrNaN } from '../eventForms';
 import { stateLabel, t } from '../i18n';
-import { session } from '../session';
+import ScopeSelect from '../components/ScopeSelect.vue';
 
 /** EVT-001/002: organizer's events per organization and the create-event form. */
 const router = useRouter();
-const orgIds = computed(() => [...new Set((session.me?.grants ?? []).filter((g) => g.scope.type === 'organization' && !g.revokedAt).map((g) => g.scope.id))]);
-const orgId = ref(orgIds.value[0] ?? '');
+const orgId = ref('');
+const orgCount = ref<number | null>(null);
 const items = ref<Array<Record<string, unknown>>>([]);
 const loading = ref(false);
 const error = ref<ApiClientError | null>(null);
@@ -71,12 +71,13 @@ const opts = (keys: string[], prefix: string) => keys.map((v) => ({ value: v, la
         <template v-if="orgId" #actions><QButton variant="primary" icon="plus" href="#create">{{ t('evm.create') }}</QButton></template>
       </QPageHeader>
       <QCard>
-        <QSelect v-if="orgIds.length" id="ev-org" v-model="orgId" :label="t('evm.org')" :options="orgIds.map((o) => ({ value: o, label: o }))" />
-        <!-- OPEN-QUESTION(organizer): organization names need backlog 0.2; the organization ID is shown -->
-        <QTextField v-else id="ev-org" v-model="orgId" :label="t('evm.org')" ltr />
+        <ScopeSelect id="ev-org" v-model="orgId" type="organization" permission="event.manage" :label="t('evm.org')" @loaded="(n) => (orgCount = n)" />
       </QCard>
+      <QEmptyState v-if="orgCount === 0" icon="flag" :title="t('evm.noOrg')" :description="t('evm.noOrgBody')">
+        <template #action><QButton variant="green" href="/organizers#apply">{{ t('org.apply') }}</QButton></template>
+      </QEmptyState>
       <QDataState
-        v-if="loading || error || (!!orgId && !items.length)" :state="error ? (error.code === 'FORBIDDEN' ? 'forbidden' : 'error') : loading ? 'loading' : 'empty'"
+        v-else-if="loading || error || (!!orgId && !items.length)" :state="error ? (error.code === 'FORBIDDEN' ? 'forbidden' : 'error') : loading ? 'loading' : 'empty'"
         skeleton="cards" icon="trophy" :empty-title="t('oe.empty')" @retry="load"
       />
       <div v-else class="k-grid">

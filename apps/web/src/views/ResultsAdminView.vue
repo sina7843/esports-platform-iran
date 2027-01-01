@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { QAlert, QButton, QCard, QCode, QConfirmDialog, QContainer, QDataState, QDateField, QFacts, QIcon, QMoney, QPageHeader, QSelect, QStatusBadge, QTabs, QTextField, fa, useToast } from '@esp/ui';
+import { QAlert, QButton, QCard, QCheckbox, QCode, QConfirmDialog, QContainer, QDataState, QDateField, QFacts, QIcon, QMoney, QPageHeader, QSelect, QStatusBadge, QTabs, QTextField, fa, useToast } from '@esp/ui';
 import type { ApiClientError } from '../api/client';
 import { esp03 } from '../api/esp03';
 import { esp04 as esp04Api } from '../api/esp04';
@@ -10,6 +10,12 @@ import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useLoad } from '../useLoad';
 import { clean, cleanOrNull, compact, intError, textError, toInstant, toInt } from '../validators';
+import ApprovalSelect from '../components/ApprovalSelect.vue';
+import EventAwards from '../components/EventAwards.vue';
+import EventSanctions from '../components/EventSanctions.vue';
+import NameOf from '../components/NameOf.vue';
+import EntrantSelect from '../components/EntrantSelect.vue';
+import PersonField from '../components/PersonField.vue';
 /**
  * Organizer / head referee results desk: officials (REF-001), correction impact tool (RES-006..008), sanctions
  * (REF-004), special awards (END-005) and the finish/close/archive gates (END-001..007).
@@ -128,6 +134,7 @@ const tabs = computed(() => [
   { key: 'officials', label: t('res.officials'), icon: 'users' as const, count: data.value?.officials.length ?? 0 },
   { key: 'correction', label: t('res.correction'), icon: 'edit' as const },
   { key: 'sanctions', label: t('res.sanctions'), icon: 'alert' as const },
+  { key: 'awards', label: t('ea.tab'), icon: 'award' as const },
   { key: 'close', label: t('res.close'), icon: 'check-circle' as const },
 ]);
 const ROLES = ['referee', 'head_referee', 'appeal_authority'];
@@ -148,6 +155,9 @@ const impactFacts = computed(() => {
     { label: t('res.quotas'), value: fa(i.quotas.length) },
   ];
 });
+const sncRev = ref(0); // remounts the list after a new sanction
+const integ = reactive({ requireDemo: false, antiCheat: false });
+watch(() => data.value?.ev.event.config, (c) => { const x = (c as { integrity?: Partial<typeof integ> } | undefined)?.integrity; integ.requireDemo = !!x?.requireDemo; integ.antiCheat = !!x?.antiCheat; });
 const SNC_TYPES = ['warning', 'point_penalty', 'disqualification', 'suspension_temporary', 'suspension_permanent'];
 const unassign = ref<string | null>(null);
 const clsVersion = ref('');
@@ -182,7 +192,7 @@ const checks = computed(() => {
             <QCard padding="none">
               <ul class="p-res-rows">
                 <li v-for="o in data.officials" :key="o._id">
-                  <span><code class="q-mono q-ltr">{{ o.principalId }}</code> — <strong>{{ t(`res.role.${o.role}` as never) }}</strong>
+                  <span><NameOf :id="o.principalId" /> — <strong>{{ t(`res.role.${o.role}` as never) }}</strong>
                     <span class="p-res-muted"> · {{ o.matchId ? `${t('case.match')} ${o.matchId}` : t('res.wholeEvent') }}</span></span>
                   <QButton size="sm" variant="ghost" @click="unassign = o._id">{{ t('res.remove') }}</QButton>
                 </li>
@@ -190,8 +200,8 @@ const checks = computed(() => {
               </ul>
             </QCard>
             <QCard>
-              <form class="p-res-grid" novalidate @submit.prevent="guard('ofc', vOfc, () => esp05.assignOfficial(eventId, { principalId: clean(ofc.principalId), role: ofc.role, matchId: ofc.matchId || null, overrideReason: cleanOrNull(ofc.override) }))">
-                <QTextField id="ofc-p" v-model="ofc.principalId" :label="t('res.principal')" ltr :max-length="64" :error="shown('ofc', vOfc).principalId" />
+              <form class="p-res-grid k-fields" novalidate @submit.prevent="guard('ofc', vOfc, () => esp05.assignOfficial(eventId, { principalId: clean(ofc.principalId), role: ofc.role, matchId: ofc.matchId || null, overrideReason: cleanOrNull(ofc.override) }))">
+                <PersonField id="ofc-p" v-model="ofc.principalId" :label="t('res.principal')" :error="shown('ofc', vOfc).principalId" />
                 <QSelect id="ofc-r" v-model="ofc.role" :label="t('res.roleLabel')" :options="roleOpts" />
                 <QSelect id="ofc-m" v-model="ofc.matchId" :label="t('case.match')" :options="matchOpts" />
                 <QTextField id="ofc-o" v-model="ofc.override" :label="t('res.override')" :max-length="500" :error="shown('ofc', vOfc).override" />
@@ -221,7 +231,7 @@ const checks = computed(() => {
                   <QFacts :items="impactFacts" :columns="3" dense />
                   <ul v-if="cor.impact.standings.length" class="p-res-list"><li v-for="s in cor.impact.standings" :key="s.id"><bdi class="q-ltr">{{ s.id }}</bdi>: {{ s.rankBefore != null ? fa(s.rankBefore) : '—' }} ← {{ s.rankAfter != null ? fa(s.rankAfter) : '—' }}</li></ul>
                   <ul v-if="cor.impact.prizes.length" class="p-res-list"><li v-for="p in cor.impact.prizes" :key="p.id">{{ p.title }} — <QMoney :rial="p.amountRial" size="sm" /> <QStatusBadge :state="p.state" /></li></ul>
-                  <QTextField id="cor-a" v-model="cor.approvalId" :label="t('res.approvalId')" ltr :max-length="64" :error="shown('correct', vCorrect).approvalId" />
+                  <ApprovalSelect id="cor-a" action="match.result.correct" :scope-id="cor.matchId" v-model="cor.approvalId" :label="t('res.approvalId')" :error="shown('correct', vCorrect).approvalId" />
                   <div class="k-row">
                     <QButton :loading="busy" @click="guard('correct', vCorrect, () => esp05.correct(cor.matchId, { outcome: outcome(), reason: cor.reason.trim(), approvalId: clean(cor.approvalId), caseId: null }))">{{ t('res.apply') }}</QButton>
                     <QButton variant="secondary" :disabled="busy" @click="guard('correct', vCorrect, () => esp05.reopen(cor.matchId, cor.reason.trim(), clean(cor.approvalId)))">{{ t('res.reopen') }}</QButton>
@@ -249,14 +259,13 @@ const checks = computed(() => {
           <div v-else-if="item.key === 'sanctions'" class="k-stack">
             <QAlert tone="info">{{ t('res.sanctionHint') }}</QAlert>
             <QCard>
-              <form class="k-stack" novalidate @submit.prevent="guard('snc', vSnc, () => esp05.issueSanction(sanctionBody()))">
-                <div class="p-res-grid">
+              <form class="k-stack" novalidate @submit.prevent="guard('snc', vSnc, () => esp05.issueSanction(sanctionBody()).then(() => { sncRev += 1; }))">
+                <div class="p-res-grid k-fields">
                   <QSelect id="snc-k" v-model="snc.subjectKind" :label="t('res.subjectKind')" :options="[{ value: 'participation', label: t('res.participation') }, { value: 'principal', label: t('res.person') }, { value: 'team', label: t('res.team') }]" />
-                  <QTextField id="snc-r" v-model="snc.subjectRef" :label="t('res.subjectRef')" ltr :max-length="64" :error="shown('snc', vSnc).subjectRef" />
-                  <QTextField id="snc-n" v-model="snc.displayName" :label="t('res.displayName')" :max-length="120" :error="shown('snc', vSnc).displayName" />
+                  <EntrantSelect id="snc-r" :key="snc.subjectKind" v-model="snc.subjectRef" :event-id="eventId" :pick="snc.subjectKind as 'team'" :label="t('res.subjectRef')" @name="(n) => (snc.displayName = n)" :error="shown('snc', vSnc).subjectRef" />
                   <QSelect id="snc-t" v-model="snc.type" :label="t('res.sanctionType')" :options="SNC_TYPES.map((x) => ({ value: x, label: t(`snc.type.${x}` as never) }))" />
                   <QTextField v-if="snc.type === 'point_penalty'" id="snc-p" v-model="snc.points" :label="t('res.points')" input-mode="numeric" ltr :error="shown('snc', vSnc).points" />
-                  <QTextField v-if="snc.type === 'point_penalty'" id="snc-s" v-model="snc.stageId" :label="t('res.stageId')" ltr :max-length="64" :error="shown('snc', vSnc).stageId" />
+                  <QSelect v-if="snc.type === 'point_penalty'" id="snc-s" v-model="snc.stageId" :label="t('events.stage')" :options="(data?.ev.stages ?? []).map((s) => ({ value: s.id, label: s.name }))" :placeholder="t('name.pick')" :error="shown('snc', vSnc).stageId" />
                   <QDateField v-if="snc.type === 'suspension_temporary'" id="snc-u" v-model="snc.until" :label="t('res.until')" with-time disable-past :error="shown('snc', vSnc).until" />
                   <QTextField id="snc-c" v-model="snc.clauseKey" :label="t('case.clauseKey')" :hint="t('case.clauseHint')" ltr :max-length="120" :error="shown('snc', vSnc).clauseKey" />
                 </div>
@@ -264,7 +273,19 @@ const checks = computed(() => {
                 <div><QButton type="submit" variant="danger" :loading="busy">{{ t('res.issue') }}</QButton></div>
               </form>
             </QCard>
+            <EventSanctions :key="sncRev" :event-id="eventId" />
+            <QCard>
+              <form class="k-stack" novalidate @submit.prevent="act(() => esp05.setIntegrity(eventId, { ...integ }))">
+                <h3 class="p-res-h">{{ t('es.integrity') }}</h3>
+                <QCheckbox :model-value="integ.requireDemo" :label="t('es.demo')" @update:model-value="(v) => (integ.requireDemo = !!v)" />
+                <QCheckbox :model-value="integ.antiCheat" :label="t('es.antiCheat')" @update:model-value="(v) => (integ.antiCheat = !!v)" />
+                <p class="p-res-muted">{{ t('es.integrityHint') }}</p>
+                <div><QButton type="submit" variant="secondary" :loading="busy">{{ t('mgmt.save') }}</QButton></div>
+              </form>
+            </QCard>
           </div>
+
+          <EventAwards v-else-if="item.key === 'awards'" :event-id="eventId" />
 
           <!-- close-out -->
           <div v-else class="k-stack">
@@ -280,9 +301,9 @@ const checks = computed(() => {
             </QCard>
             <QCard>
               <div class="k-stack">
-                <div class="p-res-grid">
+                <div class="p-res-grid k-fields">
                   <QTextField id="cl-v" v-model="clsVersion" :label="t('res.version')" input-mode="numeric" ltr :error="shown('cls', vCls).version" />
-                  <QTextField id="cl-a" v-model="cls.approvalId" :label="t('res.approvalId')" ltr :max-length="64" :error="shown('cls', vCls).approvalId" />
+                  <ApprovalSelect id="cl-a" action="event.close" :scope-id="eventId" v-model="cls.approvalId" :label="t('res.approvalId')" :error="shown('cls', vCls).approvalId" />
                 </div>
                 <div class="k-row">
                   <QButton variant="green" :disabled="!data.blockers.canFinish || busy" @click="guard('cls', vCls, () => esp05.finish(eventId, clsVer()!))">{{ t('res.finish') }}</QButton>
@@ -308,8 +329,9 @@ const checks = computed(() => {
 <style scoped>
 .p-res-rows { margin: 0; padding: 0; list-style: none; }
 .p-res-rows > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--line); }
-.p-res-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-4); align-items: end; }
+.p-res-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-4); }
 .p-res-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: var(--space-4); align-items: start; }
+.p-res-h { margin: 0; font-size: var(--text-md); font-weight: 800; }
 .p-res-list { margin: 0; padding-inline-start: var(--space-5); }
 .p-res-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
 .p-res-err { color: var(--danger-text); }

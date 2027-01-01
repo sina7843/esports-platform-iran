@@ -86,6 +86,21 @@ export class SanctionService {
     return (await this.c.teamMemberships.find({ teamId: s.subject.ref, to: null }).toArray()).map((m) => m.principalId);
   }
 
+  /** What a person is sanctioned with: personally, as a member of a team, or as part of an event roster. Without who issued it. */
+  async mine(actor: string) {
+    const [teams, entries] = await Promise.all([
+      this.c.teamMemberships.find({ principalId: actor, to: null }, { projection: { teamId: 1 } }).toArray(),
+      this.c.participations.find({ 'snapshot.roster.principalId': actor }, { projection: { _id: 1 } }).toArray(),
+    ]);
+    const rows = await this.c.sanctions
+      .find({ $or: [{ 'subject.kind': 'principal', 'subject.ref': actor }, { 'subject.kind': 'team', 'subject.ref': { $in: teams.map((m) => m.teamId) } }, { 'subject.kind': 'participation', 'subject.ref': { $in: entries.map((p) => p._id) } }] })
+      .sort({ createdAt: -1 }).limit(100).toArray();
+    return rows.map((s) => ({
+      id: s._id, subject: s.subject, scope: s.scope, type: s.type, points: s.points, until: s.until, reason: s.reason, clause: s.rulesRef.clauseKey, citation: s.rulesRef.citation, state: s.state, createdAt: s.createdAt,
+      appeal: s.appeal && { text: s.appeal.text, at: s.appeal.at, decision: s.appeal.decision, decidedAt: s.appeal.decidedAt },
+    }));
+  }
+
   /** The sanctioned subject may appeal; an independent authority (not the issuer) decides. */
   async appeal(sanctionId: string, text: string, actor: string): Promise<SanctionDoc> {
     const s = await this.c.sanctions.findOne({ _id: sanctionId });

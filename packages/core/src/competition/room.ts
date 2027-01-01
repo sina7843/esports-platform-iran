@@ -70,7 +70,7 @@ export class RoomService {
       public: pub,
       private: {
         side, official,
-        config: m.config, ready: m.room?.ready ?? [], countdownTo: m.room?.countdownTo ?? null,
+        config: m.config ?? null, ready: m.room?.ready ?? [], countdownTo: m.room?.countdownTo ?? null,
         referees: refs.map((r) => r.displayName),
         run: m.run ?? null,
         lobbyAvailable: LOBBY_STATES.includes(m.state) && (!!m.lobby || !!(await this.c.serverAllocations.findOne({ matchId, state: 'active' }, { projection: { _id: 1 } }))),

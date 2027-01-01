@@ -468,6 +468,11 @@ export class AuthService {
     await this.audit(principalId, 'auth.stepup', sessionId, ctx.requestId);
   }
 
+  async contact(principalId: string) {
+    const { phone, email, pendingEmail } = await this.cred(principalId);
+    return { phone, email, pendingEmail: pendingEmail ?? null };
+  }
+
   async mfaStatus(principalId: string, session: SessionDoc) {
     const cred = await this.cred(principalId);
     const grants = await this.ct.acl.activeGrants(principalId);

@@ -7,6 +7,8 @@ import { esp04 as esp04Api, type PublicMatch } from '../api/esp04';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { clean, cleanOrNull, compact, fileProblem, textError, toInt } from '../validators';
+import NameOf from '../components/NameOf.vue';
+import PersonField from '../components/PersonField.vue';
 /**
  * LAN-001..007 operations: venue and areas, stations (checklist, faults, assignment), equipment and personal equipment,
  * role credentials, the gate (QR and ticket admission — works with keyboard-wedge or camera scanner apps that type the
@@ -28,6 +30,7 @@ const personal = ref<Array<Obj & { _id: string; item: string; state: string; pri
 const credentials = ref<Array<{ id: string; principalId: string; role: string; areas: string[]; state: string }>>([]);
 const imports = ref<Awaited<ReturnType<typeof esp04Api.offlineImports>>['items']>([]);
 const matches = ref<PublicMatch[]>([]);
+const called = ref<Array<PublicMatch & { callup: string | null }>>([]);
 
 async function load() {
   loading.value = true;
@@ -42,6 +45,7 @@ async function load() {
     credentials.value = c?.items ?? [];
     imports.value = i?.items ?? [];
     matches.value = m?.items ?? [];
+    called.value = (await opt(esp04.hall(eventId.value)))?.called ?? [];
   } catch (err) {
     error.value = toClientError(err);
   } finally {
@@ -200,7 +204,7 @@ const setDecision = (impId: string, row: number, v: boolean | null) => { (decisi
           <QCard v-if="item.key === 'gate'">
             <form class="k-stack" novalidate @submit.prevent="admit">
               <QSegmentedControl v-model="gateMode" :aria-label="t('lan.mode')" :options="[{ value: 'qr', label: t('lan.qr') }, { value: 'ticket', label: t('lan.ticket') }]" />
-              <div class="p-lan-grid">
+              <div class="p-lan-grid k-fields">
                 <QTextField id="g-code" v-model="gate.code" :label="t('lan.code')" :hint="t('lan.codeHint')" ltr auto-complete="off" :max-length="200" :error="gateErrs.code" />
                 <QTextField id="g-gate" v-model="gate.gate" :label="t('lan.gateName')" ltr :max-length="40" :error="gateErrs.gate" />
                 <QSelect id="g-area" v-model="gate.area" :label="t('lan.area')" :placeholder="'—'" :options="areaOpts" :error="gateErrs.area" />
@@ -223,7 +227,7 @@ const setDecision = (impId: string, row: number, v: boolean | null) => { (decisi
             <QCard>
               <form class="k-stack" novalidate @submit.prevent="createVenue">
                 <h2 class="h4 p-lan-p">{{ t('lan.addVenue') }}</h2>
-                <div class="p-lan-grid">
+                <div class="p-lan-grid k-fields">
                   <QTextField id="v-n" v-model="venue.name" :label="t('events.name')" required :max-length="120" :error="venueErrs.name" />
                   <QTextField id="v-d" v-model="venue.directions" :label="t('lan.directions')" :max-length="1000" :error="venueErrs.directions" />
                   <QTextField id="v-p" v-model="venue.parking" :label="t('lan.parking')" :max-length="500" :error="venueErrs.parking" />
@@ -238,7 +242,7 @@ const setDecision = (impId: string, row: number, v: boolean | null) => { (decisi
 
           <div v-else-if="item.key === 'stations'" class="k-stack">
             <QCard>
-              <div class="p-lan-grid">
+              <div class="p-lan-grid k-fields">
                 <QTextField id="st-cl" v-model="station.checklist" :label="t('lan.checklist')" :hint="t('lan.checklistHint')" multiline :rows="4" :error="stErrs.checklist" />
                 <QTextField id="st-f" v-model="station.fault" :label="t('lan.faultNote')" :max-length="500" :error="stErrs.fault" />
                 <QSelect id="st-m" v-model="station.matchId" :label="t('lan.matchToAssign')" :options="matchOpts" :error="stErrs.matchId" />
@@ -247,7 +251,7 @@ const setDecision = (impId: string, row: number, v: boolean | null) => { (decisi
             <QCard padding="none">
               <ul class="p-lan-rows">
                 <li v-for="s in stations" :key="s._id">
-                  <span><strong><bdi>{{ s.label }}</bdi></strong> <span class="p-lan-muted q-ltr">({{ s.areaKey }})</span> <QStatusBadge :state="s.state" /> <code v-if="s.matchId" class="q-mono q-ltr p-lan-muted">{{ s.matchId }}</code></span>
+                  <span><strong><bdi>{{ s.label }}</bdi></strong> <span class="p-lan-muted q-ltr">({{ s.areaKey }})</span> <QStatusBadge :state="s.state" /> <NameOf v-if="s.matchId" :id="s.matchId" class="p-lan-muted" /></span>
                   <span class="k-row">
                     <QButton size="sm" variant="secondary" icon="check" :loading="acting" @click="checklistApply(s._id)">{{ t('lan.applyChecklist') }}</QButton>
                     <QButton size="sm" variant="secondary" :loading="acting" @click="assign(s._id)">{{ t('lan.assign') }}</QButton>
@@ -258,12 +262,23 @@ const setDecision = (impId: string, row: number, v: boolean | null) => { (decisi
               </ul>
             </QCard>
             <QCard>
-              <form class="p-lan-grid" novalidate @submit.prevent="addStation">
+              <form class="p-lan-grid k-fields" novalidate @submit.prevent="addStation">
                 <QSelect id="st-v" v-model="station.venueId" :label="t('lan.venue')" :placeholder="'—'" :options="venueOpts" :error="stErrs.venueId" />
                 <QSelect id="st-a" v-model="station.areaKey" :label="t('lan.area')" :placeholder="'—'" :options="stationAreaOpts" :error="stErrs.areaKey" />
                 <QTextField id="st-l" v-model="station.label" :label="t('lan.label')" ltr :max-length="40" :error="stErrs.label" />
                 <div><QButton type="submit" variant="green" icon="plus" :loading="acting">{{ t('lan.addStation') }}</QButton></div>
               </form>
+            </QCard>
+            <QCard v-if="called.length" padding="none">
+              <ul class="p-lan-rows">
+                <li v-for="m in called" :key="m.id">
+                  <span><bdi>{{ matchLabel(m) }}</bdi> — {{ t(`lan.cs.${m.callup}` as never) }}</span>
+                  <span class="k-row">
+                    <QButton v-if="m.callup === 'called'" size="sm" variant="secondary" :disabled="acting" @click="act(() => esp04.callUpState(m.id, 'at_station'))">{{ t('lan.cs.at_station') }}</QButton>
+                    <QButton v-if="m.callup !== 'ready'" size="sm" variant="green" :disabled="acting" @click="act(() => esp04.callUpState(m.id, 'ready'))">{{ t('lan.cs.ready') }}</QButton>
+                  </span>
+                </li>
+              </ul>
             </QCard>
             <div v-if="callable.length" class="k-row">
               <QButton v-for="m in callable" :key="m.id" size="sm" variant="secondary" icon="bell" @click="act(() => esp04.callUp(m.id), t('lan.called'))">{{ t('lan.callUp') }}: <bdi>{{ matchLabel(m) }}</bdi></QButton>
@@ -272,8 +287,8 @@ const setDecision = (impId: string, row: number, v: boolean | null) => { (decisi
 
           <div v-else-if="item.key === 'equipment'" class="k-stack">
             <QCard>
-              <div class="p-lan-grid">
-                <QTextField id="eq-to" v-model="eq.to" :label="t('lan.loanTo')" ltr :max-length="64" :error="eqErrs.to" />
+              <div class="p-lan-grid k-fields">
+                <PersonField id="eq-to" v-model="eq.to" :label="t('lan.loanTo')" :error="eqErrs.to" />
                 <QTextField id="eq-c" v-model="eq.condition" :label="t('lan.condition')" :max-length="200" :error="eqErrs.condition" />
               </div>
             </QCard>
@@ -290,7 +305,7 @@ const setDecision = (impId: string, row: number, v: boolean | null) => { (decisi
               </ul>
             </QCard>
             <QCard>
-              <form class="p-lan-grid" novalidate @submit.prevent="addEquipment">
+              <form class="p-lan-grid k-fields" novalidate @submit.prevent="addEquipment">
                 <QTextField id="eq-l" v-model="eq.label" :label="t('lan.label')" :max-length="80" :error="eqErrs.label" />
                 <QTextField id="eq-k" v-model="eq.kind" :label="t('mgmt.kind')" ltr :max-length="40" :error="eqErrs.kind" />
                 <QTextField id="eq-s" v-model="eq.serial" :label="t('lan.serial')" ltr :max-length="80" :error="eqErrs.serial" />
@@ -301,7 +316,7 @@ const setDecision = (impId: string, row: number, v: boolean | null) => { (decisi
             <QCard padding="none">
               <ul class="p-lan-rows">
                 <li v-for="p in personal" :key="p._id">
-                  <span><bdi>{{ p.item }}</bdi> — <code class="q-mono q-ltr">{{ p.principalId }}</code> <QStatusBadge :state="p.state" /></span>
+                  <span><bdi>{{ p.item }}</bdi> — <NameOf :id="p.principalId" /> <QStatusBadge :state="p.state" /></span>
                   <span v-if="p.state === 'pending'" class="k-row">
                     <QButton size="sm" variant="green" @click="act(() => esp04.decidePersonal(p._id, true, 'inspected'))">{{ t('evm.approve') }}</QButton>
                     <QButton size="sm" variant="danger" @click="act(() => esp04.decidePersonal(p._id, false, 'not allowed'))">{{ t('evm.reject') }}</QButton>
@@ -314,8 +329,8 @@ const setDecision = (impId: string, row: number, v: boolean | null) => { (decisi
 
           <div v-else-if="item.key === 'credentials'" class="k-stack">
             <QCard>
-              <form class="p-lan-grid" novalidate @submit.prevent="issue">
-                <QTextField id="cr-p" v-model="cred.principalId" :label="t('lan.principalId')" ltr :max-length="64" :error="credErrs.principalId" />
+              <form class="p-lan-grid k-fields" novalidate @submit.prevent="issue">
+                <PersonField id="cr-p" v-model="cred.principalId" :label="t('lan.principalId')" :error="credErrs.principalId" />
                 <QSelect id="cr-r" v-model="cred.role" :label="t('lan.roleLabel')" :options="CRED_ROLES" />
                 <div><QButton type="submit" variant="green" icon="ticket" :loading="acting">{{ t('lan.issue') }}</QButton></div>
               </form>
@@ -323,7 +338,7 @@ const setDecision = (impId: string, row: number, v: boolean | null) => { (decisi
             <QCard padding="none">
               <ul class="p-lan-rows">
                 <li v-for="c in credentials" :key="c.id">
-                  <span><code class="q-mono q-ltr">{{ c.principalId }}</code> — {{ t(`lan.role.${c.role}` as never) }} — <span class="p-lan-muted">{{ c.areas.join('، ') }}</span> <QStatusBadge :state="c.state" /></span>
+                  <span><NameOf :id="c.principalId" /> — {{ t(`lan.role.${c.role}` as never) }} — <span class="p-lan-muted">{{ c.areas.join('، ') }}</span> <QStatusBadge :state="c.state" /></span>
                   <QButton v-if="c.state === 'active'" size="sm" variant="danger" @click="act(() => esp04.revokeCredential(c.id))">{{ t('lan.revoke') }}</QButton>
                 </li>
                 <li v-if="!credentials.length" class="p-lan-muted">—</li>
@@ -335,7 +350,7 @@ const setDecision = (impId: string, row: number, v: boolean | null) => { (decisi
             <QAlert tone="warning">{{ t('lan.offlineHint') }}</QAlert>
             <QCard>
               <form class="k-stack" novalidate @submit.prevent="importCsv">
-                <div class="p-lan-grid">
+                <div class="p-lan-grid k-fields">
                   <QTextField id="of-p" v-model="offline.procedureNo" :label="t('lan.procedure')" ltr :error="offErrs.procedureNo" />
                   <QSelect id="of-k" v-model="offline.kind" :label="t('mgmt.kind')" :options="[{ value: 'result', label: t('lan.kindResult') }, { value: 'attendance', label: t('lan.kindAttendance') }]" />
                 </div>
@@ -345,7 +360,7 @@ const setDecision = (impId: string, row: number, v: boolean | null) => { (decisi
             </QCard>
             <QCard v-for="imp in imports" :key="imp._id">
               <div class="k-stack">
-                <p class="p-lan-p"><code class="q-mono q-ltr">{{ imp.procedureNo }}</code> — {{ imp.kind }} — <QStatusBadge :state="imp.state" /> <span class="p-lan-muted">{{ formatJalali(imp.createdAt) }}</span></p>
+                <p class="p-lan-p"><code class="q-mono q-ltr">{{ imp.procedureNo }}</code> — {{ t(imp.kind === 'attendance' ? 'lan.kindAttendance' : 'lan.kindResult') }} — <QStatusBadge :state="imp.state" /> <span class="p-lan-muted">{{ formatJalali(imp.createdAt) }}</span></p>
                 <ul class="p-lan-rows">
                   <li v-for="r in imp.rows" :key="r.row">
                     <QCheckbox v-if="r.status === 'pending'" :model-value="!!decisions[imp._id]?.[r.row]" :label="t('lan.applyRow', { n: fa(r.row) })" @update:model-value="(v) => setDecision(imp._id, r.row, v)" />
@@ -364,7 +379,7 @@ const setDecision = (impId: string, row: number, v: boolean | null) => { (decisi
 </template>
 
 <style scoped>
-.p-lan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--space-4); align-items: end; }
+.p-lan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--space-4); }
 .p-lan-rows { margin: 0; padding: 0; list-style: none; }
 .p-lan-rows > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--line); }
 .p-lan-p { margin: 0; }

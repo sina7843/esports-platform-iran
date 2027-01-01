@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
-import { QAlert, QBadge, QButton, QCard, QContainer, QDataState, QPageHeader, QSection, QSelect, QStatusBadge, QTextField, fa, num, useToast } from '@esp/ui';
+import { QAlert, QBadge, QButton, QCard, QConfirmDialog, QContainer, QDataState, QPageHeader, QSection, QSelect, QStatusBadge, QTextField, fa, num, useToast } from '@esp/ui';
 import type { ApiClientError } from '../api/client';
-import { esp05 as esp05Api } from '../api/esp05';
+import { esp05 as esp05Api, type RatingSystem } from '../api/esp05';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useLoad } from '../useLoad';
 import { clean, compact, contractErrors, textError } from '../validators';
 import { RatingSystemSchema } from '@esp/contracts';
+import GameSelect from '../components/GameSelect.vue';
+import NameOf from '../components/NameOf.vue';
 /**
  * RANK-001/002/005/006 rating systems: draft → publish (starts a resumable build) → owner approval by someone other
  * than the author. Also the review queue for declared achievements (AWD-004).
@@ -71,8 +73,27 @@ const errs = computed(() => {
 async function create() {
   tried.value = true;
   if (busy.value || Object.keys(errs.value).length) return;
-  await act(() => esp05.createSystem(body()));
+  const s = revising.value;
+  await act(() => (s ? esp05.reviseSystem(s.id, { params: body().params, eventWeights: { ...s.eventWeights, standard: f.weight } }) : esp05.createSystem(body())));
+  if (!failure.value) cancelRevise();
 }
+/** RANK-002/005: new parameters make a new version, drop the official approval and rebuild the table */
+const revising = ref<RatingSystem | null>(null);
+function revise(s: RatingSystem) {
+  const x = s.params as Record<string, unknown>;
+  Object.keys(rawNum).forEach((k) => delete rawNum[k as NumKey]);
+  Object.assign(f, { gameId: s.gameId, mode: s.mode, platform: s.platform ?? '', subject: s.subject, model: s.model, inactivityDays: s.inactivityDays, regionBasis: s.regionBasis, eligibility: s.eligibility, weight: s.eventWeights['standard'] ?? 1 });
+  if (s.model === 'glicko2') Object.assign(f, { initialRating: x['initialRating'], initialRd: x['initialRd'], vol: x['initialVolatility'], tau: x['tau'], periodDays: x['periodDays'] });
+  else Object.assign(f, { placement: (x['placementPoints'] as number[]).join(', '), kill: x['killPoints'], source: x['source'] });
+  revising.value = s;
+  tried.value = false;
+  document.getElementById('create')?.scrollIntoView?.({ behavior: 'smooth' });
+}
+function cancelRevise() {
+  revising.value = null;
+  tried.value = false;
+}
+const retiring = ref<RatingSystem | null>(null);
 const apRefErr = (id: string) => ((approveRef[id] ?? '').trim() ? textError(approveRef[id], 5, 300) : undefined);
 const { push } = useToast();
 watch(notice, (n) => { if (n) push({ tone: 'success', message: n, duration: 3000 }); });
@@ -96,7 +117,7 @@ const N = { initialRating: nf('initialRating'), initialRd: nf('initialRd'), vol:
             <QCard v-for="s in data.systems" :key="s.id">
               <div class="k-stack">
                 <div class="p-rsys-head">
-                  <strong class="q-ltr">{{ s.gameId }} · {{ s.mode }} · {{ s.model === 'glicko2' ? 'Glicko-2' : s.model }} (v{{ fa(s.version) }})</strong>
+                  <strong><NameOf :id="s.gameId" /> · {{ s.mode }} · {{ s.model === 'glicko2' ? 'Glicko-2' : s.model }} (v{{ fa(s.version) }})</strong>
                   <span class="k-row"><QBadge tone="neutral">{{ t(`rank.subject.${s.subject}` as never) }}</QBadge><QStatusBadge :state="s.state" /></span>
                 </div>
                 <p class="p-rsys-muted">
@@ -109,6 +130,8 @@ const N = { initialRating: nf('initialRating'), initialRd: nf('initialRd'), vol:
                     <QTextField :id="`ap-${s.id}`" v-model="approveRef[s.id]" :label="t('rsys.reference')" hide-label :placeholder="t('rsys.reference')" :error="apRefErr(s.id)" />
                     <QButton size="sm" variant="green" :disabled="busy || (approveRef[s.id] ?? '').trim().length < 5 || !!apRefErr(s.id)" @click="act(() => esp05.approveSystem(s.id, (approveRef[s.id] ?? '').trim()))">{{ t('rsys.approve') }}</QButton>
                   </template>
+                  <QButton v-if="s.state !== 'retired'" size="sm" variant="secondary" :disabled="busy" @click="revise(s)">{{ t('rsys.revise') }}</QButton>
+                  <QButton v-if="s.state === 'published'" size="sm" variant="danger" :disabled="busy" @click="retiring = s">{{ t('rsys.retire') }}</QButton>
                   <QButton size="sm" variant="ghost" @click="showBuilds(s.id)">{{ t('rsys.builds') }}</QButton>
                 </div>
                 <ul v-if="builds[s.id]" class="p-rsys-log">
@@ -119,15 +142,18 @@ const N = { initialRating: nf('initialRating'), initialRd: nf('initialRd'), vol:
           </div>
         </QSection>
 
-        <QSection id="create" small :title="t('rsys.create')" :description="t('rsys.createHint')">
+        <QSection id="create" small :title="revising ? t('rsys.reviseTitle') : t('rsys.create')" :description="revising ? t('rsys.reviseHint') : t('rsys.createHint')">
           <QCard>
             <form class="k-stack" novalidate @submit.prevent="create">
               <div class="p-rsys-form">
-                <QTextField id="rs-g" v-model="f.gameId" :label="t('rsys.game')" ltr :error="errs.gameId" />
-                <QTextField id="rs-m" v-model="f.mode" :label="t('rsys.mode')" ltr :error="errs.mode" />
-                <QTextField id="rs-p" v-model="f.platform" :label="t('rsys.platform')" ltr :error="errs.platform" />
-                <QSelect id="rs-s" v-model="f.subject" :label="t('rsys.subject')" :options="[{ value: 'player', label: t('rank.subject.player') }, { value: 'team', label: t('rank.subject.team') }]" />
-                <QSelect id="rs-mo" v-model="f.model" :label="t('rsys.model')" :options="[{ value: 'glicko2', label: 'Glicko-2' }, { value: 'lobby_points', label: t('rsys.lobbyPoints') }]" />
+                <p v-if="revising" class="p-rsys-muted"><strong><NameOf :id="revising.gameId" /> · {{ revising.mode }} (v{{ fa(revising.version) }})</strong></p>
+                <template v-else>
+                  <GameSelect id="rs-g" v-model="f.gameId" :label="t('rsys.game')" :error="errs.gameId" />
+                  <QTextField id="rs-m" v-model="f.mode" :label="t('rsys.mode')" ltr :error="errs.mode" />
+                  <QTextField id="rs-p" v-model="f.platform" :label="t('rsys.platform')" ltr :error="errs.platform" />
+                  <QSelect id="rs-s" v-model="f.subject" :label="t('rsys.subject')" :options="[{ value: 'player', label: t('rank.subject.player') }, { value: 'team', label: t('rank.subject.team') }]" />
+                  <QSelect id="rs-mo" v-model="f.model" :label="t('rsys.model')" :options="[{ value: 'glicko2', label: 'Glicko-2' }, { value: 'lobby_points', label: t('rsys.lobbyPoints') }]" />
+                </template>
                 <template v-if="f.model === 'glicko2'">
                   <QTextField id="rs-r" v-model="N.initialRating.value" :label="t('rsys.initialRating')" input-mode="numeric" ltr :error="errs.initialRating" />
                   <QTextField id="rs-rd" v-model="N.initialRd.value" label="RD" input-mode="numeric" ltr :error="errs.initialRd" />
@@ -140,12 +166,15 @@ const N = { initialRating: nf('initialRating'), initialRd: nf('initialRd'), vol:
                   <QTextField id="rs-k" v-model="N.kill.value" :label="t('rsys.killPoints')" input-mode="numeric" ltr :error="errs.kill" />
                   <QTextField id="rs-src" v-model="f.source" :label="t('rsys.source')" :error="errs.source" />
                 </template>
-                <QTextField id="rs-in" v-model="N.inactivityDays.value" :label="t('rsys.inactivity')" input-mode="numeric" ltr :error="errs.inactivityDays" />
+                <QTextField v-if="!revising" id="rs-in" v-model="N.inactivityDays.value" :label="t('rsys.inactivity')" input-mode="numeric" ltr :error="errs.inactivityDays" />
                 <QTextField id="rs-w" v-model="N.weight.value" :label="t('rsys.weight')" input-mode="decimal" ltr :error="errs.weight" />
-                <QTextField id="rs-rb" v-model="f.regionBasis" :label="t('rsys.regionBasis')" :error="errs.regionBasis" />
-                <QTextField id="rs-el" v-model="f.eligibility" :label="t('rank.eligibility')" :error="errs.eligibility" />
+                <QTextField v-if="!revising" id="rs-rb" v-model="f.regionBasis" :label="t('rsys.regionBasis')" :error="errs.regionBasis" />
+                <QTextField v-if="!revising" id="rs-el" v-model="f.eligibility" :label="t('rank.eligibility')" :error="errs.eligibility" />
               </div>
-              <div><QButton type="submit" variant="primary" :loading="busy">{{ t('rsys.save') }}</QButton></div>
+              <div class="k-row">
+                <QButton type="submit" variant="primary" :loading="busy">{{ revising ? t('rsys.revise') : t('rsys.save') }}</QButton>
+                <QButton v-if="revising" variant="ghost" @click="cancelRevise">{{ t('common.cancel') }}</QButton>
+              </div>
             </form>
           </QCard>
         </QSection>
@@ -155,7 +184,7 @@ const N = { initialRating: nf('initialRating'), initialRd: nf('initialRd'), vol:
             <p v-if="!data.queue.length" class="p-rsys-muted">{{ t('rsys.queueEmpty') }}</p>
             <ul v-else class="p-rsys-rows">
               <li v-for="d in data.queue" :key="d._id">
-                <span><bdi>{{ d.title }}</bdi> — <bdi>{{ d.eventName }}</bdi> (<bdi class="q-ltr">{{ d.owner.ref }}</bdi>)</span>
+                <span><bdi>{{ d.title }}</bdi> — <bdi>{{ d.eventName }}</bdi> (<NameOf :id="d.owner.ref" />)</span>
                 <span class="k-row">
                   <QButton size="sm" variant="green" :disabled="busy" @click="act(() => esp05.reviewDeclared(d._id, 'verified', null))">{{ t('rsys.verify') }}</QButton>
                   <QButton size="sm" variant="secondary" :disabled="busy" @click="act(() => esp05.reviewDeclared(d._id, 'rejected', null))">{{ t('rsys.reject') }}</QButton>
@@ -166,6 +195,10 @@ const N = { initialRating: nf('initialRating'), initialRd: nf('initialRd'), vol:
         </QSection>
       </template>
     </div>
+    <QConfirmDialog
+      :open="!!retiring" :require-reason="false" :title="t('rsys.retire')" :message="t('rsys.retireBody')" :confirm-label="t('rsys.retire')" :cancel-label="t('common.cancel')"
+      @close="retiring = null" @confirm="() => { const s = retiring; retiring = null; if (s) act(() => esp05.retireSystem(s.id)); }"
+    />
   </QContainer>
 </template>
 

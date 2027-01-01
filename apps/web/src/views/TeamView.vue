@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { TeamInviteSchema, TeamRoles } from '@esp/contracts';
 import {
-  QButton, QCard, QConfirmDialog, QContainer, QDataState, QIcon, QProfileHeader, QRosterList, QSection, QSelect, QStatTile, QTextField, fa, formatJalali, useToast,
+  QButton, QCard, QConfirmDialog, QContainer, QDataState, QIcon, QProfileHeader, QRosterList, QSection, QSelect, QStatTile, fa, formatJalali, useToast,
 } from '@esp/ui';
 import { request, type ApiClientError } from '../api/client';
 import { esp02, type TeamPage } from '../api/esp02';
@@ -11,9 +11,12 @@ import { esp05, type Honor } from '../api/esp05';
 import TeamManagePanel from '../components/TeamManagePanel.vue';
 import { toClientError } from '../errors';
 import { honorLabel, t, type MessageKey } from '../i18n';
+import { nameOf } from '../names';
 import { session } from '../session';
 import { useDataState } from '../useDataState';
 import { clean, contractErrors } from '../validators';
+import RatingRecord from '../components/RatingRecord.vue';
+import PersonField from '../components/PersonField.vue';
 
 /** TEAM-001/003/004/006/007: public team page; management actions are shown to members and enforced by the server. */
 const route = useRoute();
@@ -106,10 +109,10 @@ const kickable = (id: string | number | undefined) => {
 
 <template>
   <QContainer>
-    <QDataState v-if="ds.state.value !== 'content' || !team" v-bind="ds.props.value" @retry="load" />
+    <QDataState v-if="ds.state.value !== 'content' || !team" page v-bind="ds.props.value" @retry="load" />
     <div v-else class="k-stack p-team">
       <QProfileHeader
-        kind="team" :name="team.name" :handle="team.tag" :initial="Array.from(team.name)[0]" :cover-text="team.gameId" :heading-level="1"
+        kind="team" :name="team.name" :handle="team.tag" :initial="Array.from(team.name)[0]" :cover-text="nameOf(team.gameId)?.label" :heading-level="1"
         :badges="team.city ? [{ label: team.city, tone: 'neutral', icon: 'map-pin' }] : []" hide-career
         :following="session.me && !myRow ? following : undefined" :on-follow-change="session.me && !myRow ? onFollow : false"
       >
@@ -140,10 +143,11 @@ const kickable = (id: string | number | undefined) => {
             </ul>
           </QSection>
 
+          <RatingRecord kind="team" :subject-id="team.id" />
           <QSection v-if="canManage" id="invite" small :title="t('teams.invite')">
             <QCard>
-              <form class="p-team-form" novalidate @submit.prevent="invite">
-                <QTextField id="inv-p" v-model="invitee" :label="t('teams.invitePrincipal')" ltr :error="inviteErrs.principalId" />
+              <form class="p-team-form k-fields" novalidate @submit.prevent="invite">
+                <PersonField id="inv-p" v-model="invitee" :label="t('teams.invitePrincipal')" :error="inviteErrs.principalId" />
                 <QSelect id="inv-r" v-model="role" :label="t('teams.role')" :options="roleOptions(inviteRoles)" />
                 <QButton type="submit" variant="primary" icon="send" :loading="busy">{{ t('teams.invite') }}</QButton>
               </form>
@@ -195,7 +199,7 @@ const kickable = (id: string | number | undefined) => {
 .p-team-list li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-sunken); }
 .p-team-list li span { flex: 1; }
 .p-team-list .q-icon { color: var(--rank-gold); }
-.p-team-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-3); align-items: end; }
+.p-team-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-3); }
 .p-team-plain { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-sm); }
 .p-team-grid:has(> .p-team-side:empty) { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 960px) { .p-team-grid { grid-template-columns: minmax(0, 1fr); } .p-team-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .p-team-form { grid-template-columns: minmax(0, 1fr); } }

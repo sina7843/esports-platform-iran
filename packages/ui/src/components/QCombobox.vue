@@ -94,6 +94,7 @@ function onKeyDown(e: KeyboardEvent) {
 }
 function onInput(e: Event) {
   query.value = (e.target as HTMLInputElement).value;
+  if (!query.value && !p.multiple && !p.required && selected.value.length) set(null, null); // emptying an optional field clears the choice
   editing.value = true;
   open.value = true;
 }

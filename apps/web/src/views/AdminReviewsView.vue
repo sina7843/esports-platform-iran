@@ -9,6 +9,10 @@ import { toClientError } from '../errors';
 import { stateLabel, t } from '../i18n';
 import { useLoad } from '../useLoad';
 import { clean, compact, intError, textError, toInt } from '../validators';
+import GameSelect from '../components/GameSelect.vue';
+import NameOf from '../components/NameOf.vue';
+import PersonField from '../components/PersonField.vue';
+import ScopeSelect from '../components/ScopeSelect.vue';
 /** USR-010 (account reviews, never auto-merged) and ADM-002/004 (organizer application review) for staff. */
 const reviews = useLoad(() => esp02.accountReviews());
 const apps = useLoad(() => esp02.organizerApplications());
@@ -63,6 +67,21 @@ const badgeErrs = computed(() => (badgeTried.value ? compact({
   organizationId: badge.kind === 'identity' ? undefined : textError(badge.organizationId, 1, 64),
   position: badge.kind === 'identity' ? undefined : textError(badge.position, 1, 60),
 }) : {}));
+const badges = ref<Awaited<ReturnType<typeof esp02.playerBadges>>['items']>([]);
+const badgeWhy = ref('');
+async function loadBadges() {
+  badges.value = badge.principalId ? (await esp02.playerBadges(badge.principalId).catch(() => ({ items: [] }))).items : [];
+}
+watch(() => badge.principalId, () => void loadBadges());
+const dropBadge = (id: string) => esp02.revokeBadge(id, badgeWhy.value.trim());
+const org = reactive({ id: '', reason: '' });
+const orgTried = ref(false);
+const orgErrs = computed(() => (orgTried.value ? compact({ id: textError(org.id, 1, 64), reason: textError(org.reason, 5, 1000) }) : {}));
+async function revokeOrganizer() {
+  orgTried.value = true;
+  if (busy.value || Object.keys(orgErrs.value).length) return;
+  await staff(async () => { await esp02.revokeOrganizer(org.id, org.reason.trim()); Object.assign(org, { id: '', reason: '' }); orgTried.value = false; });
+}
 async function issueBadge() {
   badgeTried.value = true;
   if (busy.value || Object.keys(badgeErrs.value).length) return;
@@ -168,7 +187,7 @@ const LEVELS = ['basic', 'trusted', 'partner'].map((a) => ({ value: a, label: a 
             <QCard v-else padding="none">
               <ul class="p-rv-rows">
                 <li v-for="g in pendingIds.data.value!.items" :key="g.id">
-                  <span><code class="q-mono q-ltr">{{ g.principalId }}</code> · <bdi class="q-ltr">{{ g.gameId }} · {{ g.platform }}</bdi> · <code class="q-mono q-ltr">{{ g.value }}</code> <QStatusBadge :state="g.verification.state" /></span>
+                  <span><NameOf :id="g.principalId" /> · <NameOf :id="g.gameId" /> · <bdi>{{ g.platform }}</bdi> · <code class="q-mono q-ltr">{{ g.value }}</code> <QStatusBadge :state="g.verification.state" /></span>
                   <QButton v-if="g.verification.state !== 'disputed'" size="sm" variant="green" :disabled="busy" @click="verifyId(g.id)">{{ t('adm.verify') }}</QButton>
                 </li>
               </ul>
@@ -179,8 +198,8 @@ const LEVELS = ['basic', 'trusted', 'partner'].map((a) => ({ value: a, label: a 
             <QCard>
               <form class="k-stack" novalidate @submit.prevent="setLevel">
                 <h2 class="h4 p-rv-p">{{ t('adm.verifyLevel') }}</h2>
-                <QTextField id="vl-p" v-model="level.principalId" :label="t('adm.principal')" required ltr :error="levelErrs.principalId" />
-                <QTextField id="vl-g" v-model="level.gameId" :label="t('adm.gameId')" required ltr :error="levelErrs.gameId" />
+                <PersonField id="vl-p" v-model="level.principalId" :label="t('adm.principal')" required :error="levelErrs.principalId" />
+                <GameSelect id="vl-g" v-model="level.gameId" :label="t('adm.gameId')" required :error="levelErrs.gameId" />
                 <QTextField id="vl-v" v-model="level.value" :label="t('adm.value')" :error="levelErrs.value" />
                 <div><QButton type="submit" variant="green" :loading="busy">{{ t('mgmt.save') }}</QButton></div>
               </form>
@@ -189,13 +208,32 @@ const LEVELS = ['basic', 'trusted', 'partner'].map((a) => ({ value: a, label: a 
               <form class="k-stack" novalidate @submit.prevent="issueBadge">
                 <h2 class="h4 p-rv-p">{{ t('adm.badge') }}</h2>
                 <QSelect id="bd-k" v-model="badge.kind" :label="t('adm.badgeKind')" :options="[{ value: 'identity', label: t('badge.identity') }, { value: 'org_position', label: t('badge.org_position') }]" />
-                <QTextField id="bd-p" v-model="badge.principalId" :label="t('adm.principal')" required ltr :error="badgeErrs.principalId" />
+                <PersonField id="bd-p" v-model="badge.principalId" :label="t('adm.principal')" required :error="badgeErrs.principalId" />
                 <QTextField v-if="badge.kind === 'identity'" id="bd-r" v-model="badge.referenceText" :label="t('adm.reference')" required :error="badgeErrs.referenceText" />
                 <template v-else>
-                  <QTextField id="bd-o" v-model="badge.organizationId" :label="t('teams.orgId')" required ltr :error="badgeErrs.organizationId" />
+                  <ScopeSelect id="bd-o" type="organization" v-model="badge.organizationId" :label="t('teams.orgId')" required :error="badgeErrs.organizationId" />
                   <QTextField id="bd-pos" v-model="badge.position" :label="t('teams.role')" required :error="badgeErrs.position" />
                 </template>
                 <div><QButton type="submit" variant="green" icon="award" :loading="busy">{{ t('adm.badge') }}</QButton></div>
+              </form>
+              <div v-if="badges.length" class="k-stack p-rv-held">
+                <h3 class="h4 p-rv-p">{{ t('adm.heldBadges') }}</h3>
+                <QTextField id="bd-why" v-model="badgeWhy" :label="t('adm.reason')" :max-length="300" />
+                <ul class="p-rv-rows">
+                  <li v-for="b in badges" :key="b.id">
+                    <span>{{ t(`badge.${b.kind}` as never) }} · {{ formatJalali(b.issuedAt, 'date') }}<template v-if="b.revokedAt"> · {{ t('adm.badgeRevoked') }}</template></span>
+                    <QButton v-if="!b.revokedAt" size="sm" variant="danger" :disabled="busy || badgeWhy.trim().length < 3" @click="staff(() => dropBadge(b.id), loadBadges)">{{ t('adm.badgeRevoke') }}</QButton>
+                  </li>
+                </ul>
+              </div>
+            </QCard>
+            <QCard>
+              <form class="k-stack" novalidate @submit.prevent="revokeOrganizer">
+                <h2 class="h4 p-rv-p">{{ t('adm.orgRevoke') }}</h2>
+                <p class="p-rv-p">{{ t('adm.orgRevokeBody') }}</p>
+                <ScopeSelect id="or-o" v-model="org.id" type="organization" no-auto :label="t('teams.orgId')" required :error="orgErrs.id" />
+                <QTextField id="or-r" v-model="org.reason" :label="t('adm.reason')" :max-length="1000" required :error="orgErrs.reason" />
+                <div><QButton type="submit" variant="danger" :loading="busy">{{ t('adm.orgRevoke') }}</QButton></div>
               </form>
             </QCard>
           </div>
@@ -206,7 +244,7 @@ const LEVELS = ['basic', 'trusted', 'partner'].map((a) => ({ value: a, label: a 
               <ul class="p-rv-rows">
                 <li v-for="r in ratings.data.value!.items" :key="r.id">
                   <div class="k-stack p-rv-grow">
-                    <span><code class="q-mono q-ltr">{{ r.organizationId }} · {{ r.eventId }}</code> · <QBadge tone="neutral">{{ fa(r.score) }}</QBadge> <QStatusBadge :state="r.state" /></span>
+                    <span><NameOf :id="r.organizationId" /> · <NameOf :id="r.eventId" /> · <QBadge tone="neutral">{{ fa(r.score) }}</QBadge> <QStatusBadge :state="r.state" /></span>
                     <p class="p-rv-p"><bdi>{{ r.comment }}</bdi></p>
                   </div>
                   <span class="k-row">
@@ -223,7 +261,7 @@ const LEVELS = ['basic', 'trusted', 'partner'].map((a) => ({ value: a, label: a 
             <div v-else class="p-rv-cards">
               <QCard v-for="a in apps.data.value!.items" :key="a.id">
                 <div class="k-stack">
-                  <div class="p-rv-head"><code class="q-mono q-ltr">{{ a.organizationId }}</code><QBadge tone="neutral">{{ stateLabel(a.state) }}</QBadge></div>
+                  <div class="p-rv-head"><NameOf :id="a.organizationId" /><QBadge tone="neutral">{{ stateLabel(a.state) }}</QBadge></div>
                   <p class="p-rv-p"><bdi>{{ a.description }}</bdi></p>
                   <form v-if="!['approved', 'rejected'].includes(a.state)" class="k-stack" novalidate @submit.prevent="review(a.id, a.version)">
                     <QSelect :id="`a-${a.id}`" v-model="form(a.id).action" :label="t('org.action')" :options="ACTIONS" />

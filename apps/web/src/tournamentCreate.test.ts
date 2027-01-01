@@ -25,6 +25,7 @@ function backend(createResponse: () => Response) {
     calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (method === 'POST' && /\/api\/v1\/events$/.test(url)) return createResponse();
     if (url.includes('/organizations/org_a/events')) return json(200, { items: [{ id: 'evt_old', name: 'رویداد قبلی', state: 'draft', startsAt: null }] });
+    if (url.includes('/me/scopes')) return json(200, { items: [{ type: 'organization', id: 'org_a', label: 'سازمان الف', state: null, roles: ['organizer'] }] });
     return json(200, {});
   });
   return { calls, fetchMock };

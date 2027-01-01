@@ -4,6 +4,7 @@ import { createMemoryHistory } from 'vue-router';
 import FinanceView from './views/FinanceView.vue';
 import EventOpsView from './views/EventOpsView.vue';
 import LanOpsView from './views/LanOpsView.vue';
+import { pick } from './pick.testutil';
 import { createAppRouter } from './router';
 import { resetSession, setMe } from './session';
 import { setLocale } from './settings';
@@ -53,7 +54,7 @@ describe('finance forms', () => {
     expect(posts()).toHaveLength(0);
     expect(w.get('#rf-a').attributes('aria-invalid')).toBe('true');
     await w.get('#rf-a').setValue('5000');
-    await w.get('#rf-ap').setValue('apr_۱۲۳');
+    await pick(w, '#rf-ap', 'apr_123');
     const form = (w.get('#rf-p').element as HTMLInputElement).form!;
     form.dispatchEvent(new Event('submit', { cancelable: true }));
     form.dispatchEvent(new Event('submit', { cancelable: true }));
@@ -82,13 +83,13 @@ describe('finance forms', () => {
 
 describe('event ops bulk form', () => {
   const ops = { at: '2026-10-21T10:00:00.000Z', registrations: {}, checkins: {}, matches: {}, live: [], delayed: [], cases: 0, incidents: 0, tickets: 0, resources: { stations: {}, servers: [] }, alerts: [] };
-  it('needs at least one reference; refs are cleaned and de-duplicated', async () => {
+  it('needs at least one chosen registration and sends the chosen ones', async () => {
     stub(ops, { _id: 'blk1', kind: 'registration.approve', state: 'previewed', items: [] });
     const w = await at('/organizer/events/e1/ops', EventOpsView, 'organizer');
     await submit(w, '#bk-refs');
     expect(posts()).toHaveLength(0);
     expect(w.get('#bk-refs').attributes('aria-invalid')).toBe('true');
-    await w.get('#bk-refs').setValue('r۱, r1;  r2');
+    await pick(w, '#bk-refs', ['r1', 'r2']);
     await submit(w, '#bk-refs');
     expect(posts()).toHaveLength(1);
     expect(posts()[0]!.body).toMatchObject({ kind: 'registration.approve', eventId: 'e1', refs: ['r1', 'r2'] });

@@ -7,6 +7,8 @@ import { esp02, type Application, type CalendarEntry, type JoinRequest, type Rec
 import { toClientError } from '../errors';
 import { stateLabel, t, type MessageKey } from '../i18n';
 import { clean, cleanOrNull, compact, intError, textError, toInstant, toInt } from '../validators';
+import NameOf from './NameOf.vue';
+import PersonField from './PersonField.vue';
 
 /**
  * TEAM-004/005/007, REC-001/003/004/005 management for team staff. Every action is authorized by the server
@@ -152,7 +154,7 @@ const APP_ACTIONS = ['invite_tryout', 'start_review', 'accept', 'reject'] as con
             <QEmptyState v-if="!joins.length" compact icon="inbox" :title="t('mg.noJoins')" />
             <ul v-else class="p-mg-rows">
               <li v-for="j in joins" :key="j.id">
-                <span><code class="q-mono q-ltr">{{ j.principalId }}</code> — {{ t(`role.${j.role}` as MessageKey) }}<span v-if="j.message" class="p-mg-muted"> · <bdi>{{ j.message }}</bdi></span></span>
+                <span><NameOf :id="j.principalId" /> — {{ t(`role.${j.role}` as MessageKey) }}<span v-if="j.message" class="p-mg-muted"> · <bdi>{{ j.message }}</bdi></span></span>
                 <span class="k-row">
                   <QButton size="sm" variant="green" @click="act(() => call.joinRequestAction(j.id, 'accept'), t('mg.saved'), true)">{{ t('teams.accept') }}</QButton>
                   <QButton size="sm" variant="secondary" @click="act(() => call.joinRequestAction(j.id, 'decline'))">{{ t('teams.decline') }}</QButton>
@@ -168,7 +170,7 @@ const APP_ACTIONS = ['invite_tryout', 'start_review', 'accept', 'reject'] as con
                 <QButton size="sm" variant="ghost" icon="trash" @click="act(() => call.deleteCalendar(team.id, c.id))">{{ t('mgmt.delete') }}</QButton>
               </li>
             </ul>
-            <form class="p-mg-grid" novalidate @submit.prevent="submitCal">
+            <form class="p-mg-grid k-fields" novalidate @submit.prevent="submitCal">
               <QSelect id="c-kind" v-model="cal.kind" :label="t('mgmt.kind')" :options="CalendarKinds.map((k) => ({ value: k, label: k }))" />
               <QTextField id="c-title" v-model="cal.title" :label="t('mgmt.title')" :error="calErrs.title" />
               <QDateField id="c-start" v-model="cal.startsAt" :label="t('mgmt.startsAt')" with-time disable-past :error="calErrs.startsAt" />
@@ -179,7 +181,7 @@ const APP_ACTIONS = ['invite_tryout', 'start_review', 'accept', 'reject'] as con
 
           <div v-else-if="item.key === 'ads'" class="k-stack">
             <div v-for="a in ads" :key="a.id" class="k-stack p-mg-item">
-              <div class="p-mg-head"><span><code class="q-mono q-ltr">{{ a.kind }}</code> · <bdi>{{ a.description }}</bdi></span><QStatusBadge :state="a.state" /></div>
+              <div class="p-mg-head"><span><strong>{{ t(`role.${a.kind}` as never) }}</strong> · <bdi>{{ a.description }}</bdi></span><QStatusBadge :state="a.state" /></div>
               <div class="k-row">
                 <QButton size="sm" variant="secondary" icon="inbox" @click="loadApps(a.id)">{{ t('mgmt.applications') }}</QButton>
                 <QButton v-if="a.state === 'open'" size="sm" variant="danger" @click="act(() => call.closeAd(a.id))">{{ t('mgmt.close') }}</QButton>
@@ -196,7 +198,7 @@ const APP_ACTIONS = ['invite_tryout', 'start_review', 'accept', 'reject'] as con
             </div>
             <form class="k-stack p-mg-item" novalidate @submit.prevent="submitAd">
               <h3 class="p-mg-h3">{{ t('mgmt.newAd') }}</h3>
-              <div class="p-mg-grid">
+              <div class="p-mg-grid k-fields">
                 <QSelect id="ad-kind" v-model="ad.kind" :label="t('mgmt.kind')" :options="RecruitmentKinds.map((k) => ({ value: k, label: k }))" />
                 <QTextField id="ad-role" v-model="ad.role" :label="t('teams.role')" :error="adErrs.role" />
                 <QTextField id="ad-level" v-model="ad.level" :label="t('rec.filterLevel')" :error="adErrs.level" />
@@ -218,13 +220,13 @@ const APP_ACTIONS = ['invite_tryout', 'start_review', 'accept', 'reject'] as con
                 </template>
                 <QButton v-if="['open', 'proposed', 'accepted'].includes(s.state) && s.requester.id === team.id" size="sm" variant="ghost" @click="act(() => call.scrimAction(s.id, 'cancel'))">{{ t('mgmt.close') }}</QButton>
               </div>
-              <form v-if="s.state === 'accepted'" class="p-mg-grid" novalidate @submit.prevent="submitResult(s)">
+              <form v-if="s.state === 'accepted'" class="p-mg-grid k-fields" novalidate @submit.prevent="submitResult(s)">
                 <QTextField :id="`sm-${s.id}`" v-model="res(s.id).mine" :label="t('mgmt.myScore')" input-mode="numeric" ltr :error="resErrs(s.id).mine" />
                 <QTextField :id="`st-${s.id}`" v-model="res(s.id).theirs" :label="t('mgmt.theirScore')" input-mode="numeric" ltr :error="resErrs(s.id).theirs" />
                 <div><QButton type="submit" size="sm" variant="secondary" :loading="busy">{{ t('mgmt.result') }}</QButton></div>
               </form>
             </div>
-            <form class="p-mg-grid p-mg-item" novalidate @submit.prevent="submitScrim">
+            <form class="p-mg-grid k-fields p-mg-item" novalidate @submit.prevent="submitScrim">
               <QDateField id="s-start" v-model="scrim.windowStart" :label="t('mgmt.startsAt')" with-time disable-past :error="scrimErrs.windowStart" />
               <QDateField id="s-end" v-model="scrim.windowEnd" :label="t('mgmt.endsAt')" with-time disable-past :error="scrimErrs.windowEnd" />
               <QTextField id="s-level" v-model="scrim.level" :label="t('rec.filterLevel')" :error="scrimErrs.level" />
@@ -234,8 +236,8 @@ const APP_ACTIONS = ['invite_tryout', 'start_review', 'accept', 'reject'] as con
           </div>
 
           <form v-else class="k-stack" novalidate @submit.prevent="submitTransfer">
-            <div class="p-mg-grid">
-              <QTextField id="tr-to" v-model="transfer.to" :label="t('mgmt.transferTo')" ltr :error="trErrs.to" />
+            <div class="p-mg-grid k-fields">
+              <PersonField id="tr-to" v-model="transfer.to" :label="t('mgmt.transferTo')" :error="trErrs.to" />
               <QTextField id="tr-note" v-model="transfer.note" :label="t('mgmt.transferNote')" :error="trErrs.note" />
             </div>
             <div><QButton type="submit" variant="danger" icon="crown" :loading="busy">{{ t('mgmt.transfer') }}</QButton></div>
@@ -256,6 +258,6 @@ const APP_ACTIONS = ['invite_tryout', 'start_review', 'accept', 'reject'] as con
 .p-mg-rows { margin: 0; padding: 0; list-style: none; }
 .p-mg-rows > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-3); border-block-end: 1px solid var(--line); }
 .p-mg-bar { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-.p-mg-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: var(--space-3); align-items: end; }
+.p-mg-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: var(--space-3); }
 .p-mg-item { padding-block-start: var(--space-4); border-block-start: 1px solid var(--line); }
 </style>

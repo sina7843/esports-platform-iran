@@ -59,7 +59,7 @@ const notice = computed(() => incidents.value.map((i) => String(i['publicNotice'
 </script>
 
 <template>
-  <QDataState v-if="error || (loading && !data)" :state="error ? (error.code === 'NETWORK' ? 'offline' : 'error') : 'loading'" :request-id="error?.requestId ?? undefined" @retry="load" />
+  <QDataState v-if="error || (loading && !data)" page :state="error ? (error.code === 'NETWORK' ? 'offline' : 'error') : 'loading'" :request-id="error?.requestId ?? undefined" @retry="load" />
   <QHallBoard
     v-else-if="data" :event-name="eventName || t('hall.title')" :clock="formatJalali(data.serverTime, 'time')" :notice="notice"
     :live="data.live.map(toBoard)" :called="data.called.map(toBoard)" :upcoming="data.upcoming.map(toBoard)" :results="data.results.map(toBoard)"

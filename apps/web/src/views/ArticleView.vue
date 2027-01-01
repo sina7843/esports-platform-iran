@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { QAlert, QBadge, QBreadcrumb, QButton, QCard, QContainer, QDataState, QIcon, QSection, QTextField, formatJalali, isRtl, useToast } from '@esp/ui';
+import { QAlert, QBadge, QBreadcrumb, QButton, QCard, QContainer, QDataState, QIcon, QSection, QTextField, fa, formatJalali, isRtl, useToast } from '@esp/ui';
 import type { ApiClientError } from '../api/client';
 import { esp06 as esp06Api } from '../api/esp06';
 import { toClientError } from '../errors';
@@ -22,7 +22,8 @@ const slug = computed(() => String(route.params['slug']));
 const { data, loading, error, load } = useLoad(async () => {
   const [post, meta] = await Promise.all([esp06.article(slug.value), esp06.meta(slug.value)]);
   applyHead(meta);
-  return { post, comments: (await esp06.comments(post.id)).items };
+  const [comments, reactions] = await Promise.all([esp06.comments(post.id), esp06.reactions(post.id).catch(() => ({}) as Record<string, number>)]);
+  return { post, comments: comments.items, reactions };
 });
 const added: Element[] = [];
 function applyHead(m: { title: string; description: string; canonical: string; image: string; jsonLd: string }) {
@@ -47,7 +48,7 @@ function clearHead() {
   for (const el of added.splice(0)) el.remove();
 }
 onBeforeUnmount(clearHead);
-watch(slug, () => void load());
+watch(slug, () => { mine.value = null; void load(); });
 const text = ref('');
 const failure = ref<ApiClientError | null>(null);
 // client-side mirror of the comment contract (text 1–1000)
@@ -65,6 +66,23 @@ async function send() {
     text.value = '';
     tried.value = false;
     data.value.comments = (await esp06.comments(data.value.post.id)).items;
+  } catch (e) {
+    failure.value = toClientError(e);
+  } finally {
+    busy.value = false;
+  }
+}
+/** AUD-001: one reaction per person; the same one again takes it back. */
+const EMOJI = ['👍', '🔥', '👏', '😮', '😢'];
+// ponytail: the API only returns totals, so after a reload the first click on one's own reaction keeps it; return "mine" when that matters
+const mine = ref<string | null>(null);
+async function react(emoji: string) {
+  if (!data.value || busy.value) return;
+  busy.value = true;
+  const next = mine.value === emoji ? null : emoji;
+  try {
+    data.value.reactions = await esp06.react(data.value.post.id, next);
+    mine.value = next;
   } catch (e) {
     failure.value = toClientError(e);
   } finally {
@@ -94,7 +112,7 @@ async function report(id: string) {
 
 <template>
   <QContainer>
-    <QDataState v-if="ds.state.value !== 'content' || !data" v-bind="ds.props.value" @retry="load" />
+    <QDataState v-if="ds.state.value !== 'content' || !data" page v-bind="ds.props.value" @retry="load" />
     <article v-else class="p-article">
       <QBreadcrumb :items="[{ label: t('shell.home'), href: '/' }, { label: t('shell.news'), href: '/news' }, { label: data.post.title }]" />
       <header class="p-article-head">
@@ -122,6 +140,15 @@ async function report(id: string) {
         <cite>— <bdi>{{ data.post.quote.speaker }}</bdi></cite>
       </blockquote>
       <p v-if="data.post.link"><a :href="data.post.link.url" rel="noopener noreferrer nofollow" target="_blank" dir="auto">{{ data.post.link.label }} <QIcon name="external" :size="14" /></a></p>
+      <nav v-if="data.post.teams?.length || data.post.players?.length" class="p-article-about" :aria-label="t('ar.about')">
+        <span class="p-article-muted">{{ t('ar.about') }}</span>
+        <QButton v-for="x in data.post.teams" :key="x.id" variant="secondary" size="sm" icon="users" :href="`/teams/${encodeURIComponent(x.id)}`"><bdi>{{ x.name }}</bdi></QButton>
+        <QButton v-for="x in data.post.players" :key="x.id" variant="secondary" size="sm" icon="user" :href="`/players/${encodeURIComponent(x.nickname)}`"><bdi>{{ x.nickname }}</bdi></QButton>
+      </nav>
+      <div v-if="!data.post.withdrawal" class="p-article-about" role="group" :aria-label="t('ar.reactions')">
+        <QButton v-for="e in EMOJI" :key="e" size="sm" :variant="mine === e ? 'green' : 'secondary'" :aria-pressed="mine === e" :aria-label="`${t(`ar.re.${EMOJI.indexOf(e)}` as MessageKey)} (${fa(data.reactions[e] ?? 0)})`" :disabled="!session.me || busy" @click="react(e)">{{ e }} {{ fa(data.reactions[e] ?? 0) }}</QButton>
+        <span v-if="!session.me" class="p-article-muted">{{ t('ar.reactLogin') }}</span>
+      </div>
       <div class="p-article-actions">
         <QButton v-if="data.post.eventId" variant="secondary" icon="broadcast" :href="`/events/${data.post.eventId}/live`">{{ t('news.toLive') }}</QButton>
         <QButton variant="ghost" :icon="isRtl() ? 'arrow-right' : 'arrow-left'" href="/news">{{ t('shell.news') }}</QButton>
@@ -163,6 +190,7 @@ async function report(id: string) {
 .p-article-quote { margin: 0; padding: var(--space-4) var(--space-5); border-inline-start: 3px solid var(--green); background: var(--surface); border-radius: var(--radius-sm); }
 .p-article-quote p { margin: 0 0 var(--space-2); font-size: var(--text-lg); line-height: 32px; font-weight: 700; }
 .p-article-quote cite { font-style: normal; color: var(--ink-muted); font-size: var(--text-sm); }
+.p-article-about { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
 .p-article-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .p-article-comments { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-3); }
 .p-article-comments li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }

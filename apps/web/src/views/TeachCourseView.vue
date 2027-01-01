@@ -93,8 +93,8 @@ async function remove() {
 
 <template>
   <QContainer>
-    <QDataState v-if="!course" v-bind="ds.props.value" skeleton="rows" @retry="load" />
-    <QDataState v-else-if="!course.canManage" state="forbidden" />
+    <QDataState v-if="!course" page v-bind="ds.props.value" skeleton="rows" @retry="load" />
+    <QDataState v-else-if="!course.canManage" page state="forbidden" />
     <div v-else class="k-stack p-tc">
       <QPageHeader compact :title="course.title" :breadcrumb="[{ label: t('acad.teach'), href: '/teach' }, { label: course.title }]" :status="{ label: t(`acad.state.${course.state}`), tone: course.state === 'published' ? 'success' : 'neutral' }">
         <template #actions>

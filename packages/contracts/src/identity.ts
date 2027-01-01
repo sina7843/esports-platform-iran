@@ -176,6 +176,8 @@ export const AccountReviewStates = ['open', 'resolved_distinct', 'resolved_merge
 // ---- auth additions (USR-001/009/010, ADM-012)
 export const OtpCodeSchema = z.object({ code: z.string().min(4).max(8).transform(normalizeDigits) });
 export const PhoneChangeVerifySchema = z.object({ newPhone: IranMobileSchema, code: z.string().min(4).max(8).transform(normalizeDigits) });
+/** The owner's own contact points; never part of any public or staff projection. */
+export const AccountContactSchema = z.object({ phone: z.string().nullable(), email: z.string().nullable(), pendingEmail: z.string().nullable() });
 export const AccountDeleteSchema = z.object({ confirm: z.literal(true) });
 export const MfaStatusSchema = z.object({ enabled: z.boolean(), enabledAt: z.string().nullable(), sessionVerified: z.boolean(), requiredByRole: z.boolean(), enforced: z.boolean() });
 export const AccountExportSchema = z.object({ exportedAt: z.string(), data: z.record(z.string(), z.unknown()) });

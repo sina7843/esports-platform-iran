@@ -223,7 +223,7 @@ const slotKey = (m: ProjectedMatch) => m.slot?.key ?? '—';
 
 <template>
   <QContainer>
-    <QDataState v-if="ds.state.value !== 'content' || !snap || !feed" v-bind="ds.props.value" @retry="load" />
+    <QDataState v-if="ds.state.value !== 'content' || !snap || !feed" page v-bind="ds.props.value" @retry="load" />
     <div v-else class="k-stack p-live">
       <QPageHeader :title="snap.event.name" :status="eventStatus" :breadcrumb="[{ label: t('shell.events'), href: '/events' }, { label: snap.event.name, href: `/events/${encodeURIComponent(id)}` }, { label: t('live.title') }]" />
 

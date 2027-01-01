@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
-import { QAlert, QBadge, QButton, QCard, QCheckbox, QCode, QConfirmDialog, QContainer, QDataState, QPageHeader, QSection, QSelect, QStatusBadge, QTextField, fa, formatJalali, num, useToast } from '@esp/ui';
+import { QCombobox, QAlert, QBadge, QButton, QCard, QCheckbox, QCode, QConfirmDialog, QContainer, QDataState, QPageHeader, QSection, QSelect, QStatusBadge, QTextField, fa, formatJalali, num, useToast } from '@esp/ui';
 import type { ApiClientError } from '../api/client';
 import { esp07 as esp07Api } from '../api/esp07';
+import { esp02 } from '../api/esp02';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useLoad } from '../useLoad';
@@ -82,20 +83,22 @@ async function saveProvider() {
     pTried.value = false;
   }, [providers.load, allow.load, readiness.load]);
 }
-const c = reactive({ name: '', scopes: ['events:read', 'results:read'] as string[], eventIds: '', quota: 60 });
+const c = reactive({ name: '', scopes: ['events:read', 'results:read'] as string[], eventIds: [] as string[], quota: 60 });
+const events = useLoad(() => esp02.scopes());
+const eventOptions = computed(() => (events.data.value?.items ?? []).filter((s) => s.type === 'event').map((s) => ({ value: s.id, label: s.label })));
 const SCOPES = ['events:read', 'results:read', 'news:read', 'webhooks:manage'];
 // client-side mirror of POST /admin/partners (name 3–120, ≥1 scope, ≤100 events, quota 1–6000)
 const cTried = ref(false);
 const cErrs = computed(() => (cTried.value ? compact({
   name: textError(c.name, 3, 120), scopes: c.scopes.length ? undefined : t('fv.minItems', { n: num(1) }),
-  eventIds: words(c.eventIds).length > 100 ? t('fv.maxItems', { n: num(100) }) : undefined,
+  eventIds: c.eventIds.length > 100 ? t('fv.maxItems', { n: num(100) }) : undefined,
   quota: intError(c.quota, 1, 6000),
 }) : {}));
 async function createPartner() {
   cTried.value = true;
   if (busy.value || Object.keys(cErrs.value).length) return;
   await act(async () => {
-    const r = await esp07.createPartner({ name: c.name.trim(), scopes: c.scopes, eventIds: words(c.eventIds), quotaPerMinute: c.quota });
+    const r = await esp07.createPartner({ name: c.name.trim(), scopes: c.scopes, eventIds: c.eventIds, quotaPerMinute: c.quota });
     secret.value = { keyId: r.keyId, secret: r.secret };
     c.name = '';
     cTried.value = false;
@@ -208,7 +211,7 @@ const state = (l: { loading: { value: boolean }; error: { value: ApiClientError 
               <div class="p-int-grid">
                 <QTextField id="pt-n" v-model="c.name" :label="t('a7.int.name')" :error="cErrs.name" />
                 <QTextField id="pt-q" v-model="quota" :label="t('a7.int.quota')" input-mode="numeric" ltr :error="cErrs.quota" />
-                <QTextField id="pt-e" v-model="c.eventIds" :label="t('a7.int.eventIds')" :hint="t('a7.int.eventIdsHint')" ltr :error="cErrs.eventIds" />
+                <QCombobox id="pt-e" :model-value="c.eventIds" multiple :label="t('a7.int.eventIds')" :hint="t('a7.int.eventIdsHint')" :options="eventOptions" :placeholder="t('name.pick')" :empty-text="t('name.none')" :error="cErrs.eventIds" @update:model-value="(v) => (c.eventIds = Array.isArray(v) ? v : [])" />
               </div>
               <fieldset class="p-int-set">
                 <legend>{{ t('a7.int.scopes') }}</legend>

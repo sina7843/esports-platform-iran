@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { zonedWallTimeToUtc } from '@esp/contracts';
-import { QAlert, QButton, QCard, QContainer, QDataState, QDateField, QFacts, QIcon, QPageHeader, QSection, QSegmentedControl, QSelect, dec, fa, formatJalali, num, toman, type IconName } from '@esp/ui';
-import { api, type ApiClientError } from '../api/client';
+import { QAlert, QButton, QCard, QContainer, QDataState, QDateField, QFacts, QIcon, QPageHeader, QSection, QSegmentedControl, dec, fa, formatJalali, num, toman, type IconName } from '@esp/ui';
+import type { ApiClientError } from '../api/client';
 import { esp07 } from '../api/esp07';
 import { toClientError } from '../errors';
 import { t, type MessageKey } from '../i18n';
 import { can } from '../session';
 import { dateToIso } from '../validators';
+import ScopeSelect from '../components/ScopeSelect.vue';
 
 /**
  * Spec docs/redesign/03-specs/admin-reports.md — ADM-011 reports for a Tehran-time date range, open obligations always
@@ -71,16 +72,7 @@ const sections = computed(() => GROUPS.map((g) => ({
 })));
 const obligations = computed(() => report.value?.finance ?? null);
 
-// OPEN-QUESTION(admin-reports): admin listing of private/finished events is a backlog addition; the public list is used.
-const events = ref<{ value: string; label: string }[]>([]);
 const eventId = ref('');
-onMounted(async () => {
-  try {
-    events.value = (await api.events(undefined, 50)).items.map((e) => ({ value: e.id, label: e.name }));
-  } catch {
-    /* the export picker stays empty */
-  }
-});
 </script>
 
 <template>
@@ -123,7 +115,7 @@ onMounted(async () => {
           <div class="k-stack">
             <p class="p-admin-reports-note"><QIcon name="shield" :size="16" />{{ t('ar.exportNote') }}</p>
             <div class="p-admin-reports-export">
-              <QSelect v-model="eventId" :label="t('ar.event')" :placeholder="t('ar.chooseEvent')" required :options="events" />
+              <ScopeSelect id="ar-ev" v-model="eventId" type="event" no-auto :label="t('ar.event')" required />
               <QButton variant="secondary" icon="download" :disabled="!eventId" :href="eventId ? esp07.sponsorCsvUrl(eventId) : undefined" download>{{ t('a7.reports.download') }}</QButton>
             </div>
             <div>

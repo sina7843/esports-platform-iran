@@ -59,8 +59,12 @@ export class BroadcastService {
     for (const d of new Set([0, s.delaySeconds, r.delaySeconds])) await this.ct.realtime.publish({ channel: `live:${s.eventId}:d${d}`, type: 'streams.changed', audience, payload: { streamId: id, status: r.status } });
     return r;
   }
+  /** Checked with `can` first: whoever manages the broadcast may read it, and that must not leave a refusal in the audit log. */
+  private async mayRead(actor: string, eventId: string, requestId: string): Promise<void> {
+    if (!(await this.ct.acl.can(actor, 'broadcast.manage', this.scope(eventId)))) await this.ct.acl.require(actor, 'broadcast.read', this.scope(eventId), requestId);
+  }
   async streams(eventId: string, actor: string, requestId: string) {
-    await this.ct.acl.require(actor, 'broadcast.read', this.scope(eventId), requestId).catch(async () => this.ct.acl.require(actor, 'broadcast.manage', this.scope(eventId), requestId));
+    await this.mayRead(actor, eventId, requestId);
     return this.c.broadcastStreams.find({ eventId }).toArray();
   }
 
@@ -86,7 +90,7 @@ export class BroadcastService {
     if (a.grantId && !(await this.c.crewAssignments.findOne({ principalId: a.principalId, eventId: a.eventId, active: true }))) await this.ct.acl.revoke(a.grantId, { principalId: actor, requestId }, 'crew assignment ended').catch(() => undefined);
   }
   async crew(eventId: string, actor: string, requestId: string) {
-    await this.ct.acl.require(actor, 'broadcast.read', this.scope(eventId), requestId).catch(async () => this.ct.acl.require(actor, 'broadcast.manage', this.scope(eventId), requestId));
+    await this.mayRead(actor, eventId, requestId);
     return this.c.crewAssignments.find({ eventId, active: true }).toArray();
   }
 

@@ -6,11 +6,15 @@ import type { ApiClientError } from '../api/client';
 import { esp02 } from '../api/esp02';
 import { toClientError } from '../errors';
 import { t, type MessageKey } from '../i18n';
+import { labelOf } from '../names';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
 import { session } from '../session';
 import { TeamCreateSchema } from '@esp/contracts';
 import { clean, cleanOrNull, contractErrors } from '../validators';
+import GameSelect from '../components/GameSelect.vue';
+import NameOf from '../components/NameOf.vue';
+import ScopeSelect from '../components/ScopeSelect.vue';
 
 /** TEAM-001/002/003: my teams, team creation and pending invitations (membership starts only on acceptance). */
 const router = useRouter();
@@ -100,7 +104,7 @@ const pendingTransfers = computed(() => (transfers.data.value?.items ?? []).filt
         <QCard>
           <ul class="p-myteams-rows">
             <li v-for="i in pendingInvites" :key="i.id">
-              <span><RouterLink :to="`/teams/${i.teamId}`"><bdi class="q-ltr">{{ i.teamId }}</bdi></RouterLink> · {{ t(`role.${i.role}` as MessageKey) }}</span>
+              <span><NameOf :id="i.teamId" /> · {{ t(`role.${i.role}` as MessageKey) }}</span>
               <span class="p-myteams-muted">{{ formatJalali(i.expiresAt) }}</span>
               <span class="k-row">
                 <QButton size="sm" variant="primary" @click="decide(i.id, 'accept')">{{ t('teams.accept') }}</QButton>
@@ -119,7 +123,7 @@ const pendingTransfers = computed(() => (transfers.data.value?.items ?? []).filt
         <div v-else class="k-grid">
           <QTeamCard
             v-for="tm in teams.data.value.items" :key="tm.teamId" :name="tm.name" :tag="tm.tag" :initial="Array.from(tm.name)[0]"
-            :games="tm.gameId ? [tm.gameId] : undefined" :href="`/teams/${tm.teamId}`" :footer="t(`role.${tm.role}` as MessageKey)" :on-follow-change="false"
+            :games="tm.gameId ? [labelOf(tm.gameId)] : undefined" :href="`/teams/${tm.teamId}`" :footer="t(`role.${tm.role}` as MessageKey)" :on-follow-change="false"
           />
         </div>
       </QSection>
@@ -130,7 +134,7 @@ const pendingTransfers = computed(() => (transfers.data.value?.items ?? []).filt
             <p v-if="!pendingTransfers.length" class="p-myteams-muted">—</p>
             <ul v-else class="p-myteams-rows">
               <li v-for="tr in pendingTransfers" :key="tr.id">
-                <RouterLink :to="`/teams/${tr.targetId}`"><bdi class="q-ltr">{{ tr.targetId }}</bdi></RouterLink>
+                <NameOf :id="tr.targetId" />
                 <span class="p-myteams-muted">{{ t('mgmt.responsibilities', { r: tr.responsibilities.activeRegistrations, o: tr.responsibilities.openObligations }) }}</span>
                 <span v-if="session.me && tr.toPrincipalId === session.me.principal.id" class="k-row">
                   <QButton size="sm" variant="primary" @click="transferAct(tr.id, 'accept')">{{ t('mgmt.acceptTransfer') }}</QButton>
@@ -145,7 +149,7 @@ const pendingTransfers = computed(() => (transfers.data.value?.items ?? []).filt
             <p v-if="!applications.data.value?.items.length" class="p-myteams-muted">—</p>
             <ul v-else class="p-myteams-rows">
               <li v-for="a in applications.data.value.items" :key="a.id">
-                <bdi class="q-ltr">{{ a.adId }}</bdi><QStatusBadge :state="a.state" />
+                <NameOf v-if="a.teamId" :id="a.teamId" link /><QStatusBadge :state="a.state" />
                 <QButton v-if="!['accepted', 'rejected', 'withdrawn'].includes(a.state)" size="sm" variant="secondary" @click="withdraw(a.id)">{{ t('mgmt.withdraw') }}</QButton>
               </li>
             </ul>
@@ -158,8 +162,8 @@ const pendingTransfers = computed(() => (transfers.data.value?.items ?? []).filt
           <form class="p-myteams-form" novalidate @submit.prevent="create">
             <QTextField id="t-name" v-model="form.name" :label="t('teams.name')" required :error="errs.name" />
             <QTextField id="t-tag" v-model="form.tag" :label="t('teams.tag')" required ltr :max-length="6" :error="errs.tag" />
-            <QTextField id="t-game" v-model="form.gameId" :label="t('teams.gameId')" required ltr :error="errs.gameId" />
-            <QTextField id="t-org" v-model="form.organizationId" :label="t('teams.orgId')" ltr :error="errs.organizationId" />
+            <GameSelect id="t-game" v-model="form.gameId" :label="t('teams.gameId')" required :error="errs.gameId" />
+            <ScopeSelect id="t-org" type="organization" no-auto v-model="form.organizationId" :label="t('teams.orgId')" :error="errs.organizationId" />
             <QTextField id="t-city" v-model="form.city" :label="t('profile.city')" :error="errs.city" />
             <div class="p-myteams-span"><QButton type="submit" variant="primary" icon="plus" :loading="busy">{{ t('teams.create') }}</QButton></div>
           </form>

@@ -8,6 +8,9 @@ import { esp06 as esp06Api, type ProjectedMatch } from '../api/esp06';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { clean, cleanOrNull, compact, fileProblem, isHttpsUrl, textError, toInstant } from '../validators';
+import NameOf from '../components/NameOf.vue';
+import PersonField from '../components/PersonField.vue';
+import ScopeSelect from '../components/ScopeSelect.vue';
 /**
  * EDIT-001..007 newsroom: event schedule/data next to the editor, quick templates with engine-written result text,
  * mobile upload (original private, display variant public with rights and consent), draft → review → scheduled or
@@ -176,7 +179,7 @@ const schedule = (id: string, version: number) => guard(`sched-${id}`, vSchedule
       </QPageHeader>
       <QCard>
         <form class="p-nr-pick" novalidate @submit.prevent="(tried['ev'] = true) && !Object.keys(compact(vEvent())).length && loadAll()">
-          <QTextField id="nr-ev" v-model="eventId" :label="t('ref.eventId')" ltr :max-length="64" :error="shown('ev', vEvent).eventId" />
+          <ScopeSelect id="nr-ev" type="event" permission="news.draft" v-model="eventId" :label="t('ref.eventId')" :error="shown('ev', vEvent).eventId" />
           <QButton type="submit" variant="secondary">{{ t('ref.load') }}</QButton>
         </form>
       </QCard>
@@ -202,7 +205,7 @@ const schedule = (id: string, version: number) => guard(`sched-${id}`, vSchedule
           <QCard>
             <div class="k-stack">
               <h2 class="h4 p-nr-p">{{ t('nr.editor') }}</h2>
-              <div class="p-nr-grid">
+              <div class="p-nr-grid k-fields">
                 <QSelect id="ed-k" v-model="draft.kind" :label="t('nr.kind')" :options="KINDS" />
                 <QSelect id="ed-f" v-model="draft.format" :label="t('news.format')" :options="FORMATS" />
                 <QSelect id="ed-m" v-model="matchModel" :label="t('case.match')" :options="matchOpts" />
@@ -211,12 +214,12 @@ const schedule = (id: string, version: number) => guard(`sched-${id}`, vSchedule
               <QAlert v-if="draft.kind === 'result'" tone="info">{{ t('nr.resultHint') }}</QAlert>
               <QTextField v-else id="ed-t" v-model="draft.title" :label="t('nr.title')" :max-length="200" :error="shown('draft', vDraft).title" />
               <QTextField id="ed-b" v-model="draft.body" :label="t('nr.body')" :hint="t('nr.bodyHint')" multiline :rows="6" :max-length="20000" :error="shown('draft', vDraft).body" />
-              <div v-if="draft.kind === 'quote'" class="p-nr-grid">
+              <div v-if="draft.kind === 'quote'" class="p-nr-grid k-fields">
                 <QTextField id="ed-qt" v-model="draft.quoteText" :label="t('nr.quote')" :max-length="1000" :error="shown('draft', vDraft).quoteText" />
                 <QTextField id="ed-qs" v-model="draft.quoteSpeaker" :label="t('nr.speaker')" :max-length="120" :error="shown('draft', vDraft).quoteSpeaker" />
               </div>
               <QTextField v-if="draft.kind === 'link'" id="ed-l" v-model="draft.linkUrl" :label="t('nr.link')" type="url" ltr :max-length="500" :error="shown('draft', vDraft).linkUrl" />
-              <div class="p-nr-grid">
+              <div class="p-nr-grid k-fields">
                 <QTextField id="ed-c" v-model="draft.category" :label="t('news.category')" :max-length="40" :error="shown('draft', vDraft).category" />
                 <QTextField id="ed-tg" v-model="draft.tags" :label="t('nr.tags')" :error="shown('draft', vDraft).tags" />
                 <QTextField id="ed-sd" v-model="draft.seoDescription" :label="t('nr.seo')" :max-length="170" show-count :error="shown('draft', vDraft).seoDescription" />
@@ -260,7 +263,7 @@ const schedule = (id: string, version: number) => guard(`sched-${id}`, vSchedule
                   </div>
                   <template v-if="['draft', 'in_review'].includes(p.state)">
                     <QFileUpload :id="`mf-${p._id}`" :error="shown(`media-${p._id}`, vMedia(p._id)).file" :label="t('nr.media')" accept="image/jpeg,image/png,image/webp" :multiple="false" :files="mediaOf(p._id).file ? [{ name: mediaOf(p._id).file!.name, size: mediaOf(p._id).file!.size, scanState: 'pending' }] : []" @files="(fs) => (mediaOf(p._id).file = fs[0] ?? null)" />
-                    <div class="p-nr-grid">
+                    <div class="p-nr-grid k-fields">
                       <QTextField :id="`mc-${p._id}`" v-model="mediaOf(p._id).caption" :label="t('nr.caption')" :max-length="300" :error="shown(`media-${p._id}`, vMedia(p._id)).caption" />
                       <QTextField :id="`mr-${p._id}`" v-model="mediaOf(p._id).credit" :label="t('nr.credit')" :max-length="120" :error="shown(`media-${p._id}`, vMedia(p._id)).credit" />
                       <QSelect :id="`mt-${p._id}`" v-model="mediaOf(p._id).rights" :label="t('nr.rights')" :options="RIGHTS" />
@@ -288,7 +291,7 @@ const schedule = (id: string, version: number) => guard(`sched-${id}`, vSchedule
             <h2 class="h4 p-nr-p">{{ t('nr.assignments') }}</h2>
             <ul class="p-nr-rows">
               <li v-for="a in assignments" :key="a._id">
-                <span><code class="q-mono q-ltr">{{ a.principalId }}</code> — {{ t(`nr.role.${a.role}` as never) }} <QStatusBadge :state="a.state" /> <span v-if="a.note" class="p-nr-muted"><bdi>{{ a.note }}</bdi></span></span>
+                <span><NameOf :id="a.principalId" /> — {{ t(`nr.role.${a.role}` as never) }} <QStatusBadge :state="a.state" /> <span v-if="a.note" class="p-nr-muted"><bdi>{{ a.note }}</bdi></span></span>
                 <span v-if="a.state === 'active'" class="p-nr-sched">
                   <QTextField :id="`ht-${a._id}`" v-model="handOf(a._id).to" :label="t('nr.handTo')" ltr :max-length="64" :error="shown(`hand-${a._id}`, vHand(a._id)).to" />
                   <QTextField :id="`hn-${a._id}`" v-model="handOf(a._id).note" :label="t('nr.handNote')" :max-length="2000" :error="shown(`hand-${a._id}`, vHand(a._id)).note" />
@@ -296,8 +299,8 @@ const schedule = (id: string, version: number) => guard(`sched-${id}`, vSchedule
                 </span>
               </li>
             </ul>
-            <form class="p-nr-grid" novalidate @submit.prevent="guard('asg', vAssign, () => esp06.assign(eventId, { principalId: clean(asg.principalId), role: asg.role, matchId: cleanOrNull(asg.matchId), from: new Date().toISOString(), to: null, note: cleanOrNull(asg.note) }))">
-              <QTextField id="as-p" v-model="asg.principalId" :label="t('res.principal')" ltr :max-length="64" :error="shown('asg', vAssign).principalId" />
+            <form class="p-nr-grid k-fields" novalidate @submit.prevent="guard('asg', vAssign, () => esp06.assign(eventId, { principalId: clean(asg.principalId), role: asg.role, matchId: cleanOrNull(asg.matchId), from: new Date().toISOString(), to: null, note: cleanOrNull(asg.note) }))">
+              <PersonField id="as-p" v-model="asg.principalId" :label="t('res.principal')" :error="shown('asg', vAssign).principalId" />
               <QSelect id="as-r" v-model="asg.role" :label="t('res.roleLabel')" :options="ROLES" />
               <QTextField id="as-n" v-model="asg.note" :label="t('nr.note')" :max-length="1000" :error="shown('asg', vAssign).note" />
               <div><QButton type="submit" variant="green" icon="plus" :loading="busy">{{ t('res.appoint') }}</QButton></div>
@@ -330,7 +333,7 @@ const schedule = (id: string, version: number) => guard(`sched-${id}`, vSchedule
 .p-nr-pick > :first-child { flex: 1 1 240px; }
 .p-nr-layout { display: grid; grid-template-columns: var(--col-4) minmax(0, 1fr); gap: var(--grid-gutter); align-items: start; }
 @media (max-width: 960px) { .p-nr-layout { grid-template-columns: 1fr; } }
-.p-nr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: var(--space-3); align-items: end; }
+.p-nr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: var(--space-3); }
 .p-nr-sched { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: end; }
 .p-nr-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); }
 .p-nr-list { margin: 0; padding-inline-start: var(--space-5); display: grid; gap: var(--space-1); font-size: var(--text-caption); }

@@ -215,10 +215,10 @@ export const fa = {
 
   'org.access.title': 'مدیریت دسترسی',
   'org.access.scopeType': 'نوع حوزه',
-  'org.access.scopeId': 'شناسه‌ی حوزه',
+  'org.access.scopeId': 'مورد',
   'org.access.load': 'نمایش دسترسی‌ها',
   'org.access.create': 'افزودن دسترسی',
-  'org.access.principalId': 'شناسه‌ی کاربر',
+  'org.access.principalId': 'کاربر',
   'org.access.role': 'نقش',
   'org.access.expiresAt': 'انقضا (اختیاری، ISO-8601 با Z)',
   'org.access.expiresInvalid': 'زمان باید به‌صورت ISO-8601 UTC باشد، مثل 2026-12-31T00:00:00Z',

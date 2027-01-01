@@ -10,6 +10,8 @@ import { can, session } from '../session';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
 import { clean, cleanOrNull, compact, contractErrors, isHttpsUrl } from '../validators';
+import GameSelect from '../components/GameSelect.vue';
+import ScopeSelect from '../components/ScopeSelect.vue';
 
 /** Spec docs/redesign/03-specs/rules.md — RULE-003/006: published packages are public; drafts stay with their scope managers and rules officers. */
 const route = useRoute();
@@ -114,9 +116,9 @@ async function create() {
         <QCard>
           <form class="k-stack" novalidate @submit.prevent="create">
             <div class="p-rules-form">
-              <QTextField id="nr-game" v-model="n.gameId" :label="t('adm.gameId')" ltr :error="errs.gameId" />
-              <QSelect id="nr-kind" v-model="n.scopeKind" :label="t('adm.scopeKind')" :options="RulesScopeKinds.map((k) => ({ value: k, label: k }))" />
-              <QTextField id="nr-ref" v-model="n.scopeRef" :label="t('adm.scopeRef')" ltr :error="errs.scopeRef" />
+              <GameSelect id="nr-game" v-model="n.gameId" :label="t('adm.gameId')" :error="errs.gameId" />
+              <QSelect id="nr-kind" v-model="n.scopeKind" :label="t('adm.scopeKind')" :options="RulesScopeKinds.map((k) => ({ value: k, label: t(`rules.scope.${k}` as never) }))" />
+              <ScopeSelect v-if="n.scopeKind !== 'catalog'" id="nr-ref" :key="n.scopeKind" v-model="n.scopeRef" :type="n.scopeKind === 'event' ? 'event' : 'organization'" :label="t(n.scopeKind === 'event' ? 'ar.event' : 'evm.org')" required :error="errs.scopeRef" />
               <QTextField id="nr-title" v-model="n.title" :label="t('adm.title')" :error="errs.title" />
               <QTextField id="nr-ver" v-model="n.version" :label="t('rules.version')" ltr :error="errs.version" />
               <QTextField id="nr-src" v-model="n.sourceUrl" :label="t('adm.sourceUrl')" type="url" ltr :error="errs.sourceUrl" />

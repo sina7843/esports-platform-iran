@@ -46,10 +46,16 @@ export class ProfileService {
     return f && f.visibility === 'public' && !f.quarantined ? f.publicUrl : null;
   }
 
-  private async assertOwnPublicFile(principalId: string, fileId: string): Promise<void> {
+  /**
+   * The id of the public image to show. Players may only upload privately (USR-003): their own `profile_media` image gets a
+   * public variant without metadata (no camera or place data), as in EDIT-007.
+   */
+  private async ownPublicImage(principalId: string, fileId: string, requestId: string): Promise<string> {
     const f = await this.ct.files.get(fileId);
     if (!f || f.ownerPrincipalId !== principalId) throw new DomainError('VALIDATION_FAILED', 'file must be one of your own uploads');
+    if (f.visibility === 'private' && f.retentionClass === 'profile_media') return (await this.ct.files.deriveDisplay(fileId, { type: 'site', id: 'site' }, { principalId, requestId }))._id;
     if (f.visibility !== 'public' || f.quarantined || !f.mimeType.startsWith('image/')) throw new DomainError('VALIDATION_FAILED', 'avatar/cover must be a public, non-quarantined image');
+    return fileId;
   }
 
   /** Full own profile (USR-003). */
@@ -78,8 +84,7 @@ export class ProfileService {
     for (const k of ['realName', 'bio', 'province', 'city', 'links'] as const) if (input[k] !== undefined) set[k] = input[k];
     for (const [k, v] of [['avatarFileId', input.avatarFileId], ['coverFileId', input.coverFileId]] as const) {
       if (v === undefined) continue;
-      if (v !== null) await this.assertOwnPublicFile(principalId, v);
-      set[k] = v;
+      set[k] = v === null ? null : await this.ownPublicImage(principalId, v, requestId);
     }
     if (input.games) {
       const ids = input.games.map((g) => g.gameId);

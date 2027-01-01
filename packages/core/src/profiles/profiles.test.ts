@@ -38,6 +38,20 @@ beforeAll(async () => {
 afterAll(async () => t.drop());
 
 describe('profiles', () => {
+  it('turns a private profile picture into a public one without metadata, and only for its owner', async () => {
+    const me = await mkUser('picture'), other = await mkUser('picother');
+    await t.acl.grant({ principalId: me, role: 'player', scope: { type: 'site', id: 'site' }, expiresAt: null, reason: null }, { principalId: seedIds.admin, requestId: rid() });
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('0000000049454e44ae426082', 'hex')]);
+    const file = (owner: string, retentionClass: string) => t.files.upload({ data: png, originalName: 'me.png', declaredMime: 'image/png', visibility: 'private', scope: { type: 'site', id: 'site' }, retentionClass }, { principalId: owner, requestId: rid() });
+    const mine = await file(me, 'profile_media');
+    const saved = await upd(me, { avatarFileId: mine._id });
+    expect(saved.avatarUrl).toBeTruthy();
+    expect(saved.avatarFileId).not.toBe(mine._id); // the original stays private
+    await expect(upd(other, { avatarFileId: mine._id })).rejects.toThrow('your own uploads');
+    const evidence = await file(me, 'dispute_evidence');
+    await expect(upd(me, { avatarFileId: evidence._id })).rejects.toThrow('public');
+  });
+
   it('nickname is unique case-insensitively (service check and unique index)', async () => {
     const a = await mkUser('Alpha');
     const b = await mkUser('Beta');

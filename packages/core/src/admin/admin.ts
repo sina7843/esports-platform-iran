@@ -72,11 +72,12 @@ export class TicketService {
       const order = pay ? await this.c.orders.findOne({ _id: pay.orderId }, { projection: { payerPrincipalId: 1 } }) : null;
       if (order?.payerPrincipalId !== actor) throw new DomainError('FORBIDDEN', 'you can only link your own payment');
     }
+    const at = iso(); // one clock reading, so the SLA is exactly its hours after createdAt
     const priority = input.priority === 'urgent' ? 'high' : input.priority; // requesters cannot self-escalate to urgent
     const doc: SupportTicketDoc = {
       _id: newId('stk'), requesterId: actor, subject: clean(input.subject, 200), category: input.category, priority, state: 'open', assigneeId: null, links,
-      messages: [{ by: actor, at: iso(), text: clean(input.text, 4000), internal: false }], history: [{ at: iso(), by: actor, action: 'opened', note: null }],
-      slaDueAt: new Date(Date.now() + SLA_HOURS[priority] * 3600_000).toISOString(), createdAt: iso(), updatedAt: iso(), version: 0,
+      messages: [{ by: actor, at, text: clean(input.text, 4000), internal: false }], history: [{ at, by: actor, action: 'opened', note: null }],
+      slaDueAt: new Date(Date.parse(at) + SLA_HOURS[priority] * 3600_000).toISOString(), createdAt: at, updatedAt: at, version: 0,
     };
     await this.c.supportTickets.insertOne(doc);
     return doc;

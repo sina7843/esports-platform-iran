@@ -48,6 +48,10 @@ export function aclRoutes(app: FastifyInstance, container: Container): void {
     return { items: (await container.approvals.listForScope(scope)).map(approvalOut) };
   });
 
+  r.get('/me/approvals', { schema: { tags: ['approvals'], summary: 'Approvals of every scope I requested, may read or may decide', response: { 200: z.object({ items: z.array(ApprovalSchema.extend({ canDecide: z.boolean() })) }), 401: ErrorResponse } } }, async (req) => ({
+    items: (await container.approvals.inbox(req.requireAuth().principal._id)).map((a) => ({ ...approvalOut(a), canDecide: a.canDecide })),
+  }));
+
   r.post('/approvals', { schema: { tags: ['approvals'], body: ApprovalRequestSchema, response: { 201: ApprovalSchema, 401: ErrorResponse, 403: ErrorResponse } } }, async (req, reply) => {
     const ctx = req.requireAuth();
     const a = await container.approvals.request(req.body, { principalId: ctx.principal._id, requestId: req.id });

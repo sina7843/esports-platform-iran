@@ -136,7 +136,7 @@ const healthStatus = (s: string) => (['healthy', 'ok', 'configured', 'available'
             <div class="k-stack">
               <div class="p-aset-head"><code class="q-mono q-ltr p-aset-key">{{ k }}</code><span v-if="current(k)" class="p-aset-muted">v{{ fa(current(k)!.version) }} · {{ formatJalali(current(k)!.updatedAt) }}</span></div>
               <p class="p-aset-muted">{{ t('a7.settings.current') }}: <bdi class="q-ltr">{{ current(k) ? JSON.stringify(current(k)!.value) : t('a7.settings.default') }}</bdi></p>
-              <div class="p-aset-form">
+              <div class="p-aset-form k-fields">
                 <QTextField v-model="draft[k]" :label="t('a7.settings.newValue')" ltr :error="valueErr(k)" />
                 <QTextField v-model="why[k]" :label="t('a7.reason')" :error="whyErr(k)" />
                 <QButton size="sm" variant="secondary" :loading="busy" :disabled="saveBlocked(k)" @click="save(k)">{{ t('a7.save') }}</QButton>
@@ -171,7 +171,7 @@ const healthStatus = (s: string) => (['healthy', 'ok', 'configured', 'available'
 .p-aset-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-3); }
 .p-aset-key { font-weight: 800; }
 .p-aset-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
-.p-aset-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-3); align-items: end; }
+.p-aset-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-3); }
 .p-aset-more summary { cursor: pointer; min-block-size: 44px; display: flex; align-items: center; font-weight: 700; color: var(--green-text); }
 .p-aset-log { margin: 0; padding-inline-start: var(--space-5); font-size: var(--text-caption); color: var(--ink-muted); display: flex; flex-direction: column; gap: var(--space-1); }
 @media (max-width: 960px) { .p-aset-form { grid-template-columns: minmax(0, 1fr); } }

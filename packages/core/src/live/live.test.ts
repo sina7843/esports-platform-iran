@@ -226,3 +226,43 @@ describe('gap-free resume (LIVE-006, AC-15)', () => {
     expect((await t.realtime.poll(viewer, before, [`live:${fx.eventId}:latest`], 50)).events).toHaveLength(0);
   });
 });
+
+describe('article links to teams and players (EDIT-006)', () => {
+  const publish = async (editor: string, eventId: string, matchId: string, extra: Record<string, unknown> = {}) => {
+    const { post } = await news.create({ eventId, kind: 'text', format: 'article', title: 'match story', body: 'x', relations: { matchId }, ...extra }, editor, rid());
+    await news.publish(post._id, post.version, editor, rid());
+    return post;
+  };
+
+  it('a player match links its active players; a team match links only the teams, never the lineup', async () => {
+    const fx = await se4();
+    const editor = await person('linker');
+    await t.acl.grant({ principalId: editor, role: 'editor', scope: { type: 'event', id: fx.eventId }, expiresAt: null, reason: 'TEST ONLY' }, { principalId: 'system', requestId: rid() });
+    const [m1, m2] = await scheduled(fx.stageIds[0]!);
+    const [a, b] = m1!.principalIds!;
+    const now = new Date().toISOString();
+    for (const [id, nickname] of [[a!, `nick_${a}`], [b!, `nick_${b}`]] as const) await t.c.profiles.updateOne({ _id: id }, { $set: { nickname, nicknameLower: nickname.toLowerCase(), updatedAt: now } }, { upsert: true });
+    await t.c.principals.updateOne({ _id: b! }, { $set: { status: 'suspended' } });
+    const solo = await publish(editor, fx.eventId, m1!._id);
+    // a post that is not held back by the stream delay does not reveal who plays
+    const open = await publish(editor, fx.eventId, m1!._id, { spoiler: false });
+    expect(open.relations).toMatchObject({ teamIds: [], principalIds: [] });
+    // the same event with a team on each side of the other match
+    await t.c.participations.updateOne({ _id: m2!.participantIds![0]! }, { $set: { 'snapshot.teamId': seedIds.teamA } });
+    await t.c.participations.updateOne({ _id: m2!.participantIds![1]! }, { $set: { 'snapshot.teamId': seedIds.teamB } });
+    const manual = await publish(editor, fx.eventId, m2!._id);
+    await play(m2!);
+    const auto = (await t.c.newsPosts.findOne({ dedupeKey: `match.final:${m2!._id}` }))!;
+    expect(auto.relations.principalIds.length).toBeGreaterThan(0);
+
+    at(Date.now() + 120_000); // past the 60 s stream delay
+    const soloPage = await news.article(solo.slug);
+    expect(soloPage.teams).toEqual([]);
+    expect(soloPage.players).toEqual([{ id: a, nickname: `nick_${a}` }]);
+    for (const slug of [manual.slug, auto.slug]) {
+      const page = await news.article(slug);
+      expect(page.teams.map((x) => x.id).sort()).toEqual([seedIds.teamA, seedIds.teamB].sort());
+      expect(page.players).toEqual([]);
+    }
+  });
+});

@@ -138,3 +138,40 @@ test('registration → organizer review → draw and bracket → match room → 
   const inbox = await api<{ items: Array<{ title: string; category: string; readAt: string | null }>; unread: number }>(page, 'GET', '/me/notifications');
   expect(inbox.items.find((n) => n.title === notice)?.category).toBe('official');
 });
+
+test('a captain registers the team with a roster chosen on the public page', async ({ page }) => {
+  const stamp = Date.now();
+  await loginAs(page, 'organizer', '/organizer');
+  const ev = await api<{ id: string; version: number }>(page, 'POST', '/events', {
+    organizerOrgId: 'org_seed_a', name: `جام تیمی ${stamp % 100000}`, slug: `e2e-team-${stamp}`, startsAt: new Date(Date.now() + 5 * 86400_000).toISOString(),
+    cancellationTerms: 'TEST ONLY', disputeTerms: 'TEST ONLY',
+  });
+  const d = await api<{ id: string }>(page, 'POST', `/events/${ev.id}/disciplines`, {
+    name: 'تیمی', gameId: 'game_seed_synthetic', gameVersion: 'test', platform: 'pc', mode: '5v5', rulesPackageId,
+    participantKind: 'team', capacity: 4, feeRial: 0, registrationClosesAt: new Date(Date.now() + 2 * 86400_000).toISOString(), autoApprove: false,
+  });
+  await api(page, 'POST', `/disciplines/${d.id}/stages`, { name: 'حذفی', order: 1, format: 'single_elim', presence: 'online', dependsOnStageIds: [], links: [] });
+  await api(page, 'POST', `/events/${ev.id}/publish`);
+  await page.goto(`/organizer/events/${ev.id}`);
+  await page.getByRole('button', { name: 'باز کردن ثبت‌نام' }).click();
+  await expect(page.getByRole('button', { name: 'بستن ثبت‌نام' })).toBeVisible();
+  await signOut(page);
+
+  await loginAs(page, 'captain', '/account');
+  await page.goto(`/events/${ev.id}`);
+  await page.getByRole('button', { name: 'ثبت‌نام', exact: true }).click();
+  const form = page.locator('form.p-event-form');
+  await form.locator(`#rg-team-${d.id}`).selectOption('team_seed_a');
+  const captain = form.locator(`#rg-roster-${d.id}-usr_seed_captain`);
+  await expect(captain).toHaveValue('starter');
+  await form.getByText(/قوانین نسخهٔ .* را خوانده‌ام/).click();
+  // the rules need one starter: an empty roster is refused in the form
+  await captain.selectOption('');
+  await form.getByRole('button', { name: 'ثبت‌نام', exact: true }).click();
+  await expect(form.getByText('طبق قوانین، دست‌کم ۱ بازیکن اصلی لازم است.')).toBeVisible();
+  await captain.selectOption('starter');
+  await form.getByRole('button', { name: 'ثبت‌نام', exact: true }).click();
+  await expect(page.getByText(/کد پیگیری:/)).toBeVisible();
+  const mine = await api<{ items: Array<{ eventId: string; teamId: string; roster: Array<{ principalId: string; role: string }> }> }>(page, 'GET', '/me/registrations');
+  expect(mine.items.find((x) => x.eventId === ev.id)).toMatchObject({ teamId: 'team_seed_a', roster: [{ principalId: 'usr_seed_captain', role: 'starter' }] });
+});

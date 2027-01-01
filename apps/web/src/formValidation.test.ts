@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createMemoryHistory } from 'vue-router';
 import { ProfileUpdateSchema, GameIdentityCreateSchema } from '@esp/contracts';
 import { clean, cleanOrNull, contractErrors, fileProblem, isEmail, isHttpsUrl, isSlug, toInstant, toInt } from './validators';
@@ -67,13 +67,14 @@ const posts = (f: ReturnType<typeof vi.fn>) => f.mock.calls.filter((c) => (c[1] 
 afterEach(() => { vi.unstubAllGlobals(); resetSession(); document.body.innerHTML = ''; });
 
 describe('SupportView ticket form', () => {
+  const ticketForm = (w: VueWrapper) => w.findAll('form').find((f) => f.find('#st-s').exists())!;
   it('blocks a too-short subject/text with accessible inline errors and sends nothing', async () => {
     const fetchMock = vi.fn().mockResolvedValue(json(200, { items: [] }));
     vi.stubGlobal('fetch', fetchMock);
     const w = await at('/support', SupportView);
     await w.get('#st-s').setValue('ab');
     await w.get('#st-t').setValue('');
-    await w.findAll('form').at(-1)!.trigger('submit'); await flushPromises();
+    await ticketForm(w).trigger('submit'); await flushPromises();
     expect(posts(fetchMock)).toHaveLength(0);
     expect(w.get('#st-s').attributes('aria-invalid')).toBe('true');
     expect(w.get('#st-s').attributes('aria-describedby')).toContain('st-s-error');
@@ -90,7 +91,7 @@ describe('SupportView ticket form', () => {
     const w = await at('/support', SupportView);
     await w.get('#st-s').setValue('  مشکل پرداخت ');
     await w.get('#st-t').setValue('پرداخت انجام شد ولی ثبت نشد');
-    const form = w.findAll('form').at(-1)!;
+    const form = ticketForm(w);
     await form.trigger('submit'); await form.trigger('submit'); await flushPromises();
     expect(posts(fetchMock as never)).toHaveLength(1);
     release(); await flushPromises();

@@ -33,6 +33,8 @@ export interface QDataStateProps {
   skeleton?: ('cards' | 'rows') | undefined;
   minHeight?: (number | string) | undefined;
   icon?: (IconName) | undefined;
+  /** Nothing else is on the page: the title becomes the page heading (h1). */
+  page?: (boolean) | undefined;
   /** Listener presence (@retry) shows the retry button, as in the DS. */
   onRetry?: ((e: MouseEvent) => void) | undefined;
 }
@@ -78,6 +80,7 @@ const emptyAct = computed(() => isEmpty.value && !!(slots.emptyAction || p.empty
   <QEmptyState
     v-else
     :class="cls"
+    :page="page"
     :variant="conf.variant"
     :icon="icon || conf.icon"
     :tone="conf.tone"

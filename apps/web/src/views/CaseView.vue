@@ -8,6 +8,7 @@ import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useLoad } from '../useLoad';
 import { clean, compact, textError } from '../validators';
+import PersonField from '../components/PersonField.vue';
 /**
  * REF-002..006: one case page, two projections. Parties see the claim, deadlines, their own requests, the public
  * decision summary and can defend/answer/appeal; officials see evidence, reports and private reasoning and act on
@@ -84,7 +85,7 @@ const effectOptions = computed(() => [
 
 <template>
   <QContainer>
-    <QDataState v-if="!c" :state="error ? (error.code === 'FORBIDDEN' ? 'forbidden' : error.code === 'NOT_FOUND' ? 'empty' : 'error') : 'loading'" :request-id="error?.requestId ?? undefined" @retry="load" />
+    <QDataState v-if="!c" page :state="error ? (error.code === 'FORBIDDEN' ? 'forbidden' : error.code === 'NOT_FOUND' ? 'empty' : 'error') : 'loading'" :request-id="error?.requestId ?? undefined" @retry="load" />
     <div v-else class="k-stack p-case">
       <QCaseHeader
         :case-id="c._id" :title="t('case.title')" :state="c.state as never" :category="t(`case.cat.${c.category}` as never)" :eyebrow="t('case.lead')"
@@ -148,7 +149,7 @@ const effectOptions = computed(() => [
                 {{ t('case.appealAuthority') }}: <bdi class="q-ltr">{{ c.appealAuthority ?? '—' }}</bdi>
               </p>
               <form v-if="c.state === 'filed'" class="p-case-inline" novalidate @submit.prevent="submit('assign', vAssign, () => esp05.assignCase(id, clean(f.assignee)))">
-                <QTextField id="cs-as" v-model="f.assignee" :label="t('case.assignTo')" ltr :max-length="64" :error="shown('assign', vAssign).assignee" />
+                <PersonField id="cs-as" v-model="f.assignee" :label="t('case.assignTo')" :error="shown('assign', vAssign).assignee" />
                 <QButton type="submit" size="sm" variant="secondary" :loading="busy">{{ t('case.assign') }}</QButton>
               </form>
               <form v-if="['assigned', 'defense_received', 'under_review'].includes(c.state)" class="k-stack" novalidate @submit.prevent="submit('req', vReq, () => esp05.requestEvidence(id, f.reqTo.trim(), f.reqText.trim()))">

@@ -2,13 +2,16 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import {
-  QBadge, QBracket, QButton, QCard, QContainer, QDataState, QEmptyState, QFacts, QIcon, QMatchCard, QPageHeader, QStandingsTable, QTabs, STAGE_STATUS, statusBadge,
+  QBadge, QBracket, QButton, QCard, QContainer, QDataState, QEmptyState, QFacts, QIcon, QMatchCard, QPageHeader, QSelect, QStandingsTable, QTabs, STAGE_STATUS, statusBadge,
   dateTag, fa, formatJalali,
 } from '@esp/ui';
 import type { ApiClientError } from '../api/client';
+import { esp03 } from '../api/esp03';
 import { esp04, type BracketView, type DrawDoc, type PublicMatch, type SlotView, type StandingsView } from '../api/esp04';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
+import { session } from '../session';
+import { useAct } from '../useAct';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
 
@@ -110,6 +113,25 @@ const groups = computed(() => {
   }));
 });
 
+/* ---------- ladder challenge ---------- */
+const myEntry = ref<string | null>(null);
+watch([data, () => session.me], async () => {
+  const d = data.value;
+  myEntry.value = null;
+  if (!d || d.format !== 'ladder' || !session.me) return;
+  myEntry.value = (await esp03.myRegistrations().catch(() => null))?.items.find((r) => r.disciplineId === d.disciplineId && r.participationId)?.participationId ?? null;
+}, { immediate: true });
+const rival = ref('');
+const rivals = computed(() => {
+  const rows = standings.value?.rows ?? [];
+  const mine = rows.find((r) => r.id === myEntry.value);
+  return mine ? rows.filter((r) => r.rank < mine.rank).map((r) => ({ value: r.id, label: `${fa(r.rank)}. ${r.displayName}` })) : [];
+});
+const { busy, run } = useAct(loadTab);
+async function challenge() {
+  if (rival.value && myEntry.value && (await run(() => esp04.challenge(id.value, myEntry.value!, rival.value), t('sg.challenged')))) rival.value = '';
+}
+
 /* ---------- schedule ---------- */
 const dayKey = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
 const days = computed(() => {
@@ -131,7 +153,7 @@ const nameOf = (d: DrawDoc, pid: string) => d.input.find((x) => x.participationI
 
 <template>
   <QContainer>
-    <QDataState v-if="ds.state.value !== 'content' || !data" v-bind="ds.props.value" @retry="load" />
+    <QDataState v-if="ds.state.value !== 'content' || !data" page v-bind="ds.props.value" @retry="load" />
     <div v-else class="k-stack p-stage">
       <QPageHeader
         :breadcrumb="[{ label: t('sg.home'), href: '/' }, { label: t('sg.events'), href: '/events' }, { label: data.eventName, href: `/events/${encodeURIComponent(data.eventId)}` }, { label: data.name }]"
@@ -155,6 +177,12 @@ const nameOf = (d: DrawDoc, pid: string) => d.input.find((x) => x.participationI
           <QBracket v-else :sections="sections" :title="data.name" />
         </template>
         <template v-else-if="tab === 'standings'">
+          <QCard v-if="rivals.length">
+            <form class="p-stage-challenge" novalidate @submit.prevent="challenge">
+              <QSelect id="sg-ch" v-model="rival" :label="t('sg.challenge')" :hint="t('sg.challengeHint')" :options="rivals" :placeholder="t('name.pick')" />
+              <div><QButton type="submit" variant="green" icon="swords" :disabled="!rival" :loading="busy">{{ t('sg.challengeDo') }}</QButton></div>
+            </form>
+          </QCard>
           <p v-if="standings?.provisional" class="p-stage-meta"><QIcon name="clock" :size="16" />{{ t('sg.provisional') }}</p>
           <div :class="groups.length > 1 ? 'p-stage-groups' : ''">
             <QStandingsTable
@@ -164,6 +192,7 @@ const nameOf = (d: DrawDoc, pid: string) => d.input.find((x) => x.participationI
           </div>
         </template>
         <template v-else-if="tab === 'schedule'">
+          <!-- schedule -->
           <QEmptyState v-if="!days.length" compact icon="calendar" :title="t('sg.noMatches')" />
           <section v-for="d in days" :key="d.key" class="p-stage-day" :aria-labelledby="`sd-${d.key}`">
             <h3 :id="`sd-${d.key}`"><QIcon name="calendar" :size="18" />{{ weekday(d.at) }}<QBadge v-if="d.items.some((m) => m.estimated)" tone="warning">{{ t('sg.estimated') }}</QBadge></h3>
@@ -219,7 +248,7 @@ const nameOf = (d: DrawDoc, pid: string) => d.input.find((x) => x.participationI
 .p-stage { gap: var(--space-6); }
 .p-stage-panel { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
 .p-stage-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); font-size: var(--text-sm); color: var(--ink-muted); margin: 0; }
-.p-stage-meta a { color: var(--green-text); font-weight: 700; text-decoration: none; }
+.p-stage-meta a { display: inline-flex; align-items: center; gap: var(--space-1); min-block-size: 24px; color: var(--green-text); font-weight: 700; text-decoration: none; }
 .p-stage-meta a:hover { text-decoration: underline; }
 .p-stage-meta span { display: inline-flex; align-items: center; gap: var(--space-1); }
 .p-stage-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); }

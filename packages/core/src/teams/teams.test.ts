@@ -257,6 +257,17 @@ describe('public page and calendar', () => {
     expect(pub.honors).toEqual({ source: 'none_yet', items: [] });
   });
 
+  it('the staff roster shows current nicknames and keeps a member who blocked the captain', async () => {
+    const owner = await mk('u_own12');
+    const pl = await mk('u_pl12');
+    const tm = await newTeam(owner);
+    await join(tm._id, owner, pl, 'player');
+    await ct.c.profiles.updateOne({ _id: pl }, { $set: { nickname: 'renamed' } });
+    await ct.c.blocks.insertOne({ _id: 'blk_12', blockerId: pl, blockedId: owner, createdAt: new Date().toISOString() } as never);
+    expect((await svc.teamProfile(tm._id, owner)).currentMembers.map((m) => m.principalId)).toEqual([owner]);
+    expect((await svc.listMembers(owner, tm._id, rid())).map((m) => m.displayName)).toEqual(['nick_u_own12', 'renamed']);
+  });
+
   it('calendar: managers write, members read, outsiders denied', async () => {
     const owner = await mk('u_own11');
     const pl = await mk('u_pl11');

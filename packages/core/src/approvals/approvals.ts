@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
-import { DomainError, MatchOutcomeSchema, sensitiveActionApproverPermission, type Scope, type SensitiveAction } from '@esp/contracts';
+import { DomainError, MatchOutcomeSchema, sensitiveActionApproverPermission, type Permission, type Scope, type SensitiveAction } from '@esp/contracts';
 import type { Collections, ApprovalDoc } from '../db/collections.js';
 import { newId } from '../ids.js';
-import type { Acl } from '../acl/acl.js';
+import { Acl } from '../acl/acl.js';
 import type { AuditLog } from '../audit/audit.js';
 import type { OutboxWriter } from '../outbox/outbox.js';
 
@@ -103,5 +103,36 @@ export class Approvals {
 
   async listForScope(scope: Scope, limit = 50): Promise<ApprovalDoc[]> {
     return this.c.approvals.find({ 'scope.type': scope.type, 'scope.id': scope.id }).sort({ requestedAt: -1 }).limit(limit).toArray();
+  }
+
+  /**
+   * Approvals of every scope this person requested, may read or may decide; the ones still waiting come first.
+   * ponytail: looks at the 200 newest waiting and 200 newest past approvals of the platform; filter by scope in the query when that is not enough.
+   */
+  async inbox(principalId: string): Promise<Array<ApprovalDoc & { canDecide: boolean }>> {
+    const now = new Date().toISOString();
+    const open = { state: 'pending' as const, expiresAt: { $gt: now } };
+    const [grants, waiting, past] = await Promise.all([
+      this.acl.activeGrants(principalId),
+      this.c.approvals.find(open).sort({ requestedAt: -1 }).limit(200).toArray(),
+      this.c.approvals.find({ $nor: [open] }).sort({ requestedAt: -1 }).limit(200).toArray(),
+    ]);
+    const contexts = new Map<string, ReturnType<Acl['resourceContext']>>();
+    const allowed = async (scope: Scope, permission: Permission): Promise<boolean> => {
+      const k = `${scope.type}:${scope.id}`;
+      if (!contexts.has(k)) contexts.set(k, this.acl.resourceContext(scope));
+      // a scope that no longer exists reaches nobody
+      return contexts.get(k)!.then((ctx) => Acl.decide(grants, permission, ctx).allowed, () => false);
+    };
+    const out: Array<ApprovalDoc & { canDecide: boolean }> = [];
+    for (const a of [...waiting, ...past]) {
+      const own = a.requestedBy === principalId;
+      const mayDecide = !own && (await allowed(a.scope, sensitiveActionApproverPermission[a.action]));
+      if (own || mayDecide || (await allowed(a.scope, 'approval.read'))) {
+        const state = a.state === 'pending' && a.expiresAt <= now ? 'expired' : a.state;
+        out.push({ ...a, state, canDecide: mayDecide && state === 'pending' });
+      }
+    }
+    return out;
   }
 }

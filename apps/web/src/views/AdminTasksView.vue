@@ -8,8 +8,11 @@ import { esp07 as esp07Api } from '../api/esp07';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useDataState } from '../useDataState';
+import { labelOf } from '../names';
 import { useLoad } from '../useLoad';
 import { clean, cleanOrNull, compact, textError } from '../validators';
+import NameOf from '../components/NameOf.vue';
+import PersonField from '../components/PersonField.vue';
 
 /** ADM-007 tasks with owner, deadline, internal notes and shift handover; platform-wide or for one event (?event=ID). */
 const esp07: typeof esp07Api = esp07Api;
@@ -73,13 +76,13 @@ const prioTone = (p: string) => (p === 'urgent' ? 'danger' : p === 'high' ? 'war
 <template>
   <QContainer>
     <div class="k-stack p-tasks">
-      <QPageHeader compact :title="t('a7.tasks.title')" :description="eventId ? t('a7.tasks.leadEvent', { id: eventId }) : t('a7.tasks.lead')" :breadcrumb="[{ label: t('shell.platform_admin'), href: '/admin' }, { label: t('a7.tasks.title') }]" />
+      <QPageHeader compact :title="t('a7.tasks.title')" :description="eventId ? t('a7.tasks.leadEvent', { id: labelOf(eventId) }) : t('a7.tasks.lead')" :breadcrumb="[{ label: t('shell.platform_admin'), href: '/admin' }, { label: t('a7.tasks.title') }]" />
       <QAlert v-if="failure" tone="danger">{{ failure.message }}</QAlert>
       <QSection id="new" small :title="t('a7.tasks.new')">
         <QCard>
           <form class="p-tasks-form" novalidate @submit.prevent="create">
             <QTextField id="tk-t" v-model="f.title" :label="t('a7.tasks.name')" required :error="errs.title" />
-            <QTextField id="tk-o" v-model="f.ownerId" :label="t('a7.tasks.owner')" ltr :error="errs.ownerId" />
+            <PersonField id="tk-o" v-model="f.ownerId" :label="t('a7.tasks.owner')" :error="errs.ownerId" />
             <QDateField id="tk-d" v-model="f.dueAt" :label="t('a7.tasks.due')" with-time :error="errs.dueAt" />
             <QSelect id="tk-p" v-model="f.priority" :label="t('a7.priority')" :options="PRIOS.map((p) => ({ value: p, label: t(`a7.prio.${p}` as never) }))" />
             <div class="p-tasks-span"><QTextField id="tk-x" v-model="f.description" :label="t('a7.tasks.desc')" multiline :rows="2" :error="errs.description" /></div>
@@ -104,10 +107,10 @@ const prioTone = (p: string) => (p === 'urgent' ? 'danger' : p === 'high' ? 'war
               </span>
             </div>
             <p v-if="k.description" class="p-tasks-muted" dir="auto">{{ k.description }}</p>
-            <p class="p-tasks-muted">{{ t('a7.tasks.owner') }}: <bdi class="q-ltr">{{ k.ownerId ?? '—' }}</bdi></p>
+            <p class="p-tasks-muted">{{ t('a7.tasks.owner') }}: <NameOf :id="k.ownerId" /></p>
             <ul v-if="k.notes.length || k.handovers.length" class="p-tasks-log">
-              <li v-for="(n, i) in k.notes" :key="`n${i}`">{{ formatJalali(n.at) }} — <bdi class="q-ltr">{{ n.by }}</bdi>: <span dir="auto">{{ n.text }}</span></li>
-              <li v-for="(h, i) in k.handovers" :key="`h${i}`">{{ formatJalali(h.at) }} — {{ t('a7.tasks.handedOver') }} <bdi class="q-ltr">{{ h.from }}</bdi> → <bdi class="q-ltr">{{ h.to }}</bdi>: <span dir="auto">{{ h.note }}</span></li>
+              <li v-for="(n, i) in k.notes" :key="`n${i}`">{{ formatJalali(n.at) }} — <NameOf :id="n.by" />: <span dir="auto">{{ n.text }}</span></li>
+              <li v-for="(h, i) in k.handovers" :key="`h${i}`">{{ formatJalali(h.at) }} — {{ t('a7.tasks.handedOver') }} <NameOf :id="h.from" /> ← <NameOf :id="h.to" />: <span dir="auto">{{ h.note }}</span></li>
             </ul>
             <div class="k-row">
               <QButton v-for="s in STATES.filter((x) => x !== k.state)" :key="s" size="sm" variant="secondary" :disabled="busy" @click="act(() => esp07.updateTask(k._id, { state: s, expectedVersion: k.version }))">{{ t(`a7.tstate.${s}` as never) }}</QButton>
@@ -117,7 +120,7 @@ const prioTone = (p: string) => (p === 'urgent' ? 'danger' : p === 'high' ? 'war
               <QButton size="sm" variant="secondary" :disabled="busy || !(note[k._id] ?? '').trim() || !!noteErr(note[k._id])" @click="act(async () => { await esp07.updateTask(k._id, { note: (note[k._id] ?? '').trim(), expectedVersion: k.version }); note[k._id] = ''; })">{{ t('a7.tasks.addNote') }}</QButton>
             </div>
             <div class="p-tasks-inline p-tasks-inline--3">
-              <QTextField v-model="handTo(k._id).id" :label="t('a7.tasks.to')" hide-label :placeholder="t('a7.tasks.to')" ltr />
+              <PersonField :id="`hand-${k._id}`" v-model="handTo(k._id).id" :label="t('a7.tasks.to')" />
               <QTextField v-model="handTo(k._id).note" :label="t('a7.tasks.handNote')" hide-label :placeholder="t('a7.tasks.handNote')" :error="handErr(k._id)" />
               <QButton size="sm" variant="green" :disabled="busy || !handTo(k._id).id.trim() || handTo(k._id).note.trim().length < 5 || !!handErr(k._id)" @click="act(async () => { await esp07.handover(k._id, clean(handTo(k._id).id), handTo(k._id).note.trim()); to[k._id] = { id: '', note: '' }; })">{{ t('a7.tasks.handover') }}</QButton>
             </div>

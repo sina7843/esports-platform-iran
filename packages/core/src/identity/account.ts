@@ -137,5 +137,10 @@ export class AccountService {
       await this.ct.audit.append({ actorPrincipalId: actor, action: 'account.delete', target: { type: 'principal', id: principalId }, scope: SITE, outcome: 'success', requestId: ctx.requestId }, session);
       await this.ct.outbox.append({ type: 'identity.account.deleted', aggregate: { type: 'principal', id: principalId }, aggregateVersion: principal.version + 1, actor: { principalId: actor, kind: 'user' }, payload: {}, correlationId: ctx.requestId }, session);
     });
+    // the notice of `profile_media` promises that the picture leaves with the account
+    for (const f of await c.files.find({ ownerPrincipalId: principalId, retentionClass: 'profile_media', deletedAt: { $exists: false } }).toArray()) {
+      await this.ct.adapters.storage.delete(f.storageKey, f.visibility).catch(() => undefined);
+      await c.files.updateOne({ _id: f._id }, { $set: { deletedAt: now, publicUrl: null } });
+    }
   }
 }

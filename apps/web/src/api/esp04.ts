@@ -22,7 +22,7 @@ export interface PublicMatch {
 export interface RoomView {
   public: PublicMatch & { stage: { name: string; format: string; presence: string } | null; timeline: Array<{ at: string; type: string; text: string }>; serverTime: string };
   private: null | {
-    side: number; official: boolean; config: Obj & { vetoSequence: string[]; undecided: string[]; pauses: Obj; disconnect: Obj; bestOf: number };
+    side: number; official: boolean; config: Obj & { vetoSequence: string[]; undecided: string[]; pauses: Obj; disconnect: Obj; bestOf: number } | null; // null: the match was made before its rules were set
     ready: Array<{ side: number; at: string }>; countdownTo: string | null; referees: string[]; run: Obj | null; lobbyAvailable: boolean;
     calls: Array<{ _id: string; reason: string; state: string; createdAt: string }>;
     lineup?: Array<Array<{ principalId: string; displayName: string; present: boolean }> | null>;
@@ -117,6 +117,7 @@ export const esp04 = {
   disconnectStatus: (matchId: string) => request<{ open: boolean; side: number | null; deadline: string | null; expired: boolean; onExpiry: string | null; serverTime: string }>('GET', `/matches/${enc(matchId)}/run/disconnect`),
   decide: (matchId: string, decision: string, reason: string) => request<PublicMatch>('POST', `/matches/${enc(matchId)}/run/decision`, { body: { decision, reason } }),
   surrender: (matchId: string, reason: string) => request<PublicMatch>('POST', `/matches/${enc(matchId)}/run/surrender`, { body: { reason } }),
+  deviceSwap: (matchId: string, side: number, note: string) => request<Obj>('POST', `/matches/${enc(matchId)}/run/device-swap`, { body: { side, note } }),
   sanction: (matchId: string, b: Obj) => request<PublicMatch>('POST', `/matches/${enc(matchId)}/run/sanction`, { body: b }),
   timeline: (matchId: string, t?: string) => request<{ items: Array<{ seq: number; at: string; type: string; text?: string | null; publicText?: string | null; detail?: Obj }> }>('GET', `/matches/${enc(matchId)}/timeline`, { query: { t } }),
   submitResult: (matchId: string, outcome: Obj, evidenceFileIds: string[] = []) => request<PublicMatch>('POST', `/matches/${enc(matchId)}/results`, { body: { outcome, evidenceFileIds } }),
@@ -131,6 +132,9 @@ export const esp04 = {
   serverHealth: (id: string, health: string, enabled: boolean) => request<Obj>('PATCH', `/servers/${enc(id)}/health`, { body: { health, enabled } }),
   allocate: (matchId: string, serverId: string | null, reason: string) => request<Obj>('POST', `/matches/${enc(matchId)}/server`, { body: { serverId, reason } }),
   switchServer: (matchId: string, toServerId: string | null, reason: string) => request<Obj>('POST', `/matches/${enc(matchId)}/server/switch`, { body: { toServerId, reason } }),
+  releaseServer: (matchId: string, reason: string) => request<{ released: boolean }>('DELETE', `/matches/${enc(matchId)}/server`, { body: { reason } }),
+  rotateServer: (matchId: string) => request<void>('POST', `/matches/${enc(matchId)}/server/password`),
+  serverTemplate: (matchId: string) => request<Obj>('GET', `/matches/${enc(matchId)}/server/template`),
   integration: (gameId: string) => request<{ enabled: boolean; adapter: string; detail: string }>('GET', `/games/${enc(gameId)}/integration`),
   // LAN
   createVenue: (eventId: string, b: Obj) => request<Obj>('POST', `/events/${enc(eventId)}/venues`, { body: b }),
@@ -152,6 +156,7 @@ export const esp04 = {
   myQr: (eventId: string) => request<{ items: Array<{ credentialId: string; role: string; areas: string[]; qr: string }> }>('GET', `/events/${enc(eventId)}/my-qr`),
   admit: (eventId: string, qr: string, gate: string, area: string) => request<{ admitted: boolean; role: string; displayName: string | null; at: string }>('POST', `/events/${enc(eventId)}/admissions`, { body: { qr, gate, area } }),
   admitTicket: (eventId: string, code: string, gate: string, area: string) => request<{ admitted: boolean; at: string }>('POST', `/events/${enc(eventId)}/ticket-admissions`, { body: { code, gate, area } }),
+  callUpState: (matchId: string, state: 'at_station' | 'ready') => request<void>('POST', `/matches/${enc(matchId)}/callup/state`, { body: { state } }),
   callUp: (matchId: string) => request<Obj>('POST', `/matches/${enc(matchId)}/callup`),
   offlineImports: (eventId: string) => request<{ items: Array<{ _id: string; procedureNo: string; kind: string; state: string; createdAt: string; rows: Array<{ row: number; data: Record<string, string>; status: string; conflict: string | null }> }> }>('GET', `/events/${enc(eventId)}/offline-imports`),
   importOffline: (eventId: string, procedureNo: string, kind: string, file: File) => multipart<Obj>(`/events/${enc(eventId)}/offline-imports`, { procedureNo, kind, file }),

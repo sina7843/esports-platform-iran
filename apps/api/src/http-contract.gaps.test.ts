@@ -321,6 +321,34 @@ describe('ACL and approvals over HTTP', () => {
     expect(res.statusCode).toBe(204);
   });
 
+  it('a player cannot read the approvals of the platform', async () => {
+    const player = await cookieOf(seedIds.player);
+    expect((await app.inject({ url: '/api/v1/approvals?scopeType=site&scopeId=site', headers: { cookie: player } })).statusCode).toBe(403);
+  });
+
+  it('the approval inbox reaches every scope of the person, says what they may decide and hides the rest', async () => {
+    const [organizer, admin, fin, player] = await Promise.all([seedIds.organizer, seedIds.admin, seedIds.finance, seedIds.player].map(cookieOf));
+    const post = await app.inject({ method: 'POST', url: '/api/v1/approvals', headers: { cookie: organizer!, ...F }, payload: { action: 'event.cancel', scope: { type: 'event', id: seedIds.eventA }, reason: 'inbox test' } });
+    expect(post.statusCode).toBe(201);
+    const row = async (cookie: string) => (await app.inject({ url: '/api/v1/me/approvals', headers: { cookie } })).json().items.find((a: { id: string }) => a.id === post.json().id);
+    expect(await row(organizer!)).toMatchObject({ state: 'pending', canDecide: false }); // own request: visible, never self-decided
+    expect(await row(admin!)).toMatchObject({ canDecide: true }); // event scope, inherited from the site role
+    expect(await row(player!)).toBeUndefined();
+    expect((await row(fin!))?.canDecide ?? true).toBe(true);
+    expect((await app.inject('/api/v1/me/approvals')).statusCode).toBe(401);
+  });
+
+  it('names and scopes need a session, limit the ids and validate the permission', async () => {
+    const organizer = await cookieOf(seedIds.organizer);
+    expect((await app.inject(`/api/v1/directory/names?ids=${seedIds.orgA}`)).statusCode).toBe(401);
+    const get = (url: string) => app.inject({ url: `/api/v1${url}`, headers: { cookie: organizer } });
+    expect((await get(`/directory/names?ids=${seedIds.orgA},org_nope`)).json().items).toHaveLength(1);
+    expect((await get(`/directory/names?ids=${Array.from({ length: 51 }, (_, i) => `usr_${i}`).join(',')}`)).statusCode).toBe(400);
+    expect((await get('/directory/names?ids=')).statusCode).toBe(400);
+    expect((await get('/me/scopes?permission=event.manage')).json().items.some((s: { id: string }) => s.id === seedIds.orgA)).toBe(true);
+    expect((await get('/me/scopes?permission=fly')).statusCode).toBe(400);
+  });
+
   it('deciding an unknown approval is 404', async () => {
     const fin = await cookieOf(seedIds.finance);
     const res = await app.inject({ method: 'POST', url: '/api/v1/approvals/apr_missing/decision', headers: { cookie: fin, ...F }, payload: { decision: 'approve', reason: 'x', expectedVersion: 0 } });

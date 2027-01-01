@@ -9,6 +9,7 @@ import { errorText, toClientError } from '../errors';
 import { t } from '../i18n';
 import { setMe } from '../session';
 import { safeRedirect } from '../validators';
+import EmailSignIn from '../components/EmailSignIn.vue';
 
 /**
  * Spec docs/redesign/03-specs/login.md — USR-001: Iranian mobile + one-time code. Persian, Arabic-Indic and Latin digits
@@ -41,7 +42,7 @@ async function devSubmit() {
 
 const phone = ref('');
 const touched = ref(false);
-const step = ref<'phone' | 'code'>('phone');
+const step = ref<'phone' | 'code' | 'email'>('phone');
 const code = ref('');
 const busy = ref(false);
 const done = ref(false);
@@ -102,6 +103,11 @@ async function verify(value?: string) {
   }
 }
 
+async function emailDone() {
+  setMe(await api.me());
+  await router.replace(safeRedirect(route.query.redirect));
+}
+
 function changeNumber() {
   step.value = 'phone';
   codeError.value = null;
@@ -133,8 +139,8 @@ function onCode(v: string | undefined) {
           <div class="p-login-form">
             <div class="k-stack p-login-head">
               <div class="p-login-logo"><QLogo :size="44" alt="" /><QTricolor /></div>
-              <h1 class="p-login-h1">{{ step === 'phone' ? t('lg.h1Phone') : t('lg.h1Code') }}</h1>
-              <p class="p-login-sub">{{ step === 'phone' ? t('lg.subPhone') : t('lg.subCode') }}</p>
+              <h1 class="p-login-h1">{{ step === 'phone' ? t('lg.h1Phone') : step === 'email' ? t('lg.h1Email') : t('lg.h1Code') }}</h1>
+              <p class="p-login-sub">{{ step === 'phone' ? t('lg.subPhone') : step === 'email' ? t('lg.subEmail') : t('lg.subCode') }}</p>
             </div>
             <QAlert v-if="redirect" tone="info" icon="lock">{{ t('lg.redirect') }}</QAlert>
             <QAlert v-if="serviceDown" tone="danger" :title="t('lg.downTitle')">
@@ -153,7 +159,10 @@ function onCode(v: string | undefined) {
               <p class="p-login-terms">
                 {{ t('lg.terms1') }}<RouterLink to="/legal/terms">{{ t('lg.terms') }}</RouterLink>{{ t('lg.and') }}<RouterLink to="/legal/privacy">{{ t('lg.privacy') }}</RouterLink>{{ t('lg.terms2') }}
               </p>
+              <div><QButton variant="ghost" size="sm" icon="lock" @click="step = 'email'; sendError = null">{{ t('lg.withEmail') }}</QButton></div>
             </form>
+
+            <EmailSignIn v-else-if="step === 'email'" @done="emailDone" @back="step = 'phone'" />
 
             <QAlert v-else-if="done" tone="success" :title="t('lg.welcome')">{{ redirect ? t('lg.back') : t('lg.toAccount') }}</QAlert>
 

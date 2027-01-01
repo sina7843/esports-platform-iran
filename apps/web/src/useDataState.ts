@@ -28,9 +28,9 @@ export function useDataState(src: {
   });
   const props = computed(() => {
     const e = src.error.value;
-    const p: { state: DataStateKind; requestId?: string; detail?: string } = { state: state.value };
+    const p: { state: DataStateKind; requestId?: string; message?: string; detail?: string } = { state: state.value };
     if (state.value === 'error' && e) {
-      p.detail = errorText(e.code);
+      p[e.code === 'NOT_FOUND' ? 'message' : 'detail'] = errorText(e.code);
       if (e.requestId) p.requestId = e.requestId;
     }
     return p;

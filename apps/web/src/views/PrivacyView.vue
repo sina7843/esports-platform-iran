@@ -114,7 +114,7 @@ function requestDeletion() {
             <p v-else class="p-priv-muted">{{ t('a7.me.noMarketingText') }}</p>
             <ul v-if="consents.data.value?.items.length" class="p-priv-rows">
               <li v-for="c in consents.data.value.items" :key="c._id">
-                <bdi class="q-ltr">{{ c.kind }} v{{ c.version }}</bdi>
+                <span>{{ t(`a7.legal.${c.kind}` as never) }} · {{ t('a7.legal.version', { v: fa(c.version) }) }}</span>
                 <span class="p-priv-muted">{{ formatJalali(c.acceptedAt) }}<template v-if="c.withdrawnAt"> · {{ t('a7.me.withdrawn') }} {{ formatJalali(c.withdrawnAt) }}</template></span>
               </li>
             </ul>
