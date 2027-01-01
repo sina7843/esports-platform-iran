@@ -9,7 +9,12 @@ COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json ./
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/ui/package.json packages/ui/
 COPY apps/web/package.json apps/web/
-RUN pnpm install --frozen-lockfile --filter @esp/web...
+# vite needs a native binding that is an optional package: when its download fails, pnpm skips it and still exits 0.
+# Loading vite here retries an incomplete install, and fails this step rather than leaving it in the build cache.
+RUN for attempt in 1 2 3; do \
+      pnpm_config_fetch_timeout=300000 pnpm install --frozen-lockfile --filter @esp/web... \
+        && (cd apps/web && node -e "import('vite')") && exit 0; \
+    done; exit 1
 COPY packages/contracts packages/contracts
 COPY packages/ui packages/ui
 COPY apps/web apps/web
