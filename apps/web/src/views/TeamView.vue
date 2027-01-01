@@ -187,8 +187,8 @@ const kickable = (id: string | number | undefined) => {
 <style scoped>
 .p-team { gap: var(--space-6); }
 .p-team-h { margin: 0; }
-.p-team-desc { margin: 0; color: var(--ink-muted); font-size: 15px; line-height: 28px; white-space: pre-line; }
-.p-team-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+.p-team-desc { margin: 0; color: var(--ink-muted); font-size: var(--text-md); line-height: 28px; white-space: pre-line; }
+.p-team-grid { display: grid; grid-template-columns: var(--col-8) minmax(0, 1fr); gap: var(--grid-gutter); align-items: start; }
 .p-team-main, .p-team-side { display: flex; flex-direction: column; gap: var(--space-7); min-width: 0; }
 .p-team-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
 .p-team-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-2); }
@@ -196,6 +196,7 @@ const kickable = (id: string | number | undefined) => {
 .p-team-list li span { flex: 1; }
 .p-team-list .q-icon { color: var(--rank-gold); }
 .p-team-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-3); align-items: end; }
-.p-team-plain { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); font-size: 14px; }
+.p-team-plain { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-sm); }
+.p-team-grid:has(> .p-team-side:empty) { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 960px) { .p-team-grid { grid-template-columns: minmax(0, 1fr); } .p-team-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .p-team-form { grid-template-columns: minmax(0, 1fr); } }
 </style>

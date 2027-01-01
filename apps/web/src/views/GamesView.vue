@@ -65,6 +65,7 @@ async function create() {
       <QDataState v-if="ds.state.value !== 'content'" v-bind="ds.props.value" skeleton="cards" icon="gamepad" :empty-title="t('gm.empty')" @retry="games.load" />
       <QEmptyState v-else-if="!shown.length" compact icon="search" :title="t('gm.noMatch')" />
       <div v-else class="k-grid">
+        <h2 class="q-sr">{{ t('games.title') }}</h2>
         <QGameCard v-for="x in shown" :key="x.id" :title="x.title" :publisher="x.publisher" :state="x.state as never" :href="`/games/${encodeURIComponent(x.id)}`" />
       </div>
 

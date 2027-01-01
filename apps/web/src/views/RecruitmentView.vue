@@ -142,6 +142,7 @@ const scrimState = (s: Scrim) => (proposed.value.has(s.id) ? { tone: 'success' a
         <template v-else-if="tab === 'ads'">
           <QEmptyState v-if="!adList.length" compact icon="flag" :title="t('rc.noAds')" />
           <div v-else class="p-recruitment-grid">
+            <h2 class="q-sr">{{ tabs[0]!.label }}</h2>
             <QRecruitmentCard
               v-for="a in adList" :key="a.id" :team="{ name: a.team.name, initial: Array.from(a.team.name)[0], logoSrc: a.team.logoUrl ?? undefined, href: `/teams/${encodeURIComponent(a.team.id)}` }"
               :game="a.gameId" :kind="a.kind as never" :role="a.role ?? undefined" :level="a.level ?? undefined" :city="a.city ?? undefined" :activity-hours="a.activityHours ?? undefined"
@@ -222,26 +223,26 @@ const scrimState = (s: Scrim) => (proposed.value.has(s.id) ? { tone: 'success' a
 .p-recruitment-tight { gap: 0; }
 .p-recruitment-grid { display: grid; gap: var(--space-5); grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); align-items: stretch; }
 .p-recruitment-panel { display: flex; flex-direction: column; gap: var(--space-5); }
-.p-recruitment-note { display: inline-flex; align-items: center; gap: var(--space-2); margin: 0; font-size: 14px; color: var(--ink-muted); }
+.p-recruitment-note { display: inline-flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-sm); color: var(--ink-muted); }
 .p-recruitment-note .q-icon { color: var(--green-text); }
 .p-recruitment-lft { display: flex; flex-direction: column; gap: var(--space-3); block-size: 100%; }
 .p-recruitment-lft__head { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-.p-recruitment-lft__name { font-weight: 900; font-size: 16px; color: var(--ink); text-decoration: none; }
+.p-recruitment-lft__name { font-weight: 900; font-size: var(--text-md); color: var(--ink); text-decoration: none; }
 .p-recruitment-lft__name:hover { color: var(--green-text); }
-.p-recruitment-sub { color: var(--ink-subtle); font-size: 13px; }
+.p-recruitment-sub { color: var(--ink-subtle); font-size: var(--text-caption); }
 .p-recruitment-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.p-recruitment-chip { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 28px; padding-inline: var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); font-size: 12px; font-weight: 800; }
-.p-recruitment-chip span { color: var(--ink-muted); font-weight: 600; }
-.p-recruitment-resume { margin: 0; color: var(--ink-muted); font-size: 14px; line-height: 24px; overflow-wrap: anywhere; flex: 1; }
+.p-recruitment-chip { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 28px; padding-inline: var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); font-size: var(--text-micro); font-weight: 800; }
+.p-recruitment-chip span { color: var(--ink-muted); font-weight: 700; }
+.p-recruitment-resume { margin: 0; color: var(--ink-muted); font-size: var(--text-sm); line-height: 24px; overflow-wrap: anywhere; flex: 1; }
 .p-recruitment-scrims { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
 .p-recruitment-scrim { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.4fr) auto; gap: var(--space-4); align-items: center; padding: var(--space-4) var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
 .p-recruitment-scrim__team { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-.p-recruitment-scrim__when { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; font-size: 14px; }
+.p-recruitment-scrim__when { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; font-size: var(--text-sm); }
 .p-recruitment-time { font-weight: 800; color: var(--green-text); }
 .p-recruitment-scrim__acts { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
-.p-recruitment-cond { margin: 0; font-size: 13px; color: var(--ink-muted); overflow-wrap: anywhere; }
-.p-recruitment-window { padding: var(--space-3) var(--space-4); border: 1px solid var(--green-line); background: var(--green-soft); border-radius: var(--radius-md); font-size: 14px; }
-@media (max-width: 900px) {
+.p-recruitment-cond { margin: 0; font-size: var(--text-caption); color: var(--ink-muted); overflow-wrap: anywhere; }
+.p-recruitment-window { padding: var(--space-3) var(--space-4); border: 1px solid var(--green-line); background: var(--green-soft); border-radius: var(--radius-md); font-size: var(--text-sm); }
+@media (max-width: 960px) {
   .p-recruitment-scrim { grid-template-columns: minmax(0, 1fr); }
   .p-recruitment-scrim__acts { justify-content: flex-start; }
 }

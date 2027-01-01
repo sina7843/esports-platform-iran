@@ -263,6 +263,6 @@ function allowed(c: RulesPackage['clauses'][number]): string {
 <style scoped>
 .p-rp { gap: var(--space-6); }
 .p-rp-h { margin: 0; }
-.p-rp-muted { margin: 0; color: var(--ink-muted); font-size: 14px; }
-.p-rp-list { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); font-size: 14px; }
+.p-rp-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-sm); }
+.p-rp-list { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-sm); }
 </style>

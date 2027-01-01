@@ -125,9 +125,9 @@ const filed = (c: CaseView) => (c as unknown as { createdAt: string }).createdAt
 .p-ref-list { margin: 0; padding: 0; list-style: none; }
 .p-ref-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-4) var(--space-5); border-block-end: 1px solid var(--line); }
 .p-ref-link { display: flex; flex-direction: column; gap: 2px; color: var(--ink); text-decoration: none; min-width: 0; }
-.p-ref-link span { color: var(--ink-muted); font-size: 13px; }
+.p-ref-link span { color: var(--ink-muted); font-size: var(--text-caption); }
 .p-ref-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3); align-items: end; }
 .p-ref-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
-.p-ref-muted { margin: 0; color: var(--ink-muted); font-size: 14px; }
+.p-ref-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-sm); }
 @media (max-width: 640px) { .p-ref-form { grid-template-columns: minmax(0, 1fr); } }
 </style>

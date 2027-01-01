@@ -1,8 +1,11 @@
 /* Global base for the QeSB design system (tokens.css + qesb.css + layout.css from @esp/ui load first). */
 *, *::before, *::after { box-sizing: border-box; }
 html { background: var(--bg); -webkit-text-size-adjust: 100%; }
-body { margin: 0; min-height: 100vh; font-family: var(--font-sans); background: var(--bg); color: var(--ink); font-size: 16px; line-height: 1.8; }
+body { margin: 0; min-height: 100vh; font-family: var(--font-sans); background: var(--bg); color: var(--ink); font-size: var(--text-md); line-height: 1.8; }
 #app { min-height: 100vh; }
+:where(a) { color: var(--green-text); text-underline-offset: 4px; } /* links no component styles; never the browser's blue and purple */
+:where(small) { font-size: var(--text-micro); }
+:where(summary) { min-block-size: 24px; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; } /* = .q-sr; old call sites */
 @supports (-webkit-touch-callout: none) { input, select, textarea { font-size: max(1rem, 1em); } } /* iOS zoom guard */
@@ -27,7 +30,7 @@ body { margin: 0; min-height: 100vh; font-family: var(--font-sans); background: 
 :where(.legacy-view) button, :where(.legacy-view) input, :where(.legacy-view) select, :where(.legacy-view) textarea { font: inherit; color: inherit; }
 :where(.legacy-view) .btn {
   display: inline-flex; align-items: center; gap: var(--sp-2); justify-content: center;
-  min-block-size: 44px; padding: 0 var(--sp-4); border-radius: var(--radius-sm); font-weight: 600; line-height: 1.5;
+  min-block-size: 44px; padding: 0 var(--sp-4); border-radius: var(--radius-sm); font-weight: 700; line-height: 1.5;
   border: 1px solid var(--line-strong); background: var(--surface); cursor: pointer; text-decoration: none; color: var(--ink);
   transition: background 200ms, border-color 200ms, transform 200ms;
 }
@@ -52,7 +55,7 @@ body { margin: 0; min-height: 100vh; font-family: var(--font-sans); background: 
 :where(.legacy-view) table { width: 100%; border-collapse: collapse; }
 :where(.legacy-view) caption { text-align: start; font-weight: 700; padding: var(--sp-4); }
 :where(.legacy-view) th, :where(.legacy-view) td { padding: var(--sp-3); text-align: start; border-block-end: 1px solid var(--line); vertical-align: top; }
-:where(.legacy-view) th { font-size: var(--fs-xs); color: var(--ink-muted); font-weight: 600; background: var(--surface-sunken); }
+:where(.legacy-view) th { font-size: var(--fs-xs); color: var(--ink-muted); font-weight: 700; background: var(--surface-sunken); }
 :where(.legacy-view) td { font-size: var(--fs-sm); }
 :where(.legacy-view) tbody tr:hover { background: var(--surface-hover); }
 :where(.legacy-view) fieldset { border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--sp-4); min-inline-size: 0; }

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import AppShell from './components/AppShell.vue';
+import HomeView from './views/HomeView.vue';
 import EventsView from './views/EventsView.vue';
 import { setLocale } from './settings';
 import { resetSession } from './session';
@@ -54,6 +55,19 @@ describe('arena navigation and event discovery', () => {
     await flushPromises();
     expect(w.get('main').attributes('inert')).toBeUndefined();
     w.unmount();
+  });
+
+  it('home: running events get their own section; without one there is no empty section', async () => {
+    const ev = (id: string, state: string) => ({ id, name: id, state, startsAt: null, endsAt: null, timeZone: 'Asia/Tehran' });
+    for (const [events, running] of [[[ev('a', 'active'), ev('b', 'published')], 1], [[ev('b', 'published')], 0]] as const) {
+      vi.stubGlobal('fetch', vi.fn((u: string) => Promise.resolve(new Response(JSON.stringify(String(u).includes('/home') ? { events, news: [], games: [], calendar: [] } : { items: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }))));
+      const w = mount(HomeView, { global: { plugins: [await routerAt('/')] } }); await flushPromises();
+      expect(w.findAll('#live a[href="/events/a"]')).toHaveLength(running);
+      expect(w.find('#live').exists()).toBe(running === 1);
+      expect(w.find('#events a[href="/events/b"]').exists()).toBe(true);
+      expect(w.find('#events a[href="/events/a"]').exists()).toBe(false);
+      w.unmount();
+    }
   });
 
   it('filters loaded events in both views and keeps loading the next page available', async () => {

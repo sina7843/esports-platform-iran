@@ -162,11 +162,11 @@ const columns = computed<QDataTableColumn<Row>[]>(() => [
 .p-rankings-system { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-5); }
 .p-rankings-system__main { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .p-rankings-system__title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
-.p-rankings-system__meta { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); margin: 0; font-size: 13px; line-height: 22px; color: var(--ink-subtle); }
-.p-rankings-system__hint { margin: 0; font-size: 13px; line-height: 22px; color: var(--warning-text); max-width: 72ch; }
+.p-rankings-system__meta { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); margin: 0; font-size: var(--text-caption); line-height: 22px; color: var(--ink-subtle); }
+.p-rankings-system__hint { margin: 0; font-size: var(--text-caption); line-height: 22px; color: var(--warning-text); max-width: 72ch; }
 .p-rankings-list { list-style: none; margin: 0; padding: 0; }
 .p-rankings-list > li + li { border-block-start: 1px solid var(--line); }
 .p-rankings-name { color: inherit; font-weight: 800; }
 .p-rankings-rd { color: var(--ink-subtle); }
-.p-rankings-foot { margin: 0; font-size: 13px; line-height: 24px; color: var(--ink-subtle); }
+.p-rankings-foot { margin: 0; font-size: var(--text-caption); line-height: 24px; color: var(--ink-subtle); }
 </style>

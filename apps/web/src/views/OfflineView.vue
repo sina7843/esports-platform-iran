@@ -65,18 +65,18 @@ onUnmounted(() => window.removeEventListener('online', onOnline));
 <style scoped>
 .p-offline-wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-9); align-items: center; padding-block: var(--space-8); }
 .p-offline-copy { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
-.p-offline-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); font-size: 13px; color: var(--ink-subtle); }
-.p-offline-title { margin: 0; font-size: 48px; line-height: 64px; font-weight: 900; text-wrap: balance; }
-.p-offline-body { margin: 0; font-size: 17px; line-height: 30px; color: var(--ink-muted); max-width: 52ch; }
+.p-offline-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); font-size: var(--text-caption); color: var(--ink-subtle); }
+.p-offline-title { margin: 0; font-size: var(--text-4xl); line-height: 64px; font-weight: 900; text-wrap: balance; }
+.p-offline-body { margin: 0; font-size: var(--text-lg); line-height: 32px; color: var(--ink-muted); max-width: 52ch; }
 .p-offline-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .p-offline-help { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: var(--space-5); list-style: none; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
-.p-offline-help li { display: flex; gap: var(--space-3); align-items: flex-start; font-size: 14px; line-height: 24px; color: var(--ink-muted); }
+.p-offline-help li { display: flex; gap: var(--space-3); align-items: flex-start; font-size: var(--text-sm); line-height: 24px; color: var(--ink-muted); }
 .p-offline-help :deep(.q-icon) { color: var(--green-text); flex: none; margin-block-start: 2px; }
 /* illustration: arena grid, a signal meter whose bars break off, an outlined OFFLINE word and the wifi-off tile */
 .p-offline-art { position: relative; aspect-ratio: 1 / 0.86; border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; background-color: var(--surface);
   background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px); background-size: 40px 40px; }
 .p-offline-art__word { position: absolute; inset-inline: 0; inset-block-start: 9%; text-align: center; font-size: 96px; line-height: 1; font-weight: 900; color: transparent; -webkit-text-stroke: 2px var(--line-strong); direction: ltr; }
-.p-offline-art__meter { position: absolute; inset-block-end: 22%; inset-inline: 0; display: flex; justify-content: center; align-items: flex-end; gap: 14px; direction: ltr; }
+.p-offline-art__meter { position: absolute; inset-block-end: 22%; inset-inline: 0; display: flex; justify-content: center; align-items: flex-end; gap: var(--space-4); direction: ltr; }
 .p-offline-art__bar { inline-size: 34px; border-radius: var(--radius-sm); border: 2px solid var(--line-strong); background: var(--surface-raised); }
 .p-offline-art__bar--on { background: var(--brand-green); border-color: var(--brand-green); }
 .p-offline-art__bar--off { border-style: dashed; background: transparent; }
@@ -87,10 +87,10 @@ onUnmounted(() => window.removeEventListener('online', onOnline));
   .p-offline-wrap { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); padding-block: var(--space-4); }
   .p-offline-art { order: -1; aspect-ratio: auto; block-size: 240px; }
   .p-offline-art__word { font-size: 60px; inset-block-start: 8%; }
-  .p-offline-art__meter { inset-block-end: 26%; gap: 10px; }
+  .p-offline-art__meter { inset-block-end: 26%; gap: var(--space-3); }
   .p-offline-art__bar { inline-size: 24px; max-block-size: 64px; }
   .p-offline-art__tile { inline-size: 64px; block-size: 64px; inset-block-start: 32%; inset-inline-end: 8%; }
-  .p-offline-title { font-size: 34px; line-height: 50px; }
+  .p-offline-title { font-size: var(--text-3xl); line-height: 48px; }
 }
-@media (max-width: 560px) { .p-offline-actions > * { flex: 1 1 100%; } }
+@media (max-width: 640px) { .p-offline-actions > * { flex: 1 1 100%; } }
 </style>

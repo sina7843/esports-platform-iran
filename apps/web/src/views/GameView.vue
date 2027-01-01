@@ -183,13 +183,13 @@ async function saveReadiness() {
 <style scoped>
 .p-game { gap: var(--space-7); }
 .p-game-h { margin: 0; }
-.p-game-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6); align-items: start; }
+.p-game-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--grid-gutter); align-items: start; }
 .p-game-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.p-game-list li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-3); border-block-end: 1px solid var(--line); font-size: 14px; }
+.p-game-list li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-3); border-block-end: 1px solid var(--line); font-size: var(--text-sm); }
 .p-game-list li:last-child { border-block-end: 0; }
 .p-game-list small { color: var(--ink-subtle); }
-.p-game-muted { margin: 0; color: var(--ink-muted); font-size: 14px; }
-.p-game-fields { margin: 0; padding-inline-start: var(--space-5); font-size: 13px; line-height: 24px; color: var(--ink-muted); }
+.p-game-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-sm); }
+.p-game-fields { margin: 0; padding-inline-start: var(--space-5); font-size: var(--text-caption); line-height: 24px; color: var(--ink-muted); }
 .p-game-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-4); }
-@media (max-width: 900px) { .p-game-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 960px) { .p-game-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

@@ -356,12 +356,12 @@ const slotKey = (m: ProjectedMatch) => m.slot?.key ?? '—';
 <style scoped>
 .p-live { gap: var(--space-6); }
 .p-live-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-5); padding: var(--space-3) var(--space-4); }
-.p-live-conn { display: inline-flex; align-items: center; gap: var(--space-2); margin: 0; font-size: 13px; color: var(--ink-muted); }
-.p-live-sub { margin: 0; font-size: 13px; color: var(--ink-subtle); }
+.p-live-conn { display: inline-flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-caption); color: var(--ink-muted); }
+.p-live-sub { margin: 0; font-size: var(--text-caption); color: var(--ink-subtle); }
 .p-live-streams { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); }
 .p-live-stream__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
 .p-live-player { inline-size: 100%; aspect-ratio: 16 / 9; background: var(--surface-sunken); border-radius: var(--radius-sm); }
-.p-live-boards { display: grid; gap: var(--space-5); grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.p-live-boards { display: grid; gap: var(--grid-gutter); grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .p-live-list { display: flex; flex-direction: column; gap: var(--space-2); }
 .p-live-filters { display: grid; gap: var(--space-4); grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .p-live-timeline:focus { outline: none; }
@@ -373,6 +373,6 @@ const slotKey = (m: ProjectedMatch) => m.slot?.key ?? '—';
 .p-live-chat summary { cursor: pointer; min-block-size: 44px; display: flex; align-items: center; }
 .p-live-chatlist { margin: var(--space-3) 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-2); }
 .p-live-chatform { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3); align-items: end; }
-@media (max-width: 1100px) { .p-live-boards { grid-template-columns: minmax(0, 1fr); } .p-live-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .p-live-filters { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1200px) { .p-live-boards { grid-template-columns: minmax(0, 1fr); } .p-live-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .p-live-filters { grid-template-columns: minmax(0, 1fr); } }
 </style>

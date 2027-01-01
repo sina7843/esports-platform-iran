@@ -328,19 +328,19 @@ const schedule = (id: string, version: number) => guard(`sched-${id}`, vSchedule
 <style scoped>
 .p-nr-pick { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: end; }
 .p-nr-pick > :first-child { flex: 1 1 240px; }
-.p-nr-layout { display: grid; grid-template-columns: minmax(240px, 1fr) 2fr; gap: var(--space-4); align-items: start; }
-@media (max-width: 900px) { .p-nr-layout { grid-template-columns: 1fr; } }
+.p-nr-layout { display: grid; grid-template-columns: var(--col-4) minmax(0, 1fr); gap: var(--grid-gutter); align-items: start; }
+@media (max-width: 960px) { .p-nr-layout { grid-template-columns: 1fr; } }
 .p-nr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: var(--space-3); align-items: end; }
 .p-nr-sched { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: end; }
 .p-nr-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); }
-.p-nr-list { margin: 0; padding-inline-start: var(--space-5); display: grid; gap: var(--space-1); font-size: 13px; }
+.p-nr-list { margin: 0; padding-inline-start: var(--space-5); display: grid; gap: var(--space-1); font-size: var(--text-caption); }
 .p-nr-rows { margin: 0; padding: 0; list-style: none; }
 .p-nr-rows > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: var(--space-3); padding-block: var(--space-3); border-block-end: 1px solid var(--line); }
 .p-nr-p { margin: 0; }
-.p-nr-h3 { margin: 0; font-size: 14px; font-weight: 800; }
-.p-nr-muted { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.p-nr-h3 { margin: 0; font-size: var(--text-sm); font-weight: 800; }
+.p-nr-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
 .p-nr-link { background: none; border: 0; padding: 0; color: var(--ink); text-decoration: underline; cursor: pointer; font: inherit; }
 .p-nr-link[aria-pressed='true'] { color: var(--green-text); font-weight: 800; }
-.p-nr-more > summary { cursor: pointer; font-weight: 700; font-size: 13px; color: var(--ink-muted); }
+.p-nr-more > summary { cursor: pointer; font-weight: 700; font-size: var(--text-caption); color: var(--ink-muted); }
 .p-nr-more[open] > summary { margin-block-end: var(--space-3); }
 </style>

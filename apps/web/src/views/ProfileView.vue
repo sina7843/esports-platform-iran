@@ -225,9 +225,9 @@ const gidState = (s: string) => (['verified', 'pending', 'unverified', 'rejected
 .p-profile-span { grid-column: 1 / -1; }
 .p-profile-game { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); padding-block-end: var(--space-4); border-block-end: 1px solid var(--line); }
 .p-profile-gid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: var(--space-3); align-items: end; }
-.p-profile-muted { margin: 0; color: var(--ink-muted); font-size: 14px; }
+.p-profile-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-sm); }
 .p-profile-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-2); }
 .p-profile-list li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
-.p-profile-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6); align-items: start; }
-@media (max-width: 900px) { .p-profile-grid, .p-profile-game, .p-profile-gid, .p-profile-two { grid-template-columns: minmax(0, 1fr); } }
+.p-profile-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--grid-gutter); align-items: start; }
+@media (max-width: 960px) { .p-profile-grid, .p-profile-game, .p-profile-gid, .p-profile-two { grid-template-columns: minmax(0, 1fr); } }
 </style>

@@ -142,7 +142,7 @@ const onCode = (v: string | undefined) => { code.value = v ?? ''; };
 
 <style scoped>
 .p-security { gap: var(--space-7); }
-.p-security-h { margin: 0 0 var(--space-2); font-size: 14px; font-weight: 800; }
+.p-security-h { margin: 0 0 var(--space-2); font-size: var(--text-sm); font-weight: 800; }
 .p-security-setup { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: var(--space-5); align-items: start; }
 .p-security-qr { display: block; inline-size: 180px; block-size: 180px; padding: var(--space-2); background: var(--ink); color: var(--bg); border-radius: var(--radius-md); }
 :global([data-theme="light"] .p-security-qr) { background: var(--surface); border: 1px solid var(--line-strong); }

@@ -77,13 +77,13 @@ const CATS = ['eligibility', 'conduct', 'cheating', 'schedule', 'other'];
 
 <style scoped>
 .p-er-p { margin: 0; }
-.p-er-h3 { margin: 0; font-size: 15px; font-weight: 800; }
-.p-er-muted { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.p-er-h3 { margin: 0; font-size: var(--text-md); font-weight: 800; }
+.p-er-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
 .p-er-honors { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--space-2); }
 .p-er-honors > li { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .p-er-honors > li.is-revoked { text-decoration: line-through; color: var(--ink-muted); }
 .p-er-list { margin: 0; padding-inline-start: var(--space-5); display: grid; gap: var(--space-1); }
-.p-er-link { color: var(--green-text); font-weight: 700; font-size: 13px; }
+.p-er-link { color: var(--green-text); font-weight: 700; font-size: var(--text-caption); }
 .p-er-bar { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: end; }
 .p-er-more > summary { cursor: pointer; font-weight: 800; }
 .p-er-more[open] > summary { margin-block-end: var(--space-3); }

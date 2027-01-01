@@ -531,14 +531,14 @@ const iid = (i: Obj) => String(i._id ?? i.id);
 
 <style scoped>
 .p-ops-p { margin: 0; }
-.p-ops-h3 { margin: 0; font-size: 15px; font-weight: 800; }
+.p-ops-h3 { margin: 0; font-size: var(--text-md); font-weight: 800; }
 .p-ops-bar { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: end; }
 .p-ops-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--space-3); align-items: end; }
 .p-ops-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-3); }
 .p-ops-list { margin: 0; padding-inline-start: var(--space-5); display: grid; gap: var(--space-1); }
 .p-ops-rows { margin: 0; padding: 0; list-style: none; }
 .p-ops-rows > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--line); }
-.p-ops-muted { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.p-ops-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
 .p-ops-warn { color: var(--warning-text); }
 .p-ops-bad { color: var(--danger-text); font-weight: 700; }
 .p-ops-xs { max-inline-size: 6rem; }

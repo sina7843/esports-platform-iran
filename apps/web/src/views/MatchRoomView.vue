@@ -387,10 +387,10 @@ const toggleLineup = (si: number, pid: string, on: boolean | null) => {
 </template>
 
 <style scoped>
-.p-room-cols { display: grid; grid-template-columns: 1.65fr 1fr; gap: var(--space-6); align-items: start; }
-@media (max-width: 1000px) { .p-room-cols { grid-template-columns: 1fr; } }
+.p-room-cols { display: grid; grid-template-columns: var(--col-7) minmax(0, 1fr); gap: var(--grid-gutter); align-items: start; }
+@media (max-width: 1200px) { .p-room-cols { grid-template-columns: 1fr; } }
 .p-room-p { margin: 0; }
-.p-room-h3 { margin: 0; font-size: 15px; font-weight: 800; }
+.p-room-h3 { margin: 0; font-size: var(--text-md); font-weight: 800; }
 .p-room-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
 .p-room-block { padding-block-start: var(--space-4); border-block-start: 1px solid var(--line); }
 .p-room-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: var(--space-3); align-items: end; }
@@ -399,8 +399,8 @@ const toggleLineup = (si: number, pid: string, on: boolean | null) => {
 .p-room-list { margin: 0; padding-inline-start: var(--space-5); display: grid; gap: var(--space-1); }
 .p-room-steps { margin: 0; padding-inline-start: var(--space-5); display: grid; gap: var(--space-1); }
 .p-room-steps .is-current { font-weight: 800; color: var(--green-text); }
-.p-room-timer { margin: 0; font-weight: 800; font-size: 18px; }
-.p-room-muted { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.p-room-timer { margin: 0; font-weight: 800; font-size: var(--text-lg); }
+.p-room-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
 .p-room-set { margin: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); }
 .p-room-set legend { padding-inline: var(--space-2); font-weight: 800; }
 .p-room-lineup { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--space-4); }

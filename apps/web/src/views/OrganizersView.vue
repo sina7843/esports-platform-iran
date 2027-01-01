@@ -57,6 +57,7 @@ async function submit() {
       <QDataState v-if="ds.state.value !== 'content'" v-bind="ds.props.value" skeleton="cards" icon="flag" :empty-title="t('og.empty')" @retry="list.load" />
       <QEmptyState v-else-if="!shown.length" compact icon="search" :title="t('og.noMatch')" />
       <div v-else class="k-grid">
+        <h2 class="q-sr">{{ t('org.title') }}</h2>
         <QOrganizerCard
           v-for="o in shown" :key="o.id" :name="o.name" :initial="Array.from(o.name)[0]" verified :verified-label="t('og.verified')"
           :rating="o.ratingSummary" :level="o.level" :href="`/organizers/${encodeURIComponent(o.slug)}`" :link-label="t('og.open')"
@@ -91,7 +92,7 @@ async function submit() {
 
 <style scoped>
 .p-organizers { gap: var(--space-7); }
-.p-organizers-muted { margin: 0; color: var(--ink-muted); font-size: 14px; }
+.p-organizers-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-sm); }
 .p-organizers-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-2); }
 .p-organizers-list li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-2); border-block-end: 1px solid var(--line); }
 </style>

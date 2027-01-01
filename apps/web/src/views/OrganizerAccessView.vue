@@ -203,5 +203,5 @@ const cols = computed<QDataTableColumn<Grant>[]>(() => [
 .p-oa-scope { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-4); align-items: end; }
 .p-oa-filters { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
 .p-oa-filters > :first-child { flex: 1 1 240px; }
-.p-oa-muted { color: var(--ink-muted); font-size: 13px; }
+.p-oa-muted { color: var(--ink-muted); font-size: var(--text-caption); }
 </style>

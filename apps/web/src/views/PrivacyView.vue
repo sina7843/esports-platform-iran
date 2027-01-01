@@ -165,9 +165,9 @@ function requestDeletion() {
 
 <style scoped>
 .p-priv { gap: var(--space-7); }
-.p-priv-muted { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.p-priv-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
 .p-priv-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.p-priv-rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-3); border-block-end: 1px solid var(--line); font-size: 14px; }
+.p-priv-rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-3); border-block-end: 1px solid var(--line); font-size: var(--text-sm); }
 .p-priv-rows li:last-child { border-block-end: 0; }
 .p-priv-inline { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3); align-items: end; }
 @media (max-width: 640px) { .p-priv-inline { grid-template-columns: minmax(0, 1fr); } }

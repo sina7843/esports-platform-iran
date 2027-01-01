@@ -172,12 +172,12 @@ const score = computed({ get: () => String(rate.score), set: (v: string) => { ra
 <style scoped>
 .p-orgp { gap: var(--space-6); }
 .p-orgp-h { margin: 0; }
-.p-orgp-p { margin: 0; font-size: 14px; font-style: normal; }
-.p-orgp-intro { margin: 0; color: var(--ink-muted); font-size: 15px; line-height: 28px; white-space: pre-line; }
-.p-orgp-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+.p-orgp-p { margin: 0; font-size: var(--text-sm); font-style: normal; }
+.p-orgp-intro { margin: 0; color: var(--ink-muted); font-size: var(--text-md); line-height: 28px; white-space: pre-line; }
+.p-orgp-grid { display: grid; grid-template-columns: var(--col-8) minmax(0, 1fr); gap: var(--grid-gutter); align-items: start; }
 .p-orgp-main, .p-orgp-side { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
-.p-orgp-muted { margin: 0; color: var(--ink-muted); font-size: 13px; }
-.p-orgp-score { margin: 0; font-size: 28px; font-weight: 900; }
-.p-orgp-list { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); font-size: 14px; }
+.p-orgp-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
+.p-orgp-score { margin: 0; font-size: var(--text-2xl); font-weight: 900; }
+.p-orgp-list { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-sm); }
 @media (max-width: 960px) { .p-orgp-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

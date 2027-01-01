@@ -193,19 +193,19 @@ const rank = (p: number | null) => (p === 1 || p === 2 || p === 3 ? p : undefine
 <style scoped>
 .p-player { gap: var(--space-6); }
 .p-player-h { margin: 0; }
-.p-player-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+.p-player-grid { display: grid; grid-template-columns: var(--col-8) minmax(0, 1fr); gap: var(--grid-gutter); align-items: start; }
 .p-player-main, .p-player-side { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
 .p-player-list { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
-.p-player-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
-.p-player-muted { margin: 0; color: var(--ink-muted); font-size: 14px; line-height: 24px; }
-.p-player-subtle { color: var(--ink-subtle); font-size: 13px; margin: 0; }
-.p-player-h3 { margin: 0; font-size: 16px; line-height: 26px; font-weight: 800; }
-.p-player-privacy { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 13px; color: var(--ink-subtle); }
+.p-player-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--grid-gutter); }
+.p-player-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-sm); line-height: 24px; }
+.p-player-subtle { color: var(--ink-subtle); font-size: var(--text-caption); margin: 0; }
+.p-player-h3 { margin: 0; font-size: var(--text-md); line-height: 26px; font-weight: 800; }
+.p-player-privacy { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-caption); color: var(--ink-subtle); }
 .p-player-privacy .q-icon { color: var(--green-text); }
-.p-player-games { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.p-player-games { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--grid-gutter); }
 .p-player-game { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-sunken); min-width: 0; }
-.p-player-game__name { font-weight: 900; font-size: 15px; }
-.p-player-game dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: 0; font-size: 13px; }
+.p-player-game__name { font-weight: 900; font-size: var(--text-md); }
+.p-player-game dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--text-caption); }
 .p-player-game dt { color: var(--ink-subtle); }
 .p-player-game dd { margin: 0; font-weight: 700; }
 .p-player-honour { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-sunken); }
@@ -213,16 +213,16 @@ const rank = (p: number | null) => (p === 1 || p === 2 || p === 3 ? p : undefine
 .p-player-honour__icon--1 { color: var(--rank-gold); }
 .p-player-honour__icon--2 { color: var(--rank-silver); }
 .p-player-honour__icon--3 { color: var(--rank-bronze); }
-.p-player-honour__title { margin: 0; font-weight: 800; font-size: 15px; }
-.p-player-honour__meta { margin: 0; font-size: 13px; color: var(--ink-muted); }
+.p-player-honour__title { margin: 0; font-weight: 800; font-size: var(--text-md); }
+.p-player-honour__meta { margin: 0; font-size: var(--text-caption); color: var(--ink-muted); }
 .p-player-declared { display: flex; flex-direction: column; gap: var(--space-2); padding-block-start: var(--space-3); border-block-start: 1px dashed var(--line-strong); }
 .p-player-links { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.p-player-link { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 32px; padding-inline: var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); color: var(--ink); text-decoration: none; font-size: 13px; font-weight: 700; }
+.p-player-link { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 32px; padding-inline: var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); color: var(--ink); text-decoration: none; font-size: var(--text-caption); font-weight: 700; }
 .p-player-link:hover { color: var(--green-text); border-color: var(--green-line); }
-.p-player-teamname { color: var(--ink); font-weight: 900; font-size: 18px; }
-.p-player-teamrole { font-size: 13px; color: var(--ink-muted); }
-.p-player-past { display: flex; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; font-size: 14px; }
-@media (max-width: 1100px) { .p-player-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.p-player-teamname { color: var(--ink); font-weight: 900; font-size: var(--text-lg); }
+.p-player-teamrole { font-size: var(--text-caption); color: var(--ink-muted); }
+.p-player-past { display: flex; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; font-size: var(--text-sm); }
+@media (max-width: 1200px) { .p-player-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 960px) { .p-player-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) {
   .p-player-games { grid-template-columns: minmax(0, 1fr); }

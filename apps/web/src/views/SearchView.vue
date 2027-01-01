@@ -98,6 +98,6 @@ const total = computed(() => Object.values(res.value ?? {}).reduce((n, l) => n +
 .p-search-icon { display: grid; place-items: center; inline-size: 36px; block-size: 36px; border-radius: var(--radius-sm); background: var(--surface-sunken); color: var(--green-text); }
 .p-search-link { color: var(--ink); font-weight: 700; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .p-search-link:hover { color: var(--green-text); }
-.p-search-meta { font-size: 13px; color: var(--ink-subtle); }
+.p-search-meta { font-size: var(--text-caption); color: var(--ink-subtle); }
 @media (max-width: 640px) { .p-search-more { grid-template-columns: minmax(0, 1fr); } }
 </style>

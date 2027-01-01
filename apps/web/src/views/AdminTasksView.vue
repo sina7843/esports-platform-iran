@@ -135,8 +135,8 @@ const prioTone = (p: string) => (p === 'urgent' ? 'danger' : p === 'high' ? 'war
 .p-tasks-bar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-4); }
 .p-tasks-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); }
 .p-tasks-h { margin: 0; }
-.p-tasks-muted { margin: 0; color: var(--ink-muted); font-size: 13px; }
-.p-tasks-log { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); font-size: 13px; color: var(--ink-muted); }
+.p-tasks-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
+.p-tasks-log { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-caption); color: var(--ink-muted); }
 .p-tasks-inline { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; }
 .p-tasks-inline--3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
 @media (max-width: 640px) { .p-tasks-inline, .p-tasks-inline--3 { grid-template-columns: minmax(0, 1fr); } }

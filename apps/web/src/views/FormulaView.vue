@@ -69,15 +69,15 @@ const toc = [
 
 <style scoped>
 .p-formula { gap: var(--space-7); }
-.p-formula-grid { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+.p-formula-grid { display: grid; grid-template-columns: var(--col-3) minmax(0, 1fr); gap: var(--grid-gutter); align-items: start; }
 .p-formula-toc { position: sticky; inset-block-start: var(--space-5); }
-.p-formula-toc ol { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); font-size: 14px; }
-.p-formula-toc a { color: var(--green-text); font-weight: 700; text-decoration: none; }
+.p-formula-toc ol { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-sm); }
+.p-formula-toc a { display: inline-block; padding-block: var(--space-1); color: var(--green-text); font-weight: 700; text-decoration: none; }
 .p-formula-body { display: flex; flex-direction: column; gap: var(--space-7); min-width: 0; }
-.p-formula-prose { display: flex; flex-direction: column; gap: var(--space-4); font-size: 15px; line-height: 28px; color: var(--ink-muted); }
+.p-formula-prose { display: flex; flex-direction: column; gap: var(--space-4); font-size: var(--text-md); line-height: 28px; color: var(--ink-muted); }
 .p-formula-prose p, .p-formula-prose h3, .p-formula-p { margin: 0; }
-.p-formula-prose h3 { color: var(--ink); font-size: 16px; font-weight: 800; }
-.p-formula-prose ul, .p-formula-list { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); font-size: 15px; line-height: 28px; color: var(--ink-muted); }
-.p-formula-p { font-size: 15px; line-height: 28px; color: var(--ink-muted); }
+.p-formula-prose h3 { color: var(--ink); font-size: var(--text-md); font-weight: 800; }
+.p-formula-prose ul, .p-formula-list { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-md); line-height: 28px; color: var(--ink-muted); }
+.p-formula-p { font-size: var(--text-md); line-height: 28px; color: var(--ink-muted); }
 @media (max-width: 960px) { .p-formula-grid { grid-template-columns: minmax(0, 1fr); } .p-formula-toc { position: static; } }
 </style>

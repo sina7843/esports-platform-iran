@@ -751,7 +751,7 @@ const toolLinks = computed(() => (ev.value ? [
 
 <style scoped>
 .p-oe-p { margin: 0; }
-.p-oe-h3 { margin: 0; font-size: 15px; font-weight: 800; }
+.p-oe-h3 { margin: 0; font-size: var(--text-md); font-weight: 800; }
 .p-oe-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); }
 .p-oe-bar { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: end; }
 .p-oe-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--space-3); align-items: end; }
@@ -761,15 +761,15 @@ const toolLinks = computed(() => (ev.value ? [
 .p-oe-pad > li { padding-inline: var(--space-4); }
 .p-oe-checks { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-2); }
 .p-oe-checks li { display: flex; align-items: center; gap: var(--space-2); }
-.p-oe-muted { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.p-oe-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
 .p-oe-bad { color: var(--danger-text); }
-.p-oe-issue { display: block; color: var(--warning-text); font-size: 13px; }
+.p-oe-issue { display: block; color: var(--warning-text); font-size: var(--text-caption); }
 .p-oe-sm { max-inline-size: 10rem; }
 .p-oe-prize { padding-block-start: var(--space-3); border-block-start: 1px solid var(--line); }
 .p-oe-more > summary { cursor: pointer; font-weight: 800; }
 .p-oe-more[open] > summary { margin-block-end: var(--space-3); }
 .p-oe-tools { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.p-oe-tool { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-pill); color: var(--ink); font-size: 13px; font-weight: 700; text-decoration: none; }
+.p-oe-tool { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-pill); color: var(--ink); font-size: var(--text-caption); font-weight: 700; text-decoration: none; }
 .p-oe-tool:hover { background: var(--surface-sunken); }
 .p-oe-tool:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 </style>

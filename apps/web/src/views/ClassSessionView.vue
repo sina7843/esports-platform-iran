@@ -84,9 +84,9 @@ const waiting = computed(() => {
 .p-cs { gap: var(--space-5); }
 .p-cs-main { min-inline-size: 0; }
 .p-cs-class { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--space-5); }
-@media (min-width: 900px) { .p-cs-class { grid-template-columns: minmax(0, 1fr) 360px; } }
+@media (min-width: 961px) { .p-cs-class { grid-template-columns: var(--col-8) minmax(0, 1fr); } }
 .p-cs-player { inline-size: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: var(--radius-md); background: #000; }
 .p-cs-empty { display: grid; place-items: center; padding: var(--space-5); color: #fff; text-align: center; }
 .p-cs-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 2; }
-.p-cs-muted { margin: 0; color: var(--ink-muted); font-size: 14px; }
+.p-cs-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-sm); }
 </style>

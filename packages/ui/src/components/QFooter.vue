@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { dateTag, tr } from '../locale';
 import { appArena, appName } from '../maps/navigation';
 import QIcon from './QIcon.vue';
@@ -25,6 +25,7 @@ const p = withDefaults(defineProps<QFooterProps>(), { groups: () => [] });
 // Current year in the locale's calendar and digits (Jalali «۱۴۰۵» in fa, Gregorian «2026» in en).
 const year = computed(() => new Intl.DateTimeFormat(dateTag(), { year: 'numeric', timeZone: 'Asia/Tehran' }).format(new Date()));
 const seal = computed(() => p.seal ?? {});
+const sealFailed = ref(false); // the seal comes from another server: no broken picture when it does not answer
 </script>
 
 <template>
@@ -51,7 +52,8 @@ const seal = computed(() => p.seal ?? {});
         </div>
         <div class="q-footer__seal">
           <a v-if="seal.src" :href="seal.href" target="_blank" rel="noopener" referrerpolicy="origin" class="q-footer__seal-link">
-            <img :src="seal.src" :alt="seal.alt || tr('نماد اعتماد الکترونیکی', 'eNAMAD trust seal')" :width="seal.width || 96" referrerpolicy="origin" />
+            <img v-if="!sealFailed" :src="seal.src" :alt="seal.alt || tr('نماد اعتماد الکترونیکی', 'eNAMAD trust seal')" :width="seal.width || 96" referrerpolicy="origin" @error="sealFailed = true" />
+            <span v-else class="q-footer__seal-slot"><QIcon name="shield" :size="24" />{{ seal.alt || tr('نماد اعتماد الکترونیکی', 'eNAMAD trust seal') }}</span>
           </a>
           <div v-else class="q-footer__seal-slot" role="img" :aria-label="tr('جای نماد اعتماد الکترونیکی', 'eNAMAD trust seal placeholder')">
             <QIcon name="shield" :size="24" />

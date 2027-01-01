@@ -92,6 +92,6 @@ const cols = computed<QDataTableColumn<Row>[]>(() => [
 <style scoped>
 .p-users { gap: var(--space-6); }
 .p-users-name { display: flex; flex-direction: column; gap: 2px; }
-.p-users-name code { font-size: 12px; color: var(--ink-subtle); }
-.p-users-err { margin: var(--space-2) 0 0; color: var(--danger-text); font-size: 13px; }
+.p-users-name code { font-size: var(--text-micro); color: var(--ink-subtle); }
+.p-users-err { margin: var(--space-2) 0 0; color: var(--danger-text); font-size: var(--text-caption); }
 </style>

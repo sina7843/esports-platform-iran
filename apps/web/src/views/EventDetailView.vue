@@ -306,14 +306,14 @@ function login() {
 <style scoped>
 .p-event { gap: var(--space-6); }
 .p-event-h { margin: 0; }
-.p-event-sub { margin: 0; font-size: 14px; font-weight: 800; }
+.p-event-sub { margin: 0; font-size: var(--text-sm); font-weight: 800; }
 .p-event-links { display: flex; flex-wrap: wrap; gap: var(--space-3); }
-.p-event-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+.p-event-grid { display: grid; grid-template-columns: var(--col-8) minmax(0, 1fr); gap: var(--grid-gutter); align-items: start; }
 .p-event-main, .p-event-side { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
-.p-event-desc { margin: 0; font-size: 16px; line-height: 30px; color: var(--ink-muted); white-space: pre-line; }
-.p-event-muted { margin: 0; font-size: 14px; line-height: 24px; color: var(--ink-muted); }
+.p-event-desc { margin: 0; font-size: var(--text-md); line-height: 30px; color: var(--ink-muted); white-space: pre-line; }
+.p-event-muted { margin: 0; font-size: var(--text-sm); line-height: 24px; color: var(--ink-muted); }
 .p-event-form { display: flex; flex-direction: column; gap: var(--space-4); inline-size: 100%; }
-.p-event-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-3); font-size: 14px; }
+.p-event-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-3); font-size: var(--text-sm); }
 .p-event-list li { display: flex; flex-direction: column; gap: 2px; }
 .p-event-list small { color: var(--ink-subtle); }
 .p-event-bullets { padding-inline-start: var(--space-5); list-style: disc; gap: var(--space-1); color: var(--ink-muted); }

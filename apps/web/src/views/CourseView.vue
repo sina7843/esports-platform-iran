@@ -105,8 +105,8 @@ const withdraw = () => act(() => academy.withdraw(id.value));
 .p-course-n { color: var(--ink-subtle); font-weight: 700; }
 .p-course-s { display: flex; flex-direction: column; gap: var(--space-1); overflow-wrap: anywhere; }
 .p-course-none { margin: 0; padding: var(--space-5); color: var(--ink-muted); }
-.p-course-muted { margin: 0; color: var(--ink-muted); font-size: 14px; }
-.p-course-free { font-size: 22px; }
+.p-course-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-sm); }
+.p-course-free { font-size: var(--text-xl); }
 .p-course-in { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
 @media (max-width: 960px) { .p-course-join { order: -1; } }
 </style>

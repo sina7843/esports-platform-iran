@@ -148,7 +148,7 @@ if (route.query['topic'] === 'broken-link') {
 .p-sup-item { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); inline-size: 100%; padding: var(--space-3) var(--space-4); border: 0; border-block-end: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; min-block-size: 56px; }
 .p-sup-item:hover { background: var(--surface-hover); }
 .p-sup-item[aria-current='true'] { background: var(--green-soft); }
-.p-sup-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; font-size: 13px; color: var(--ink-subtle); }
+.p-sup-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-caption); color: var(--ink-subtle); }
 .p-sup-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
 .p-sup-h { margin: 0; }
 .p-sup-thread { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-3); }
@@ -156,5 +156,5 @@ if (route.query['topic'] === 'broken-link') {
 .p-sup-thread p { margin: var(--space-1) 0 0; white-space: pre-wrap; }
 .p-sup-reply { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3); align-items: end; }
 .p-sup-more summary { cursor: pointer; min-block-size: 44px; display: flex; align-items: center; font-weight: 700; color: var(--green-text); }
-@media (max-width: 1000px) { .p-sup-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1200px) { .p-sup-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

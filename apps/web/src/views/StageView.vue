@@ -218,28 +218,28 @@ const nameOf = (d: DrawDoc, pid: string) => d.input.find((x) => x.participationI
 <style scoped>
 .p-stage { gap: var(--space-6); }
 .p-stage-panel { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
-.p-stage-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); font-size: 14px; color: var(--ink-muted); margin: 0; }
+.p-stage-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); font-size: var(--text-sm); color: var(--ink-muted); margin: 0; }
 .p-stage-meta a { color: var(--green-text); font-weight: 700; text-decoration: none; }
 .p-stage-meta a:hover { text-decoration: underline; }
 .p-stage-meta span { display: inline-flex; align-items: center; gap: var(--space-1); }
 .p-stage-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); }
 .p-stage-day { display: flex; flex-direction: column; gap: var(--space-3); }
-.p-stage-day h3 { margin: 0; font-size: 15px; font-weight: 800; color: var(--green-text); display: flex; gap: var(--space-2); align-items: center; }
+.p-stage-day h3 { margin: 0; font-size: var(--text-md); font-weight: 800; color: var(--green-text); display: flex; gap: var(--space-2); align-items: center; }
 .p-stage-list { display: flex; flex-direction: column; gap: var(--space-2); }
 .p-stage-draw { display: flex; flex-direction: column; gap: var(--space-5); }
 .p-stage-draw__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .p-stage-draw__head h3 { margin: 0; display: flex; align-items: center; gap: var(--space-3); }
 .p-stage-pots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
 .p-stage-pot { padding: var(--space-4); background: var(--surface-sunken); border: 1px solid var(--line); border-radius: var(--radius-md); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-.p-stage-pot h4 { margin: 0; font-size: 13px; font-weight: 800; color: var(--ink-muted); }
-.p-stage-pot ol { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); font-size: 14px; }
+.p-stage-pot h4 { margin: 0; font-size: var(--text-caption); font-weight: 800; color: var(--ink-muted); }
+.p-stage-pot ol { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-sm); }
 .p-stage-pot li::marker { color: var(--ink-subtle); }
-.p-stage-seed { font-size: 12px; color: var(--ink-subtle); }
-.p-stage-explain { margin: 0; padding-inline-start: var(--space-5); color: var(--ink-muted); font-size: 14px; line-height: 24px; }
+.p-stage-seed { font-size: var(--text-micro); color: var(--ink-subtle); }
+.p-stage-explain { margin: 0; padding-inline-start: var(--space-5); color: var(--ink-muted); font-size: var(--text-sm); line-height: 24px; }
 .p-stage-verify { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-.p-stage-ok { color: var(--success-text); font-weight: 700; font-size: 14px; display: inline-flex; gap: var(--space-2); align-items: center; }
-.p-stage-fail { color: var(--danger-text); font-weight: 700; font-size: 14px; display: inline-flex; gap: var(--space-2); align-items: center; }
+.p-stage-ok { color: var(--success-text); font-weight: 700; font-size: var(--text-sm); display: inline-flex; gap: var(--space-2); align-items: center; }
+.p-stage-fail { color: var(--danger-text); font-weight: 700; font-size: var(--text-sm); display: inline-flex; gap: var(--space-2); align-items: center; }
 @media (max-width: 960px) { .p-stage-pots { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 720px) { .p-stage-groups { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 480px) { .p-stage-pots { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 960px) { .p-stage-groups { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { .p-stage-pots { grid-template-columns: minmax(0, 1fr); } }
 </style>

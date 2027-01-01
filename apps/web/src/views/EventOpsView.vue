@@ -183,13 +183,13 @@ const bulkCols = computed<QDataTableColumn<BulkItem>[]>(() => [
 .p-eops { gap: var(--space-6); }
 .p-eops-h { margin: 0; }
 .p-eops-gap { margin-block-start: var(--space-4); }
-.p-eops-muted { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.p-eops-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
 .p-eops-err { color: var(--danger-text); }
-.p-eops-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
+.p-eops-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--grid-gutter); }
 .p-eops-grid { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
 .p-eops-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.p-eops-rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-2); border-block-end: 1px solid var(--line); font-size: 14px; }
+.p-eops-rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-2); border-block-end: 1px solid var(--line); font-size: var(--text-sm); }
 .p-eops-late { color: var(--warning-text); }
 .p-eops-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-4); }
-@media (max-width: 900px) { .p-eops-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 960px) { .p-eops-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
