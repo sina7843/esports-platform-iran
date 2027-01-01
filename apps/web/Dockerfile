@@ -2,6 +2,11 @@
 FROM node:24-alpine AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable && corepack prepare pnpm@11.5.2 --activate
+# Slow or unstable links to the registry: one package store for the three images that survives a failed build, longer
+# timeouts and fewer parallel downloads. CI checks the same lockfile against the supply-chain policies, so the image
+# build does not ask the registry about every package again; package hashes are still verified.
+ENV pnpm_config_store_dir=/pnpm/store pnpm_config_trust_lockfile=true pnpm_config_fetch_timeout=300000 \
+    pnpm_config_fetch_retries=5 pnpm_config_network_concurrency=8
 WORKDIR /app
 
 FROM base AS build
@@ -11,8 +16,9 @@ COPY packages/ui/package.json packages/ui/
 COPY apps/web/package.json apps/web/
 # vite needs a native binding that is an optional package: when its download fails, pnpm skips it and still exits 0.
 # Loading vite here retries an incomplete install, and fails this step rather than leaving it in the build cache.
-RUN for attempt in 1 2 3; do \
-      pnpm_config_fetch_timeout=300000 pnpm install --frozen-lockfile --filter @esp/web... \
+RUN --mount=type=cache,id=esp-pnpm-store,target=/pnpm/store,sharing=locked \
+    for attempt in 1 2 3; do \
+      pnpm install --frozen-lockfile --filter @esp/web... \
         && (cd apps/web && node -e "import('vite')") && exit 0; \
     done; exit 1
 COPY packages/contracts packages/contracts
