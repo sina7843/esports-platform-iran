@@ -117,7 +117,7 @@ function onCode(v: string | undefined) {
   <div class="p-login-wrap">
     <aside class="p-login-brand" :aria-label="t('lg.about')">
       <span class="p-login-eyebrow"><QTricolor />{{ t('lg.eyebrow') }}</span>
-      <h2 class="p-login-title">{{ t('lg.title1') }}<em>{{ t('lg.title2') }}</em>{{ t('lg.title3') }}</h2>
+      <p class="p-login-title">{{ t('lg.title1') }}<em>{{ t('lg.title2') }}</em>{{ t('lg.title3') }}</p>
       <p class="p-login-lead">{{ t('lg.lead') }}</p>
       <ul class="p-login-trust">
         <li><QIcon name="shield" :size="18" />{{ t('lg.trust1') }}</li>
@@ -191,18 +191,18 @@ function onCode(v: string | undefined) {
 
 <style scoped>
 :global(.k-shell--login .k-main) { padding-block: 0; }
-.p-login-wrap { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); min-height: calc(100vh - var(--topbar-height)); }
+.p-login-wrap { display: grid; grid-template-columns: var(--col-6) minmax(0, 1fr); min-height: calc(100vh - var(--topbar-height)); }
 /* brand column: hairline arena grid, stripes, outlined wordmark */
 .p-login-brand { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: center; gap: var(--space-6); padding: var(--space-10) var(--space-9);
   background-color: var(--surface); border-inline-end: 1px solid var(--line);
   background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px); background-size: 56px 56px; }
 .p-login-brand::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top, var(--surface) 10%, transparent 70%); }
 .p-login-brand > * { position: relative; z-index: 1; }
-.p-login-eyebrow { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 14px; font-weight: 700; color: var(--green-text); }
-.p-login-title { margin: 0; font-size: 52px; line-height: 68px; font-weight: 900; text-wrap: balance; }
+.p-login-eyebrow { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); font-weight: 700; color: var(--green-text); }
+.p-login-title { margin: 0; font-size: var(--text-4xl); line-height: 60px; font-weight: 900; text-wrap: balance; }
 .p-login-title em { font-style: normal; color: var(--green-text); }
-.p-login-lead { margin: 0; font-size: 17px; line-height: 30px; color: var(--ink-muted); max-width: 46ch; }
-.p-login-trust { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: 0; list-style: none; font-size: 14px; color: var(--ink-muted); }
+.p-login-lead { margin: 0; font-size: var(--text-lg); line-height: 32px; color: var(--ink-muted); max-width: 46ch; }
+.p-login-trust { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--ink-muted); }
 .p-login-trust li { display: flex; align-items: center; gap: var(--space-3); }
 .p-login-trust .q-icon { color: var(--green-text); }
 .p-login-mark { position: absolute; inset-block-end: var(--space-7); inset-inline-end: calc(-1 * var(--space-6)); font-size: 120px; line-height: 1; font-weight: 900; color: transparent; -webkit-text-stroke: 1.5px var(--line-strong); white-space: nowrap; direction: ltr; z-index: 0; pointer-events: none; }
@@ -212,20 +212,20 @@ function onCode(v: string | undefined) {
 .p-login-form { display: flex; flex-direction: column; gap: var(--space-5); }
 .p-login-head { gap: var(--space-2); }
 .p-login-logo { display: flex; align-items: center; gap: var(--space-3); }
-.p-login-h1 { margin: 0; font-size: 28px; line-height: 40px; font-weight: 900; }
-.p-login-sub { margin: 0; color: var(--ink-muted); font-size: 15px; line-height: 26px; }
-.p-login-sent { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-sunken); font-size: 14px; }
+.p-login-h1 { margin: 0; font-size: var(--text-2xl); line-height: 40px; font-weight: 900; }
+.p-login-sub { margin: 0; color: var(--ink-muted); font-size: var(--text-md); line-height: 28px; }
+.p-login-sent { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-sunken); font-size: var(--text-sm); }
 .p-login-sent bdi { font-weight: 800; }
-.p-login-dev { margin-block-start: var(--space-5); color: var(--ink-muted); font-size: 14px; }
+.p-login-dev { margin-block-start: var(--space-5); color: var(--ink-muted); font-size: var(--text-sm); }
 .p-login-dev summary { cursor: pointer; min-block-size: 44px; display: flex; align-items: center; }
 .p-login-rid { margin-block-start: var(--space-2); }
-.p-login-terms { margin: 0; font-size: 13px; line-height: 22px; color: var(--ink-subtle); }
+.p-login-terms { margin: 0; font-size: var(--text-caption); line-height: 22px; color: var(--ink-subtle); }
 .p-login-terms a { color: var(--green-text); font-weight: 700; }
-@media (max-width: 900px) {
+@media (max-width: 960px) {
   .p-login-wrap { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   .p-login-side { order: -1; padding: var(--space-7) var(--space-4); }
   .p-login-brand { padding: var(--space-8) var(--space-4); border-inline-end: 0; border-block-start: 1px solid var(--line); }
-  .p-login-title { font-size: 34px; line-height: 50px; }
+  .p-login-title { font-size: var(--text-3xl); line-height: 48px; }
   .p-login-mark { font-size: 72px; }
 }
 </style>

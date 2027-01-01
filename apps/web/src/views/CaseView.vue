@@ -187,14 +187,14 @@ const effectOptions = computed(() => [
 <style scoped>
 .p-case { gap: var(--space-6); }
 .p-case-h { margin: 0; }
-.p-case-p { margin: 0; font-size: 15px; line-height: 28px; }
-.p-case-claim { margin: 0; font-size: 16px; line-height: 30px; white-space: pre-line; }
-.p-case-muted { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.p-case-p { margin: 0; font-size: var(--text-md); line-height: 28px; }
+.p-case-claim { margin: 0; font-size: var(--text-md); line-height: 30px; white-space: pre-line; }
+.p-case-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
 .p-case-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
-.p-case-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+.p-case-grid { display: grid; grid-template-columns: var(--col-7) minmax(0, 1fr); gap: var(--grid-gutter); align-items: start; }
 .p-case-main, .p-case-side { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
-.p-case-log { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); font-size: 13px; color: var(--ink-muted); }
+.p-case-log { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-caption); color: var(--ink-muted); }
 .p-case-inline { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3); align-items: end; }
 .p-case-chip { padding-inline: var(--space-1); }
-@media (max-width: 1000px) { .p-case-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1200px) { .p-case-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

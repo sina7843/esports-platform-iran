@@ -251,8 +251,8 @@ const APP_ACTIONS = ['invite_tryout', 'start_review', 'accept', 'reject'] as con
 .p-mg { border: 1px solid var(--green-line); }
 .p-mg-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); }
 .p-mg-title { margin: 0; display: inline-flex; align-items: center; gap: var(--space-2); color: var(--green-text); }
-.p-mg-h3 { margin: 0; font-size: 15px; font-weight: 800; }
-.p-mg-muted { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.p-mg-h3 { margin: 0; font-size: var(--text-md); font-weight: 800; }
+.p-mg-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
 .p-mg-rows { margin: 0; padding: 0; list-style: none; }
 .p-mg-rows > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-3); border-block-end: 1px solid var(--line); }
 .p-mg-bar { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }

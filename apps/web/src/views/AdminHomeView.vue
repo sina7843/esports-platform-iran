@@ -116,7 +116,7 @@ const LINKS: Array<{ href: string; icon: IconName; title: MessageKey; line: Mess
         <template #actions><QButton variant="secondary" size="sm" icon="refresh" :loading="refreshing" @click="refresh()">{{ t('a7.refresh') }}</QButton></template>
       </QPageHeader>
 
-      <QSection id="queues" :title="t('adminHome.queues')" :description="t('adminHome.queuesNote')">
+      <QSection id="queues" small :title="t('adminHome.queues')" :description="t('adminHome.queuesNote')">
         <div class="p-ah-tiles">
           <RouterLink v-for="tile in tiles" :key="tile.key" :to="tile.href" class="p-ah-tile">
             <span class="p-ah-tile__head"><span class="p-ah-tile__label">{{ tile.label }}</span><span class="p-ah-tile__icon"><QIcon :name="tile.icon" :size="20" /></span></span>
@@ -161,13 +161,13 @@ const LINKS: Array<{ href: string; icon: IconName; title: MessageKey; line: Mess
         </QCard>
       </div>
 
-      <QSection id="audit" :title="t('adminHome.audit')" :description="t('adminHome.auditNote')">
+      <QSection id="audit" small :title="t('adminHome.audit')" :description="t('adminHome.auditNote')">
         <template #action><QButton variant="ghost" size="sm" icon="shield" href="/admin/ops">{{ t('adminHome.verifyChain') }}</QButton></template>
         <!-- backlog 18.2: GET /admin/audit does not exist yet -->
         <QDataState v-if="!isOn('18.2')" state="later" />
       </QSection>
 
-      <QSection id="links" :title="t('adminHome.quickLinks')">
+      <QSection id="links" small :title="t('adminHome.quickLinks')">
         <nav class="p-ah-links" :aria-label="t('adminHome.quickLinks')">
           <RouterLink v-for="l in LINKS" :key="l.href" :to="l.href" class="p-ah-link">
             <span class="p-ah-tile__icon"><QIcon :name="l.icon" :size="20" /></span>
@@ -183,26 +183,26 @@ const LINKS: Array<{ href: string; icon: IconName; title: MessageKey; line: Mess
 .p-ah { gap: var(--space-7); }
 .p-ah-p { margin: 0; }
 .p-ah-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
-.p-ah-muted { display: block; margin: 0; color: var(--ink-muted); font-size: 13px; }
-.p-ah-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
-@media (max-width: 1180px) { .p-ah-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .p-ah-tiles { grid-template-columns: 1fr; } }
+.p-ah-muted { display: block; margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
+.p-ah-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--grid-gutter); }
+@media (max-width: 1200px) { .p-ah-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .p-ah-tiles { grid-template-columns: 1fr; } }
 .p-ah-tile { display: flex; flex-direction: column; gap: var(--space-2); min-block-size: 196px; padding: var(--space-5); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); color: var(--ink); text-decoration: none; box-shadow: var(--shadow-raised); transition: border-color 0.15s, box-shadow 0.15s; }
 .p-ah-tile:hover { border-color: var(--green); box-shadow: var(--shadow-overlay); }
 .p-ah-tile:focus-visible, .p-ah-link:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .p-ah-tile__head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
-.p-ah-tile__label { font-weight: 800; font-size: 14px; }
+.p-ah-tile__label { font-weight: 800; font-size: var(--text-sm); }
 .p-ah-tile__icon { display: inline-grid; place-items: center; inline-size: 36px; block-size: 36px; flex: none; border-radius: var(--radius-md); background: var(--green-soft); color: var(--green-text); }
-.p-ah-tile__count { font-size: 38px; font-weight: 900; line-height: 1.1; }
-@media (max-width: 560px) { .p-ah-tile__count { font-size: 30px; } }
-.p-ah-tile__lines { margin: 0; padding: 0; list-style: none; color: var(--ink-muted); font-size: 13px; display: grid; gap: var(--space-1); }
-.p-ah-tile__go { margin-block-start: auto; display: inline-flex; align-items: center; gap: var(--space-1); color: var(--green-text); font-weight: 800; font-size: 13px; }
-.p-ah-cols { display: grid; grid-template-columns: 1.6fr 1fr; gap: var(--space-5); align-items: start; }
+.p-ah-tile__count { font-size: var(--text-3xl); font-weight: 900; line-height: 1.1; }
+@media (max-width: 640px) { .p-ah-tile__count { font-size: var(--text-2xl); } }
+.p-ah-tile__lines { margin: 0; padding: 0; list-style: none; color: var(--ink-muted); font-size: var(--text-caption); display: grid; gap: var(--space-1); }
+.p-ah-tile__go { margin-block-start: auto; display: inline-flex; align-items: center; gap: var(--space-1); color: var(--green-text); font-weight: 800; font-size: var(--text-caption); }
+.p-ah-cols { display: grid; grid-template-columns: var(--col-7) minmax(0, 1fr); gap: var(--grid-gutter); align-items: start; }
 @media (max-width: 960px) { .p-ah-cols { grid-template-columns: 1fr; } }
 .p-ah-queue { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-3); }
-.p-ah-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
+.p-ah-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--grid-gutter); }
 @media (max-width: 960px) { .p-ah-links { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .p-ah-links { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .p-ah-links { grid-template-columns: 1fr; } }
 .p-ah-link { display: flex; gap: var(--space-3); align-items: center; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); text-decoration: none; }
 .p-ah-link:hover { background: var(--surface-sunken); }
 </style>

@@ -10,7 +10,7 @@ import { settings } from '../settings';
 
 /**
  * The QeSB kit shells (docs/redesign/02-prototypes/kit/kit.js Shell()): public (top bar + footer), auth (no footer; no
- * sign-in button on /login) and panel (top bar + side nav rail at 900px and wider, drawer below). Bare displays render
+ * sign-in button on /login) and panel (top bar + side nav rail at 961px and wider, drawer below). Bare displays render
  * in App.vue. Views without meta.redesigned keep the old look inside .legacy-view until their page task lands.
  */
 const route = useRoute();
@@ -120,7 +120,7 @@ const seal = computed(() => ({ href: `https://trustseal.enamad.ir/?${ENAMAD}`, s
 let stop: (() => void) | undefined;
 onMounted(() => {
   stop = startRealtime();
-  mq = globalThis.matchMedia?.('(max-width: 899px)');
+  mq = globalThis.matchMedia?.('(max-width: 960px)');
   onWidth();
   mq?.addEventListener?.('change', onWidth);
 });

@@ -311,7 +311,7 @@ const checks = computed(() => {
 .p-res-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-4); align-items: end; }
 .p-res-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: var(--space-4); align-items: start; }
 .p-res-list { margin: 0; padding-inline-start: var(--space-5); }
-.p-res-muted { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.p-res-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
 .p-res-err { color: var(--danger-text); }
 .p-res-ok { color: var(--green-text); }
 .p-res-report { max-block-size: 20rem; overflow: auto; }

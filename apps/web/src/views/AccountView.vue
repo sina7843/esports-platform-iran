@@ -204,7 +204,7 @@ const facts = computed(() => {
 .p-account { gap: var(--space-7); }
 .p-account-id { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-5); align-items: center; }
 .p-account-id__who { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.p-account-id__name { margin: 0; font-size: 22px; line-height: 34px; font-weight: 900; }
+.p-account-id__name { margin: 0; font-size: var(--text-xl); line-height: 34px; font-weight: 900; }
 .p-account-id__badges { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-2); }
 .p-account-id__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .p-account-facts { margin-block-start: var(--space-5); }
@@ -212,15 +212,15 @@ const facts = computed(() => {
 .p-account-next { color: var(--green-text); }
 .p-account-device { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .p-account-device__name { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 800; }
-.p-account-device__ua { display: block; max-width: 30ch; font-size: 12px; color: var(--ink-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p-account-device__ua { display: block; max-width: 30ch; font-size: var(--text-micro); color: var(--ink-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .p-account-role { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-.p-account-role code, .p-account-scope { font-family: var(--font-mono); font-size: 12px; color: var(--ink-subtle); }
-.p-account-note { margin: 0; font-size: 13px; color: var(--ink-subtle); }
+.p-account-role code, .p-account-scope { font-family: var(--font-mono); font-size: var(--text-micro); color: var(--ink-subtle); }
+.p-account-note { margin: 0; font-size: var(--text-caption); color: var(--ink-subtle); }
 .p-account-muted { color: var(--ink-subtle); }
 .p-account-expiring { color: var(--warning-text); }
 .p-account-nowrap { white-space: nowrap; }
 .p-account-when { display: inline-flex; flex-direction: column; white-space: nowrap; }
-@media (max-width: 720px) {
+@media (max-width: 960px) {
   .p-account-id { grid-template-columns: auto minmax(0, 1fr); }
   .p-account-id__actions { grid-column: 1 / -1; }
   .p-account-id__actions > * { flex: 1 1 auto; }

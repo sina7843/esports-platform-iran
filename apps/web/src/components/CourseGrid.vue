@@ -36,6 +36,6 @@ const seats = (c: CourseCard) => (c.capacity === null ? t('acad.students', { n: 
 .p-cg-cover { display: grid; place-items: center; aspect-ratio: 16 / 9; background: var(--surface-sunken); color: var(--ink-subtle); }
 .p-cg-cover img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 .p-cg-body { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4) var(--space-5) var(--space-5); }
-.p-cg-title { margin: 0; font-size: 18px; line-height: 1.6; overflow-wrap: anywhere; }
-.p-cg-meta { margin: 0; color: var(--ink-muted); font-size: 14px; }
+.p-cg-title { margin: 0; font-size: var(--text-lg); line-height: 1.6; overflow-wrap: anywhere; }
+.p-cg-meta { margin: 0; color: var(--ink-muted); font-size: var(--text-sm); }
 </style>

@@ -138,7 +138,7 @@ async function create() {
 .p-rules-card { display: flex; flex-direction: column; gap: var(--space-2); }
 .p-rules-icon { display: grid; place-items: center; inline-size: 44px; block-size: 44px; border-radius: var(--radius-sm); background: var(--green-soft); color: var(--green-text); }
 .p-rules-title { margin: 0; color: var(--ink); }
-.p-rules-meta { font-size: 13px; color: var(--ink-subtle); }
+.p-rules-meta { font-size: var(--text-caption); color: var(--ink-subtle); }
 .p-rules-badges { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .p-rules-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-3); }
 .p-rules-list li { display: flex; flex-direction: column; gap: 2px; }

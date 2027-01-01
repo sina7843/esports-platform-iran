@@ -172,10 +172,10 @@ const N = { initialRating: nf('initialRating'), initialRd: nf('initialRd'), vol:
 <style scoped>
 .p-rsys { gap: var(--space-7); }
 .p-rsys-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); }
-.p-rsys-muted { margin: 0; color: var(--ink-muted); font-size: 13px; display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-.p-rsys-log { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); font-size: 13px; }
+.p-rsys-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.p-rsys-log { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-caption); }
 .p-rsys-err { color: var(--danger-text); }
 .p-rsys-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-4); }
 .p-rsys-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.p-rsys-rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-3); border-block-end: 1px solid var(--line); font-size: 14px; }
+.p-rsys-rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-3); border-block-end: 1px solid var(--line); font-size: var(--text-sm); }
 </style>

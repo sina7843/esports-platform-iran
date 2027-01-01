@@ -56,14 +56,14 @@ function back() {
 <style scoped>
 .p-forbidden-wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-9); align-items: center; padding-block: var(--space-8); }
 .p-forbidden-copy { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
-.p-forbidden-code { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 14px; font-weight: 800; color: var(--danger-text); }
-.p-forbidden-title { margin: 0; font-size: 48px; line-height: 64px; font-weight: 900; text-wrap: balance; }
-.p-forbidden-body { margin: 0; font-size: 17px; line-height: 30px; color: var(--ink-muted); max-width: 52ch; }
+.p-forbidden-code { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); font-weight: 800; color: var(--danger-text); }
+.p-forbidden-title { margin: 0; font-size: var(--text-4xl); line-height: 64px; font-weight: 900; text-wrap: balance; }
+.p-forbidden-body { margin: 0; font-size: var(--text-lg); line-height: 32px; color: var(--ink-muted); max-width: 52ch; }
 .p-forbidden-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .p-forbidden-help { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: var(--space-5); list-style: none; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
-.p-forbidden-help li { display: flex; gap: var(--space-3); align-items: flex-start; font-size: 14px; line-height: 24px; color: var(--ink-muted); }
+.p-forbidden-help li { display: flex; gap: var(--space-3); align-items: flex-start; font-size: var(--text-sm); line-height: 24px; color: var(--ink-muted); }
 .p-forbidden-help :deep(.q-icon) { color: var(--green-text); flex: none; margin-block-start: 2px; }
-.p-forbidden-meta { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); font-size: 13px; color: var(--ink-subtle); }
+.p-forbidden-meta { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); font-size: var(--text-caption); color: var(--ink-subtle); }
 /* illustration: hairline arena grid, outlined 403, a striped barrier and a chamfered lock tile (DS shapes only) */
 .p-forbidden-art { position: relative; aspect-ratio: 1 / 0.86; border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; background-color: var(--surface);
   background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px); background-size: 40px 40px; }
@@ -80,7 +80,7 @@ function back() {
   .p-forbidden-art__num { font-size: 104px; inset-block-start: 6%; }
   .p-forbidden-art__tile { inline-size: 96px; block-size: 96px; inset-block-start: 34%; }
   .p-forbidden-art__lock { inline-size: 56px; block-size: 56px; }
-  .p-forbidden-title { font-size: 34px; line-height: 50px; }
+  .p-forbidden-title { font-size: var(--text-3xl); line-height: 48px; }
 }
-@media (max-width: 560px) { .p-forbidden-actions > * { flex: 1 1 100%; } }
+@media (max-width: 640px) { .p-forbidden-actions > * { flex: 1 1 100%; } }
 </style>

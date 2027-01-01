@@ -196,20 +196,20 @@ const cat = (c: string) => t(`ntf.cat.${c}` as MessageKey);
 <style scoped>
 .p-settings { gap: var(--space-6); }
 .p-settings-ntf { gap: var(--space-6); }
-.p-settings-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--space-6); align-items: start; }
+.p-settings-layout { display: grid; grid-template-columns: var(--col-8) minmax(0, 1fr); gap: var(--grid-gutter); align-items: start; }
 .p-settings-main { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
 .p-settings-aside { position: sticky; inset-block-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
-.p-settings-h { margin: 0; font-size: 18px; line-height: 28px; font-weight: 900; }
+.p-settings-h { margin: 0; font-size: var(--text-lg); line-height: 28px; font-weight: 900; }
 .p-settings-ph { margin: 0; }
-.p-settings-d { margin: 0; font-size: 14px; line-height: 24px; color: var(--ink-muted); }
+.p-settings-d { margin: 0; font-size: var(--text-sm); line-height: 24px; color: var(--ink-muted); }
 .p-settings-rows { display: flex; flex-direction: column; }
 .p-settings-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3) var(--space-5); align-items: center; padding-block: var(--space-4); border-block-end: 1px solid var(--line); }
 .p-settings-row:last-child { border-block-end: 0; padding-block-end: 0; }
 .p-settings-row--switch { grid-template-columns: minmax(0, 1fr); }
 .p-settings-row:first-child { padding-block-start: var(--space-2); }
 .p-settings-row__label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.p-settings-row__label strong { font-size: 15px; }
-.p-settings-row__label span { font-size: 13px; line-height: 22px; color: var(--ink-subtle); }
+.p-settings-row__label strong { font-size: var(--text-md); }
+.p-settings-row__label span { font-size: var(--text-caption); line-height: 22px; color: var(--ink-subtle); }
 .p-settings-row__ctl { min-width: 0; justify-self: end; }
 .p-settings-row__ctl :deep(.q-select) { min-inline-size: 240px; }
 .p-settings-switches { display: flex; flex-direction: column; gap: var(--space-4); }
@@ -217,9 +217,9 @@ const cat = (c: string) => t(`ntf.cat.${c}` as MessageKey);
 .p-settings-cats legend { padding: 0; margin-block-end: var(--space-3); font-weight: 800; }
 .p-settings-quiet { display: grid; grid-template-columns: repeat(2, minmax(0, 160px)); gap: var(--space-4); }
 .p-settings-preview { display: flex; flex-direction: column; gap: var(--space-4); }
-.p-settings-sub { margin: 0; font-size: 15px; font-weight: 800; }
+.p-settings-sub { margin: 0; font-size: var(--text-md); font-weight: 800; }
 .p-settings-pad { block-size: var(--space-10); }
-@media (max-width: 1100px) {
+@media (max-width: 1200px) {
   .p-settings-layout { grid-template-columns: minmax(0, 1fr); }
   .p-settings-aside { position: static; }
 }

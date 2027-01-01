@@ -149,15 +149,15 @@ const needsAck = (n: Notification) => n.ackRequired && !n.ackAt;
 .p-notifications-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
 .p-notifications-bar__tabs { min-width: 0; flex: 1 1 520px; overflow-x: auto; }
 .p-notifications-day { display: flex; flex-direction: column; gap: var(--space-3); }
-.p-notifications-day__h { margin: 0; display: flex; align-items: center; gap: var(--space-3); font-size: 14px; font-weight: 800; color: var(--ink-muted); }
+.p-notifications-day__h { margin: 0; display: flex; align-items: center; gap: var(--space-3); font-size: var(--text-sm); font-weight: 800; color: var(--ink-muted); }
 .p-notifications-day__h::after { content: ''; flex: 1 1 auto; block-size: 1px; background: var(--line); }
 .p-notifications-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); overflow: hidden; }
 .p-notifications-list > li + li { border-block-start: 1px solid var(--line); }
-.p-notifications-meta { display: block; margin-block-start: var(--space-1); font-size: 12px; color: var(--ink-subtle); }
+.p-notifications-meta { display: block; margin-block-start: var(--space-1); font-size: var(--text-micro); color: var(--ink-subtle); }
 .p-notifications-meta .is-failed { color: var(--danger-text); }
 .p-notifications-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-.p-notifications-acked { font-size: 12px; color: var(--success-text); }
+.p-notifications-acked { font-size: var(--text-micro); color: var(--success-text); }
 .p-notifications-days { display: flex; flex-direction: column; gap: var(--space-6); }
 .p-notifications-more { display: flex; justify-content: center; }
-.p-notifications-summary { margin: 0; font-size: 13px; color: var(--ink-subtle); }
+.p-notifications-summary { margin: 0; font-size: var(--text-caption); color: var(--ink-subtle); }
 </style>

@@ -275,6 +275,6 @@ const LEVELS = ['basic', 'trusted', 'partner'].map((a) => ({ value: a, label: a 
 .p-rv-rows > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--line); }
 .p-rv-grow { flex: 1 1 260px; gap: var(--space-1); }
 .p-rv-p { margin: 0; }
-.p-rv-muted { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.p-rv-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
 .p-rv-link { font-weight: 800; color: var(--ink); }
 </style>

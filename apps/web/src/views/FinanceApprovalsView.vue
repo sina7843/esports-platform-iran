@@ -64,6 +64,6 @@ const cols = computed<QDataTableColumn<Approval>[]>(() => [
 
 <style scoped>
 .p-appr { gap: var(--space-6); }
-.p-appr-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
-@media (max-width: 1100px) { .p-appr-grid { grid-template-columns: minmax(0, 1fr); } }
+.p-appr-grid { display: grid; grid-template-columns: var(--col-7) minmax(0, 1fr); gap: var(--grid-gutter); align-items: start; }
+@media (max-width: 1200px) { .p-appr-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

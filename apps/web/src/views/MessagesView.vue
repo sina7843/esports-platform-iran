@@ -130,8 +130,8 @@ const activeRoom = computed(() => rooms.value?.find((r) => r.id === active.value
 
 <style scoped>
 .p-msg { gap: var(--space-6); }
-.p-msg-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--space-5); align-items: start; }
-.p-msg-empty { margin: 0; padding: var(--space-5); color: var(--ink-muted); font-size: 14px; }
+.p-msg-layout { display: grid; grid-template-columns: var(--col-4) minmax(0, 1fr); gap: var(--grid-gutter); align-items: start; }
+.p-msg-empty { margin: 0; padding: var(--space-5); color: var(--ink-muted); font-size: var(--text-sm); }
 .p-msg-rooms { margin: 0; padding: 0; list-style: none; }
 .p-msg-room { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); inline-size: 100%; min-block-size: 56px; padding: var(--space-2) var(--space-4); border: 0; border-block-end: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
 .p-msg-room:hover { background: var(--surface-hover); }
@@ -142,10 +142,10 @@ const activeRoom = computed(() => rooms.value?.find((r) => r.id === active.value
 .p-msg-list { flex: 1; margin: 0; padding: var(--space-4) var(--space-5); list-style: none; display: flex; flex-direction: column; gap: var(--space-3); max-block-size: 60vh; overflow-y: auto; }
 .p-msg-item { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); max-inline-size: 80%; }
 .p-msg-item--mine { align-self: flex-end; align-items: flex-end; }
-.p-msg-meta { font-size: 12px; color: var(--ink-subtle); }
+.p-msg-meta { font-size: var(--text-micro); color: var(--ink-subtle); }
 .p-msg-bubble { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--surface-sunken); border: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
 .p-msg-item--mine .p-msg-bubble { background: var(--green-soft); border-color: var(--green-line); }
-.p-msg-muted { margin: 0; color: var(--ink-subtle); font-size: 13px; }
+.p-msg-muted { margin: 0; color: var(--ink-subtle); font-size: var(--text-caption); }
 .p-msg-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3); align-items: end; padding: var(--space-4) var(--space-5); border-block-start: 1px solid var(--line); }
-@media (max-width: 900px) { .p-msg-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 960px) { .p-msg-layout { grid-template-columns: minmax(0, 1fr); } }
 </style>

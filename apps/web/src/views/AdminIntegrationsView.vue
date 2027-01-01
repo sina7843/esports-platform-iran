@@ -247,9 +247,9 @@ const state = (l: { loading: { value: boolean }; error: { value: ApiClientError 
 .p-int-rows > li { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--line); }
 .p-int-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); }
 .p-int-rows > li.p-int-head { flex-direction: row; }
-.p-int-muted { margin: 0; color: var(--ink-muted); font-size: 13px; }
-.p-int-bad { margin: 0; padding-inline-start: var(--space-5); color: var(--danger-text); font-size: 13px; }
-.p-int-err { color: var(--danger-text); font-size: 13px; }
+.p-int-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
+.p-int-bad { margin: 0; padding-inline-start: var(--space-5); color: var(--danger-text); font-size: var(--text-caption); }
+.p-int-err { color: var(--danger-text); font-size: var(--text-caption); }
 .p-int-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-4); }
 .p-int-set { margin: 0; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); }
 .p-int-set legend { padding-inline: var(--space-2); font-weight: 800; }

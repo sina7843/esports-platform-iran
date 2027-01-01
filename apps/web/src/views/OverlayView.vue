@@ -63,6 +63,6 @@ const sep = computed(() => (isRtl() ? '، ' : ', '));
 <style scoped>
 :global(html:has(.p-overlay)), :global(body:has(.p-overlay)), :global(.k-bare:has(.p-overlay)) { background: transparent; }
 .p-overlay { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5); }
-.p-overlay-label { margin: 0; align-self: flex-start; padding: var(--space-1) var(--space-3); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink-muted); font-size: 13px; font-weight: 700; }
+.p-overlay-label { margin: 0; align-self: flex-start; padding: var(--space-1) var(--space-3); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink-muted); font-size: var(--text-caption); font-weight: 700; }
 .p-overlay-row { display: flex; flex-wrap: wrap; gap: var(--space-4); }
 </style>

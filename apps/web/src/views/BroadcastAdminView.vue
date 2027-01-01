@@ -245,12 +245,12 @@ const opts = (keys: string[], prefix: string) => keys.map((k) => ({ value: k, la
 <style scoped>
 .p-bc { gap: var(--space-7); }
 .p-bc-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); }
-.p-bc-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: 13px; color: var(--ink-subtle); }
+.p-bc-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-caption); color: var(--ink-subtle); }
 .p-bc-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-3); align-items: end; }
 .p-bc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-4); align-items: end; }
 .p-bc-end { align-self: end; }
 .p-bc-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.p-bc-rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-3); border-block-end: 1px solid var(--line); font-size: 14px; }
+.p-bc-rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-3); border-block-end: 1px solid var(--line); font-size: var(--text-sm); }
 .p-bc-set { margin: 0; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); }
 .p-bc-set legend { padding-inline: var(--space-2); font-weight: 800; }
 </style>

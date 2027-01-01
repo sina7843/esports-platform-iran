@@ -368,9 +368,9 @@ const setDecision = (impId: string, row: number, v: boolean | null) => { (decisi
 .p-lan-rows { margin: 0; padding: 0; list-style: none; }
 .p-lan-rows > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--line); }
 .p-lan-p { margin: 0; }
-.p-lan-muted { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.p-lan-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
 .p-lan-warn { color: var(--warning-text); }
-.p-lan-gate { display: flex; align-items: center; gap: var(--space-3); margin: 0; padding: var(--space-4); border-radius: var(--radius-md); font-size: 20px; font-weight: 800; }
+.p-lan-gate { display: flex; align-items: center; gap: var(--space-3); margin: 0; padding: var(--space-4); border-radius: var(--radius-md); font-size: var(--text-xl); font-weight: 800; }
 .p-lan-gate.is-ok { background: var(--success-soft); color: var(--success-text); }
 .p-lan-gate.is-no { background: var(--danger-soft); color: var(--danger-text); }
 </style>

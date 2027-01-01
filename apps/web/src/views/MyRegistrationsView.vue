@@ -244,12 +244,12 @@ const buy = () => {
 .p-regs { gap: var(--space-7); }
 .p-regs-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .p-regs-h { margin: 0; }
-.p-regs-muted { margin: 0; color: var(--ink-muted); font-size: 13px; }
-.p-regs-list { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); font-size: 14px; }
+.p-regs-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
+.p-regs-list { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-sm); }
 .p-regs-more summary { cursor: pointer; min-block-size: 44px; display: flex; align-items: center; font-weight: 700; color: var(--green-text); }
 .p-regs-roster, .p-regs-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.p-regs-roster li, .p-regs-rows li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding-block: var(--space-2); border-block-end: 1px solid var(--line); font-size: 14px; }
+.p-regs-roster li, .p-regs-rows li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding-block: var(--space-2); border-block-end: 1px solid var(--line); font-size: var(--text-sm); }
 .p-regs-sub { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: var(--space-3); align-items: end; }
-.p-regs-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6); align-items: start; }
-@media (max-width: 900px) { .p-regs-two { grid-template-columns: minmax(0, 1fr); } }
+.p-regs-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--grid-gutter); align-items: start; }
+@media (max-width: 960px) { .p-regs-two { grid-template-columns: minmax(0, 1fr); } }
 </style>

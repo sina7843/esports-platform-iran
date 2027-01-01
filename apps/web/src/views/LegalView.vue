@@ -44,6 +44,6 @@ const tab = computed({ get: () => kind.value, set: (v: string) => void router.pu
 .p-legal { gap: var(--space-6); }
 .p-legal-doc { display: flex; flex-direction: column; gap: var(--space-4); max-inline-size: 72ch; }
 .p-legal-title { margin: 0; }
-.p-legal-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin: 0; font-size: 13px; color: var(--ink-subtle); }
-.p-legal-body { white-space: pre-wrap; font-size: 16px; line-height: 30px; color: var(--ink); }
+.p-legal-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin: 0; font-size: var(--text-caption); color: var(--ink-subtle); }
+.p-legal-body { white-space: pre-wrap; font-size: var(--text-md); line-height: 30px; color: var(--ink); }
 </style>

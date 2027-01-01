@@ -306,23 +306,23 @@ const me = computed(() => session.me?.principal.id ?? '');
 
 <style scoped>
 .p-tp-p { margin: 0; }
-.p-tp-muted { display: block; margin: 0; color: var(--ink-muted); font-size: 13px; }
+.p-tp-muted { display: block; margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
 .p-tp-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
 .p-tp-id { display: flex; flex-wrap: wrap; gap: var(--space-5); align-items: center; }
 .p-tp-id__text { flex: 1 1 220px; gap: var(--space-1); }
 .p-tp-tiles { display: grid; grid-template-columns: repeat(3, minmax(120px, 1fr)); gap: var(--space-3); flex: 2 1 420px; }
 @media (max-width: 640px) { .p-tp-tiles { grid-template-columns: 1fr; } }
 .p-tp-cols { display: grid; grid-template-columns: 1.75fr 1fr; gap: var(--space-6); align-items: start; }
-@media (max-width: 1100px) { .p-tp-cols { grid-template-columns: 1fr; } }
+@media (max-width: 1200px) { .p-tp-cols { grid-template-columns: 1fr; } }
 .p-tp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-3); }
 .p-tp-day { display: grid; grid-template-columns: 88px 1fr; gap: var(--space-3); padding-block: var(--space-2); border-block-end: 1px solid var(--line); }
-.p-tp-day__label { font-weight: 800; font-size: 13px; }
+.p-tp-day__label { font-weight: 800; font-size: var(--text-caption); }
 .p-tp-agenda { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-2); }
 .p-tp-agenda li { display: flex; align-items: center; gap: var(--space-3); padding-inline-start: var(--space-3); border-inline-start: 3px solid var(--line); }
 .p-tp-agenda li > :nth-child(2) { flex: 1; }
 .p-tp-agenda li.is-match { border-inline-start-color: var(--red); }
 .p-tp-agenda li.is-practice { border-inline-start-color: var(--green); }
 .p-tp-agenda li.is-scrim { border-inline-start-color: var(--info-text); }
-.p-tp-time { font-weight: 800; color: var(--green-text); font-size: 13px; }
+.p-tp-time { font-weight: 800; color: var(--green-text); font-size: var(--text-caption); }
 .p-tp-req { display: grid; gap: var(--space-2); padding-block: var(--space-3); border-block-start: 1px solid var(--line); }
 </style>

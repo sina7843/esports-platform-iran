@@ -155,8 +155,8 @@ async function remove() {
 .p-tc-list li + li { border-block-start: 1px solid var(--line); }
 .p-tc-s { display: flex; flex: 1 1 200px; flex-direction: column; min-inline-size: 0; overflow-wrap: anywhere; }
 .p-tc-video { flex: 1 0 100%; }
-.p-tc-muted { color: var(--ink-muted); font-size: 14px; }
+.p-tc-muted { color: var(--ink-muted); font-size: var(--text-sm); }
 .p-tc-none { margin: 0; padding: var(--space-5); color: var(--ink-muted); }
 .p-tc-form { margin-block-start: var(--space-4); }
-.p-tc-h { margin: 0; font-size: 16px; }
+.p-tc-h { margin: 0; font-size: var(--text-md); }
 </style>

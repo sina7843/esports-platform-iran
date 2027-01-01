@@ -104,10 +104,10 @@ const guide = computed(() => [t('acad.l.g1'), t('acad.l.g2'), t('acad.l.g3'), t(
 
 <style scoped>
 .p-ck-head { justify-content: space-between; }
-.p-ck-h { margin: 0; font-size: 16px; }
-.p-ck-note { margin: 0; color: var(--ink-muted); font-size: 14px; }
+.p-ck-h { margin: 0; font-size: var(--text-md); }
+.p-ck-note { margin: 0; color: var(--ink-muted); font-size: var(--text-sm); }
 .p-ck-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--space-4); }
-.p-ck-f { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); min-inline-size: 0; font-size: 14px; }
+.p-ck-f { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); min-inline-size: 0; font-size: var(--text-sm); }
 .p-ck-guide { margin: var(--space-2) 0 0; padding-inline-start: var(--space-5); line-height: 2; }
 summary { min-block-size: 32px; cursor: pointer; font-weight: 700; }
 </style>

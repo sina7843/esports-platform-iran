@@ -7,7 +7,6 @@ import {
 } from '@esp/ui';
 import { esp05 } from '../api/esp05';
 import { esp06, type PublicPost } from '../api/esp06';
-import { isOn } from '../features';
 import { t } from '../i18n';
 import { session } from '../session';
 import { settings } from '../settings';
@@ -16,7 +15,7 @@ import { useLoad } from '../useLoad';
 
 /**
  * Spec docs/redesign/03-specs/home.md — the reference page. UX-002: personal when signed in, public overview otherwise.
- * The live board and the «today» ticker need backlog 0.1 / 2.7 and are gated (features.ts) until the API ships them.
+ * «Live now» lists the running events and is left out when there is none.
  */
 const router = useRouter();
 const { data, loading, error, load } = useLoad(() => esp06.home());
@@ -32,7 +31,8 @@ function search(v: string) {
 const events = computed(() => (data.value?.events ?? []).filter((e) => e.state !== 'cancelled'));
 const featured = computed(() => events.value[0] ?? null);
 const featuredStatus = computed(() => statusBadge(EVENT_STATUS, featured.value?.state));
-const upcoming = computed(() => events.value.slice(0, 3));
+const live = computed(() => events.value.filter((e) => e.state === 'active').slice(0, 3));
+const upcoming = computed(() => events.value.filter((e) => e.state !== 'active').slice(0, 3));
 const news = computed(() => data.value?.news ?? []);
 const next = computed(() => (data.value?.calendar ?? []).filter((m) => new Date(m.scheduledAt).getTime() > Date.now() - 3 * 3600_000)[0] ?? null);
 const arrowEnd = computed(() => (isRtl() ? 'arrow-left' : 'arrow-right'));
@@ -107,7 +107,7 @@ const mine = (id: string) => id === session.me?.principal.id;
     <QContainer>
       <div class="p-home-sections">
         <QSection id="path" :title="t('hm.path')">
-          <div class="k-grid--4 p-grid">
+          <div class="k-grid k-grid--4">
             <QDiscoveryCard icon="trophy" :title="t('hm.p1')" :description="t('hm.p1d')" href="/events" :heading-level="3" />
             <QDiscoveryCard icon="users" :title="t('hm.p2')" :description="t('hm.p2d')" href="/recruitment" :heading-level="3" />
             <QDiscoveryCard icon="chart" :title="t('hm.p3')" :description="t('hm.p3d')" href="/rankings" :heading-level="3" />
@@ -115,9 +115,13 @@ const mine = (id: string) => id === session.me?.principal.id;
           </div>
         </QSection>
 
-        <!-- backlog 0.1 / 2.7: the live board needs a public "live now / today" feed; until then the spec's later state -->
-        <QSection id="live" :eyebrow="t('hm.now')" :title="t('hm.liveToday')">
-          <QDataState v-if="!isOn('2.7')" state="later" />
+        <QSection v-if="live.length" id="live" :title="t('hm.liveNow')">
+          <div class="k-grid">
+            <QEventCard
+              v-for="e in live" :key="e.id" :href="`/events/${encodeURIComponent(e.id)}`" :title="e.name" status="live"
+              :date="e.startsAt ? formatJalali(e.startsAt, 'date') : undefined"
+            />
+          </div>
         </QSection>
 
         <QSection id="events" :title="t('hm.upcoming')">
@@ -126,7 +130,7 @@ const mine = (id: string) => id === session.me?.principal.id;
           <p v-else-if="!upcoming.length" class="p-muted">{{ t('hm.noEvent') }}</p>
           <div v-else class="k-grid">
             <QEventCard
-              v-for="e in upcoming" :key="e.id" :href="`/events/${encodeURIComponent(e.id)}`" :title="e.name" :status="(e.state === 'active' ? 'live' : e.state) as never"
+              v-for="e in upcoming" :key="e.id" :href="`/events/${encodeURIComponent(e.id)}`" :title="e.name" :status="e.state as never"
               :date="e.startsAt ? formatJalali(e.startsAt, 'date') : undefined"
             />
           </div>
@@ -176,26 +180,26 @@ const mine = (id: string) => id === session.me?.principal.id;
 <style scoped>
 :global(.k-shell--public .k-main:has(.p-home)) { padding-block-start: 0; }
 .p-h { margin: 0; }
-.p-muted { margin: 0; color: var(--ink-muted); font-size: 14px; }
+.p-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-sm); }
 .p-home { display: flex; flex-direction: column; gap: var(--space-10); }
 .p-home-sections { display: flex; flex-direction: column; gap: var(--space-10); }
 .p-hero { position: relative; overflow: hidden; border-block-end: 1px solid var(--line); background-color: var(--bg);
   background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
   background-size: 56px 56px; background-position: center top; }
 .p-hero::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to bottom, transparent 55%, var(--bg)); }
-.p-hero__inner { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: var(--space-8); align-items: center; padding-block: var(--space-10); }
+.p-hero__inner { position: relative; z-index: 1; display: grid; grid-template-columns: var(--col-6) minmax(0, 1fr); gap: var(--grid-gutter); align-items: center; padding-block: var(--space-10); }
 .p-hero__copy { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
-.p-hero__eyebrow { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 14px; font-weight: 700; color: var(--green-text); }
-.p-hero__title { margin: 0; font-size: 64px; line-height: 80px; font-weight: 900; text-wrap: balance; }
+.p-hero__eyebrow { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); font-weight: 700; color: var(--green-text); }
+.p-hero__title { margin: 0; font-size: var(--text-5xl); line-height: 80px; font-weight: 900; text-wrap: balance; }
 .p-hero__title em { font-style: normal; color: var(--green-text); }
-.p-hero__body { margin: 0; font-size: 18px; line-height: 32px; color: var(--ink-muted); max-width: 52ch; }
+.p-hero__body { margin: 0; font-size: var(--text-lg); line-height: 32px; color: var(--ink-muted); max-width: 52ch; }
 .p-hero__ctas { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .p-hero__search { display: flex; flex-direction: column; gap: var(--space-3); max-width: 560px; }
 .p-hero__chips { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-.p-hero__chips-label { font-size: 13px; color: var(--ink-subtle); }
-.p-hero__chip { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; font-size: 12px; font-weight: 800; color: var(--ink-muted); text-decoration: none; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); direction: ltr; }
+.p-hero__chips-label { font-size: var(--text-caption); color: var(--ink-subtle); }
+.p-hero__chip { display: inline-flex; align-items: center; min-height: 32px; padding: 0 var(--space-3); font-size: var(--text-micro); font-weight: 800; color: var(--ink-muted); text-decoration: none; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); direction: ltr; }
 .p-hero__chip:hover { color: var(--green-text); border-color: var(--green-line); }
-.p-hero__trust { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--ink-muted); }
+.p-hero__trust { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin: 0; padding: 0; list-style: none; font-size: var(--text-caption); color: var(--ink-muted); }
 .p-hero__trust li { display: inline-flex; align-items: center; gap: var(--space-2); }
 .p-hero__trust .q-icon { color: var(--green-text); }
 .p-board { position: relative; min-width: 0; }
@@ -204,30 +208,29 @@ const mine = (id: string) => id === session.me?.principal.id;
 .p-board__game { font-size: 52px; line-height: 1; font-weight: 900; color: transparent; -webkit-text-stroke: 1.5px var(--control-border); white-space: nowrap; direction: ltr; }
 .p-board__tags { position: absolute; inset-block-start: var(--space-4); inset-inline: var(--space-4); display: flex; justify-content: space-between; gap: var(--space-2); }
 .p-board__body { padding: var(--space-6); display: flex; flex-direction: column; gap: var(--space-4); }
-.p-board__title { margin: 0; font-size: 26px; line-height: 36px; font-weight: 900; }
-.p-board__org { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 13px; color: var(--ink-muted); }
+.p-board__title { margin: 0; font-size: var(--text-xl); line-height: 32px; font-weight: 900; }
+.p-board__org { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-caption); color: var(--ink-muted); }
 .p-board__facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); margin: 0; }
 .p-board__facts div { padding: var(--space-3); background: var(--surface-sunken); border: 1px solid var(--line); border-radius: var(--radius-md); min-width: 0; }
-.p-board__facts dt { font-size: 12px; color: var(--ink-subtle); }
-.p-board__facts dd { margin: 0; font-weight: 800; font-size: 15px; }
+.p-board__facts dt { font-size: var(--text-micro); color: var(--ink-subtle); }
+.p-board__facts dd { margin: 0; font-weight: 800; font-size: var(--text-md); }
 .p-board__foot { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
 .p-board__mine { display: flex; flex-direction: column; gap: var(--space-4); }
-.p-grid { display: grid; gap: var(--space-4); }
 .p-rank-list { margin: 0; padding: 0; list-style: none; }
 .p-rank-list > li + li { border-block-start: 1px solid var(--line); }
-.p-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+.p-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--grid-gutter); align-items: start; }
 .p-news { display: flex; flex-direction: column; gap: var(--space-3); }
-.p-cta-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-5); align-items: stretch; }
+.p-cta-row { display: grid; grid-template-columns: var(--col-8) minmax(0, 1fr); gap: var(--grid-gutter); align-items: stretch; }
 .p-verify { display: flex; flex-direction: column; gap: var(--space-3); }
-.p-verify p { margin: 0; color: var(--ink-muted); font-size: 14px; }
-@media (max-width: 1100px) { .p-hero__title { font-size: 52px; line-height: 66px; } }
+.p-verify p { margin: 0; color: var(--ink-muted); font-size: var(--text-sm); }
+@media (max-width: 1200px) { .p-hero__title { font-size: var(--text-4xl); line-height: 60px; } }
 @media (max-width: 960px) {
   .p-hero__inner { grid-template-columns: minmax(0, 1fr); }
   .p-board { max-width: 560px; }
   .p-two, .p-cta-row { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 560px) {
-  .p-hero__title { font-size: 38px; line-height: 52px; }
+@media (max-width: 640px) {
+  .p-hero__title { font-size: var(--text-3xl); line-height: 48px; }
   .p-hero__ctas > * { flex: 1 1 100%; }
   .p-board__cover { height: 128px; }
 }

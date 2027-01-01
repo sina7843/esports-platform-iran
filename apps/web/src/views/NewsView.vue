@@ -134,9 +134,9 @@ const card = (p: PublicPost) => ({
 .p-news-tools { display: flex; flex-direction: column; gap: var(--space-4); }
 .p-news-lowdata { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-5);
   padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
-.p-news-lowdata__text { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; font-size: 13px; line-height: 22px; color: var(--ink-muted); max-width: 72ch; }
+.p-news-lowdata__text { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; font-size: var(--text-caption); line-height: 22px; color: var(--ink-muted); max-width: 72ch; }
 .p-news-lowdata__text .q-icon { flex: none; color: var(--green-text); margin-block-start: 1px; }
-.p-news-top { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+.p-news-top { display: grid; grid-template-columns: var(--col-7) minmax(0, 1fr); gap: var(--grid-gutter); align-items: start; }
 .p-news-side { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .p-news-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
 .p-news-list > li { min-width: 0; display: flex; }

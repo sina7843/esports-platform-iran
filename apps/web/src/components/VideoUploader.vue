@@ -88,5 +88,5 @@ async function remove() {
 
 <style scoped>
 .c-vu { gap: var(--space-3); }
-.c-vu-note { margin: 0; color: var(--ink-muted); font-size: 14px; }
+.c-vu-note { margin: 0; color: var(--ink-muted); font-size: var(--text-sm); }
 </style>

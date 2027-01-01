@@ -108,12 +108,12 @@ const OPEN = ['scheduled', 'awaiting_sides', 'awaiting_readiness'];
 <style scoped>
 .p-cal { gap: var(--space-6); }
 .p-cal-day { display: flex; flex-direction: column; gap: var(--space-3); }
-.p-cal-dayh { margin: 0; display: flex; align-items: center; gap: var(--space-2); font-size: 15px; font-weight: 800; color: var(--green-text); }
+.p-cal-dayh { margin: 0; display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-md); font-weight: 800; color: var(--green-text); }
 .p-cal-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-block-start: 1px solid var(--line); }
 .p-cal-more { flex: 1 1 100%; }
 .p-cal-more summary { cursor: pointer; min-block-size: 44px; display: flex; align-items: center; font-weight: 700; color: var(--green-text); }
 .p-cal-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-3); align-items: end; }
 .p-cal-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.p-cal-rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-3); border-block-end: 1px solid var(--line); font-size: 14px; }
-@media (max-width: 720px) { .p-cal-form { grid-template-columns: minmax(0, 1fr); } }
+.p-cal-rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-3); border-block-end: 1px solid var(--line); font-size: var(--text-sm); }
+@media (max-width: 960px) { .p-cal-form { grid-template-columns: minmax(0, 1fr); } }
 </style>

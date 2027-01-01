@@ -98,7 +98,7 @@ const refunded = computed(() => (order.value?.payments ?? []).reduce((n, p) => n
 <style scoped>
 .p-pay { gap: var(--space-6); }
 .p-pay-wrap { display: flex; flex-direction: column; gap: var(--space-4); max-inline-size: 640px; }
-.p-pay-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-2); font-size: 14px; }
+.p-pay-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-sm); }
 .p-pay-list li { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
 @media print { .p-pay-actions { display: none; } }
 </style>

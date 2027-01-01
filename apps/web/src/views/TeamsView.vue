@@ -171,12 +171,12 @@ const pendingTransfers = computed(() => (transfers.data.value?.items ?? []).filt
 
 <style scoped>
 .p-myteams { gap: var(--space-7); }
-.p-myteams-muted { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.p-myteams-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
 .p-myteams-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.p-myteams-rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-3); border-block-end: 1px solid var(--line); font-size: 14px; }
+.p-myteams-rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-3); border-block-end: 1px solid var(--line); font-size: var(--text-sm); }
 .p-myteams-rows li:last-child { border-block-end: 0; }
 .p-myteams-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6); align-items: start; }
 .p-myteams-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--space-4); }
 .p-myteams-span { grid-column: 1 / -1; }
-@media (max-width: 900px) { .p-myteams-two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 960px) { .p-myteams-two { grid-template-columns: minmax(0, 1fr); } }
 </style>

@@ -130,15 +130,15 @@ const report = (m: Message) => act(() => esp06.report('chat', m._id, 'reported f
 
 <style scoped>
 .p-cc { display: flex; flex-direction: column; }
-.p-cc-h { margin: 0; padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--line); font-size: 16px; }
+.p-cc-h { margin: 0; padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--line); font-size: var(--text-md); }
 .p-cc-log { block-size: clamp(260px, 50vh, 520px); padding: var(--space-3) var(--space-4); overflow-y: auto; overscroll-behavior: contain; }
 .p-cc-log ol { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
 .p-cc-log li { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
-.p-cc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--ink-muted); font-size: 12px; }
+.p-cc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--ink-muted); font-size: var(--text-micro); }
 .p-cc-text { margin: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-sunken); white-space: pre-wrap; overflow-wrap: anywhere; }
 .p-cc-mine .p-cc-text { border-color: var(--green-line); background: var(--green-soft); }
 .p-cc-acts { display: flex; flex-wrap: wrap; }
-.p-cc-muted { margin: 0; color: var(--ink-muted); font-size: 14px; }
+.p-cc-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-sm); }
 .p-cc-closed { margin: 0; padding: var(--space-4); border-block-start: 1px solid var(--line); color: var(--ink-muted); }
 .p-cc-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-block-start: 1px solid var(--line); }
 </style>

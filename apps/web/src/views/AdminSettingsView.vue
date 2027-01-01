@@ -164,15 +164,15 @@ const healthStatus = (s: string) => (['healthy', 'ok', 'configured', 'available'
 <style scoped>
 .p-aset { gap: var(--space-7); }
 .p-aset-h { margin: 0; }
-.p-aset-p { margin: 0; font-size: 14px; }
+.p-aset-p { margin: 0; font-size: var(--text-sm); }
 .p-aset-grid { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
 .p-aset-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-2); }
 .p-aset-rows li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
 .p-aset-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-3); }
 .p-aset-key { font-weight: 800; }
-.p-aset-muted { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.p-aset-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
 .p-aset-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-3); align-items: end; }
 .p-aset-more summary { cursor: pointer; min-block-size: 44px; display: flex; align-items: center; font-weight: 700; color: var(--green-text); }
-.p-aset-log { margin: 0; padding-inline-start: var(--space-5); font-size: 13px; color: var(--ink-muted); display: flex; flex-direction: column; gap: var(--space-1); }
-@media (max-width: 720px) { .p-aset-form { grid-template-columns: minmax(0, 1fr); } }
+.p-aset-log { margin: 0; padding-inline-start: var(--space-5); font-size: var(--text-caption); color: var(--ink-muted); display: flex; flex-direction: column; gap: var(--space-1); }
+@media (max-width: 960px) { .p-aset-form { grid-template-columns: minmax(0, 1fr); } }
 </style>

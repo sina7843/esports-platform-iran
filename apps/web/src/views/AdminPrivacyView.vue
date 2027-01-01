@@ -187,12 +187,12 @@ const listState = (l: { loading: { value: boolean }; error: { value: ApiClientEr
 
 <style scoped>
 .p-apriv { gap: var(--space-7); }
-.p-apriv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.p-apriv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--grid-gutter); }
 .p-apriv-inline { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: var(--space-3); align-items: end; }
 .p-apriv-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); }
 .p-apriv-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.p-apriv-rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-3); border-block-end: 1px solid var(--line); font-size: 14px; }
-.p-apriv-log { margin: var(--space-3) 0 0; padding-inline-start: var(--space-5); font-size: 13px; display: flex; flex-direction: column; gap: var(--space-1); }
-.p-apriv-muted { margin: 0; color: var(--ink-muted); font-size: 13px; }
-@media (max-width: 720px) { .p-apriv-grid { grid-template-columns: minmax(0, 1fr); } }
+.p-apriv-rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-3); border-block-end: 1px solid var(--line); font-size: var(--text-sm); }
+.p-apriv-log { margin: var(--space-3) 0 0; padding-inline-start: var(--space-5); font-size: var(--text-caption); display: flex; flex-direction: column; gap: var(--space-1); }
+.p-apriv-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
+@media (max-width: 960px) { .p-apriv-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>
