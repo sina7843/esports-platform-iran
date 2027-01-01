@@ -105,9 +105,16 @@ export class NewsService {
       relations.disciplineId = r.m.disciplineId;
       relations.participationIds = r.m.participantIds ?? [];
     }
+    const spoiler = input.kind === 'result' || input.kind === 'decision' ? true : (input.spoiler ?? !!relations.matchId);
     if (relations.matchId && input.eventId) {
-      const m = await this.c.matches.findOne({ _id: relations.matchId }, { projection: { eventId: 1 } });
+      const m = await this.c.matches.findOne({ _id: relations.matchId });
       if (!m || m.eventId !== input.eventId) throw new DomainError('VALIDATION_FAILED', 'the match is not part of this event');
+      // The post names who plays the match. Only for a spoiler post: it waits for the stream delay, and the sides of a later round are themselves a result.
+      if (spoiler && !relations.teamIds.length && !relations.principalIds.length) {
+        const of = await this.matchRelations(m);
+        relations.teamIds = of.teamIds;
+        if (!of.teamIds.length) relations.principalIds = of.principalIds;
+      }
     }
     if (title.length < 3) throw new DomainError('VALIDATION_FAILED', 'title is required');
     if (input.kind === 'quote' && (!input.quote?.text || !input.quote.speaker)) throw new DomainError('VALIDATION_FAILED', 'a quote needs text and speaker');
@@ -121,7 +128,7 @@ export class NewsService {
       source: input.official ? 'official' : 'reporter', authorId: actor, occurredAt: input.occurredAt ?? iso(), publishAt: null, publishedAt: null, state: 'draft', pinned: false, highlighted: false,
       category: clean(input.category ?? 'news', 40) || 'news', tags: (input.tags ?? []).map((t) => clean(t, 40)).filter(Boolean).slice(0, 10),
       seo: { title: input.seo?.title ? clean(input.seo.title, 70) : null, description: input.seo?.description ? clean(input.seo.description, 170) : null, canonical: input.seo?.canonical ?? null, shareImageFileId: null },
-      resultRef, spoiler: input.kind === 'result' || input.kind === 'decision' ? true : (input.spoiler ?? !!relations.matchId), dedupeKey: null, versions: [], editedAt: null, withdrawal: null, correction: null,
+      resultRef, spoiler, dedupeKey: null, versions: [], editedAt: null, withdrawal: null, correction: null,
       internalNotes: [], assigneeId: null, reviewNote: null, createdAt: iso(), updatedAt: iso(), version: 0,
     };
     // EDIT-004 duplicate warning: same match and kind recently, by anyone
@@ -364,6 +371,18 @@ export class NewsService {
     }
     const author = p.authorId === 'system' ? null : await this.c.profiles.findOne({ _id: p.authorId }, { projection: { nickname: 1 } });
     return { ...publicPost(p), author: author ? { id: p.authorId, nickname: author.nickname } : null };
+  }
+  /** Article page: the post plus the public pages of the teams and players it is about. */
+  async article(slug: string) {
+    const p = await this.bySlug(slug);
+    if (p.withdrawal) return { ...p, teams: [], players: [] };
+    const { matchId, teamIds, principalIds } = p.relations;
+    // an automatic match post stores the whole roster; the lineup of a team match is not public (match room), so only its teams are named
+    const playerIds = p.source === 'automatic' && matchId && teamIds.length ? [] : principalIds;
+    const teams = await this.c.teams.find({ _id: { $in: teamIds } }, { projection: { name: 1 } }).toArray();
+    const active = await this.c.principals.find({ _id: { $in: playerIds }, status: 'active' }, { projection: { _id: 1 } }).toArray();
+    const players = await this.c.profiles.find({ _id: { $in: active.map((x) => x._id) } }, { projection: { nickname: 1 } }).toArray();
+    return { ...p, teams: teams.map((x) => ({ id: x._id, name: x.name })), players: players.map((x) => ({ id: x._id, nickname: x.nickname })) };
   }
   /** EDIT-006: SEO metadata and NewsArticle structured data (JSON-LD safe for inline embedding). */
   async meta(slug: string, origin: string) {

@@ -10,8 +10,11 @@ import { esp02, type PublicPlayer } from '../api/esp02';
 import { esp05, type Declared, type Honor } from '../api/esp05';
 import { toClientError } from '../errors';
 import { honorLabel, t, type MessageKey } from '../i18n';
+import { labelOf, nameOf } from '../names';
 import { session } from '../session';
 import { useDataState } from '../useDataState';
+import RatingRecord from '../components/RatingRecord.vue';
+import NameOf from '../components/NameOf.vue';
 
 /** Spec docs/redesign/03-specs/player.md — USR-003..008/011 public profile; the server already removed fields the viewer may not see. */
 const route = useRoute();
@@ -87,12 +90,12 @@ const rank = (p: number | null) => (p === 1 || p === 2 || p === 3 ? p : undefine
 
 <template>
   <QContainer>
-    <QDataState v-if="ds.state.value !== 'content' || !data" v-bind="ds.props.value" @retry="load" />
+    <QDataState v-if="ds.state.value !== 'content' || !data" page v-bind="ds.props.value" @retry="load" />
     <div v-else class="k-stack p-player">
       <QBreadcrumb :items="[{ label: t('pl.home'), href: '/' }, { label: t('pl.recruitment'), href: '/recruitment' }, { label: data.nickname }]" />
       <QProfileHeader
         kind="player" :name="data.nickname" :handle="`@${data.nickname}`" :initial="Array.from(data.nickname)[0]" :avatar-src="data.avatarUrl ?? undefined"
-        :cover-text="data.games.map((g) => g.gameId).join(' · ') || undefined" :verified="data.badges.some((b) => b.kind === 'identity')" :verified-label="t('pl.verified')"
+        :cover-text="data.games.flatMap((g) => nameOf(g.gameId)?.label ?? []).join(' · ') || undefined" :verified="data.badges.some((b) => b.kind === 'identity')" :verified-label="t('pl.verified')"
         :kind-label="t('pl.kind')" :badges="badges" hide-career :heading-level="1"
         :following="canAct ? following : undefined" :on-follow-change="canAct ? onFollow : false" :follow-label="t('pl.follow')" :following-label="t('pl.following')"
         :menu-items="canAct ? [{ label: t('pl.block'), icon: 'ban', danger: true, onSelect: () => (blocking = true) }] : undefined"
@@ -101,13 +104,13 @@ const rank = (p: number | null) => (p === 1 || p === 2 || p === 3 ? p : undefine
         <div class="p-player-main">
           <QSection v-if="data.gameIdentities.length" id="ids" small :title="t('pl.ids')">
             <div class="p-player-list">
-              <QGameIdentity v-for="g in data.gameIdentities" :key="g.gameId + g.platform" :game="g.gameId" :platform="g.platform" :value="g.value" :state="g.verified ? 'verified' : 'unverified'" :on-edit="false" />
+              <QGameIdentity v-for="g in data.gameIdentities" :key="g.gameId + g.platform" :game="labelOf(g.gameId)" :platform="g.platform" :value="g.value" :state="g.verified ? 'verified' : 'unverified'" :on-edit="false" />
             </div>
           </QSection>
           <QSection v-if="data.games.length" id="games" small :title="t('pl.games')">
             <div class="p-player-games">
               <div v-for="g in data.games" :key="g.gameId" class="p-player-game">
-                <span class="p-player-game__name q-ltr">{{ g.gameId }}</span>
+                <span class="p-player-game__name"><NameOf :id="g.gameId" /></span>
                 <dl>
                   <dt>{{ t('pl.roles') }}</dt><dd><bdi>{{ g.roles.join(isRtl() ? '، ' : ', ') || '—' }}</bdi></dd>
                   <dt>{{ t('pl.declared') }}</dt><dd><bdi class="q-ltr">{{ g.declaredLevel ?? '—' }}</bdi></dd>
@@ -146,6 +149,7 @@ const rank = (p: number | null) => (p === 1 || p === 2 || p === 3 ? p : undefine
               <span v-for="d in honors.declared" :key="d.id"><bdi>{{ d.title }}</bdi> · <bdi>{{ d.eventName }}</bdi>{{ d.year ? ` · ${fa(d.year)}` : '' }}</span>
             </div>
           </QSection>
+          <RatingRecord kind="player" :subject-id="data.id" />
         </div>
         <aside class="p-player-side">
           <QSection id="team" small :title="t('pl.team')">

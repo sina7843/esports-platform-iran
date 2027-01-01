@@ -14,6 +14,9 @@ import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
 import { RegistrationUpdateSchema, SubscriptionCreateSchema, SubstitutionSchema } from '@esp/contracts';
 import { clean, cleanOrNull, contractErrors } from '../validators';
+import MatchSelect from '../components/MatchSelect.vue';
+import PersonField from '../components/PersonField.vue';
+import ScopeSelect from '../components/ScopeSelect.vue';
 
 /** template alias (vue-tsc mis-types direct use of this import inside template arrow functions) */
 const call: typeof esp03 = esp03;
@@ -123,6 +126,7 @@ const buy = () => {
   const b = planBody();
   return act(async () => { const r = await call.subscribe(b.plan, b.holderRef); await startPayment(r.orderId); });
 };
+watch(() => plan.plan, () => (plan.holderRef = ''));
 </script>
 
 <template>
@@ -165,7 +169,7 @@ const buy = () => {
                 </div>
                 <details v-if="r.roster.length" class="p-regs-more">
                   <summary>{{ t('reg.roster') }} ({{ fa(r.roster.length) }})</summary>
-                  <ul class="p-regs-roster"><li v-for="m in r.roster" :key="m.principalId"><bdi>{{ m.displayName }}</bdi><span>{{ m.role }}</span><QStatusBadge :state="m.status" /></li></ul>
+                  <ul class="p-regs-roster"><li v-for="m in r.roster" :key="m.principalId"><bdi>{{ m.displayName }}</bdi><span>{{ t(`role.${m.role}` as never) }}</span><QStatusBadge :state="m.status" /></li></ul>
                 </details>
                 <details v-if="Object.keys(r.formAnswers ?? {}).length && ['draft', 'incomplete', 'awaiting_review', 'awaiting_payment'].includes(r.state)" class="p-regs-more">
                   <summary>{{ t('reg.edit') }}</summary>
@@ -177,11 +181,11 @@ const buy = () => {
                 </details>
                 <details v-if="r.kind === 'team' && r.state === 'confirmed'" class="p-regs-more">
                   <summary>{{ t('reg.substitution') }}</summary>
-                  <form class="p-regs-sub" novalidate @submit.prevent="submitSub(r)">
+                  <form class="p-regs-sub k-fields" novalidate @submit.prevent="submitSub(r)">
                     <QSelect :id="`sb-k-${r.id}`" v-model="subOf(r).kind" :label="t('mgmt.kind')" :options="SUB_KINDS.map((k) => ({ value: k, label: t(`reg.sub.${k}` as never) }))" />
                     <QSelect :id="`sb-o-${r.id}`" v-model="subOf(r).out" :label="t('reg.subOut')" :error="subErrs(r).outPrincipalId" :options="r.roster.filter((x) => x.status === 'confirmed').map((m) => ({ value: m.principalId, label: m.displayName }))" />
-                    <QTextField :id="`sb-i-${r.id}`" v-model="subOf(r).in" :label="t('reg.subIn')" ltr :error="subErrs(r).inPrincipalId" />
-                    <QTextField v-if="subOf(r).kind === 'between_maps'" :id="`sb-m-${r.id}`" v-model="subOf(r).matchId" :label="t('rg.subMatch')" ltr :error="subErrs(r).matchId" />
+                    <PersonField :id="`sb-i-${r.id}`" v-model="subOf(r).in" :label="t('reg.subIn')" :error="subErrs(r).inPrincipalId" />
+                    <MatchSelect v-if="subOf(r).kind === 'between_maps'" :id="`sb-m-${r.id}`" v-model="subOf(r).matchId" :event-id="r.eventId" :label="t('rg.subMatch')" :error="subErrs(r).matchId" />
                     <QTextField :id="`sb-r-${r.id}`" v-model="subOf(r).reason" :label="t('evm.reason')" :error="subErrs(r).reason" />
                     <QButton type="submit" variant="secondary" size="sm" :loading="busy">{{ t('reg.substitute') }}</QButton>
                   </form>
@@ -223,9 +227,9 @@ const buy = () => {
                   <QButton v-if="['active', 'pending_payment'].includes(String(s.state))" variant="secondary" size="sm" @click="act(() => call.cancelSubscription(String(s._id)))">{{ t('fin.cancelSubscription') }}</QButton>
                 </li>
               </ul>
-              <form class="p-regs-sub" novalidate @submit.prevent="buy">
+              <form class="p-regs-sub k-fields" novalidate @submit.prevent="buy">
                 <QSelect id="sub-p" v-model="plan.plan" :label="t('fin.plan')" :options="PLANS.map((p) => ({ value: p, label: t(`fin.plan.${p}` as never) }))" />
-                <QTextField v-if="plan.plan !== 'player_pro'" id="sub-h" v-model="plan.holderRef" :label="plan.plan === 'team_pro' ? t('fin.teamId') : t('evm.org')" ltr :error="planErrs.holderRef" />
+                <ScopeSelect v-if="plan.plan !== 'player_pro'" id="sub-h" :key="plan.plan" v-model="plan.holderRef" :type="plan.plan === 'team_pro' ? 'team' : 'organization'" :permission="plan.plan === 'team_pro' ? 'team.manage' : 'organization.manage'" :label="plan.plan === 'team_pro' ? t('fin.teamId') : t('evm.org')" :error="planErrs.holderRef" />
                 <QButton type="submit" variant="green" icon="wallet" :loading="busy">{{ t('fin.buySubscription') }}</QButton>
               </form>
             </div>
@@ -249,7 +253,7 @@ const buy = () => {
 .p-regs-more summary { cursor: pointer; min-block-size: 44px; display: flex; align-items: center; font-weight: 700; color: var(--green-text); }
 .p-regs-roster, .p-regs-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
 .p-regs-roster li, .p-regs-rows li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding-block: var(--space-2); border-block-end: 1px solid var(--line); font-size: var(--text-sm); }
-.p-regs-sub { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: var(--space-3); align-items: end; }
+.p-regs-sub { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: var(--space-3); }
 .p-regs-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--grid-gutter); align-items: start; }
 @media (max-width: 960px) { .p-regs-two { grid-template-columns: minmax(0, 1fr); } }
 </style>

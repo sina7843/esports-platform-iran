@@ -8,6 +8,13 @@ import { esp03, type ManageView, type Registration } from '../api/esp03';
 import { toClientError } from '../errors';
 import { blockedMessage, fieldLabel, formErrors, numOrNaN } from '../eventForms';
 import { num, t } from '../i18n';
+import ApprovalSelect from '../components/ApprovalSelect.vue';
+import GameSelect from '../components/GameSelect.vue';
+import NameOf from '../components/NameOf.vue';
+import EntrantSelect from '../components/EntrantSelect.vue';
+import RulesSelect from '../components/RulesSelect.vue';
+import ScopeSelect from '../components/ScopeSelect.vue';
+import { esp02 } from '../api/esp02';
 /** template alias (vue-tsc mis-types direct use of this import inside template arrow functions) */
 const call: typeof esp03 = esp03;
 
@@ -277,6 +284,7 @@ function addSeason() {
   if (Object.keys(seasonErrs.value).length) return;
   return act(() => esp03.createSeason(seasonPayload()).then(loadSeasons));
 }
+const sourceName = (ref: string) => m.value?.stages.find((s) => s.id === ref)?.name ?? (seasons.value.find((s) => s._id === ref)?.name as string | undefined);
 const loadSeasons = () => act(async () => (seasons.value = (await esp03.seasons(m.value?.disciplines[0]?.gameId)).items), '');
 // EVT-008: affiliation claim with private evidence; a platform reviewer decides
 const aff = reactive<{ kind: string; body: string; file: File | null }>({ kind: 'publisher_licensed', body: '', file: null });
@@ -332,6 +340,20 @@ const tickets = reactive({ capacity: 100, priceRial: 0 });
 const ticketCode = ref('');
 const sp = reactive({ sponsorName: '', placement: 'event_header', label: 'sponsor', note: '' });
 const rcp = reactive<Record<string, { kind: string; ref: string; payee: string }>>({});
+// FIN-007: a team prize is paid to its owner or a manager; an individual prize to the player
+const payees = reactive<Record<string, { value: string; label: string }[]>>({});
+async function loadPayees(pid: string) {
+  const f = rcpForm(pid);
+  f.payee = f.kind === 'team' ? '' : f.ref;
+  payees[pid] = [];
+  if (f.kind !== 'team' || !f.ref) return;
+  try {
+    payees[pid] = (await esp02.team(f.ref)).currentMembers.filter((x) => ['owner', 'manager'].includes(x.role)).map((x) => ({ value: x.principalId, label: x.nickname }));
+    if (payees[pid].length === 1) f.payee = payees[pid][0]!.value;
+  } catch (e) {
+    failure.value = toClientError(e);
+  }
+}
 const rcpForm = (pid: string) => (rcp[pid] ??= { kind: 'team', ref: '', payee: '' });
 const csvUrl = esp03.exportUrl;
 const { push } = useToast();
@@ -396,7 +418,7 @@ const toolLinks = computed(() => (ev.value ? [
 
 <template>
   <QContainer>
-    <QDataState v-if="!m || !ev" :state="error ? 'error' : 'loading'" :error="error" skeleton="rows" @retry="load" />
+    <QDataState v-if="!m || !ev" page :state="error ? 'error' : 'loading'" :message="error?.code === 'NOT_FOUND' ? t('err.NOT_FOUND') : undefined" :error="error" skeleton="rows" @retry="load" />
     <div v-else class="k-stack p-oe">
       <QPageHeader compact :breadcrumb="[{ label: t('oa.crumb'), href: '/organizer' }, { label: ev.name }]">
         <template #title><bdi>{{ ev.name }}</bdi></template>
@@ -437,7 +459,7 @@ const toolLinks = computed(() => (ev.value ? [
                 <QAlert v-if="!structureEditable" tone="warning" icon="lock" :title="t('evv.frozenTitle')" class="p-oe-frozen">
                   {{ t('evv.frozenBody') }} <span class="p-oe-muted">({{ t('evv.lockedField') }}: {{ lockedNames }})</span>
                 </QAlert>
-                <div class="p-oe-grid">
+                <div class="p-oe-grid k-fields">
                   <QTextField id="ee-name" v-model="edit.name" :label="t('events.name')" :disabled="locked('name')" :error="editErrs.name" :max-length="160" required />
                   <QTextField id="ee-slug" v-model="edit.slug" :label="t('adm.slug')" :disabled="locked('slug')" :error="editErrs.slug ? t('fv.slug') : undefined" :max-length="60" required ltr />
                   <QSelect id="ee-vis" v-model="edit.visibility" :label="t('evm.visibility')" :disabled="locked('visibility')" :options="opts(['public', 'private', 'invite', 'link_only'], (v) => t(`evm.vis.${v}` as never))" />
@@ -465,7 +487,7 @@ const toolLinks = computed(() => (ev.value ? [
                 <div class="k-stack">
                   <p v-if="ev.config.affiliation?.note" class="p-oe-muted"><bdi>{{ ev.config.affiliation.note }}</bdi></p>
                   <form class="k-stack" novalidate @submit.prevent="claimAffiliation">
-                    <div class="p-oe-grid">
+                    <div class="p-oe-grid k-fields">
                       <QSelect id="af-k" v-model="aff.kind" :label="t('mgmt.kind')" :options="opts(['publisher_licensed', 'federation_sanctioned', 'official_partner'], (k) => t(`evm.aff.${k}` as never))" />
                       <QTextField id="af-b" v-model="aff.body" :label="t('evm.affBody')" />
                     </div>
@@ -479,7 +501,7 @@ const toolLinks = computed(() => (ev.value ? [
             <QCard>
               <details class="p-oe-more">
                 <summary>{{ t('evm.duplicate') }}</summary>
-                <form class="p-oe-grid" novalidate @submit.prevent="duplicate">
+                <form class="p-oe-grid k-fields" novalidate @submit.prevent="duplicate">
                   <QTextField id="em-dn" v-model="dup.name" :label="t('events.name')" :error="dupErrs.name" :max-length="160" />
                   <QTextField id="em-ds" v-model="dup.slug" :label="t('adm.slug')" :error="dupErrs.slug ? t('fv.slug') : undefined" :max-length="60" ltr />
                   <QCheckbox v-bind="b(dup, 'asTemplate')" :label="t('evm.asTemplate')" />
@@ -495,7 +517,7 @@ const toolLinks = computed(() => (ev.value ? [
                   <QTextField id="em-cr" v-model="cancel.reason" :label="t('evm.reason')" multiline :rows="2" />
                   <div class="p-oe-bar">
                     <QButton variant="secondary" :disabled="cancel.reason.length < 5" @click="requestCancel">{{ t('evm.requestApproval') }}</QButton>
-                    <QTextField id="em-ca" v-model="cancel.approvalId" :label="t('evm.approvalId')" ltr />
+                    <ApprovalSelect id="em-ca" action="event.cancel" :scope-id="id" v-model="cancel.approvalId" :label="t('evm.approvalId')" />
                     <QButton type="submit" variant="danger" :disabled="!cancel.approvalId || cancel.reason.length < 5">{{ t('evm.cancelNow') }}</QButton>
                   </div>
                 </form>
@@ -516,13 +538,13 @@ const toolLinks = computed(() => (ev.value ? [
 
                 <form v-if="structureEditable && dscEditing?.id === d.id" class="k-stack" novalidate @submit.prevent="saveDiscipline">
                   <h3 class="p-oe-h3">{{ t('evm.editDiscipline') }}</h3>
-                  <p class="p-oe-muted">{{ t('evm.gameId') }}: <code class="q-mono q-ltr">{{ d.gameId }}</code> — {{ t('evm.gameFixed') }}</p>
-                  <div class="p-oe-grid">
+                  <p class="p-oe-muted">{{ t('evm.gameId') }}: <NameOf :id="d.gameId" /> — {{ t('evm.gameFixed') }}</p>
+                  <div class="p-oe-grid k-fields">
                     <QTextField id="de-n" v-model="dscEdit.name" :label="t('events.name')" :error="dscEditErrs.name" :max-length="120" required />
                     <QTextField id="de-gv" v-model="dscEdit.gameVersion" :label="t('evm.gameVersion')" :error="dscEditErrs.gameVersion" :max-length="40" required ltr />
                     <QTextField id="de-p" v-model="dscEdit.platform" :label="t('evm.platform')" :error="dscEditErrs.platform" :max-length="40" required ltr />
                     <QTextField id="de-m" v-model="dscEdit.mode" :label="t('evm.mode')" :error="dscEditErrs.mode" :max-length="40" required ltr />
-                    <QTextField id="de-r" v-model="dscEdit.rulesPackageId" :label="t('evm.rulesPackage')" :hint="t('evm.rulesPackageHint')" ltr />
+                    <RulesSelect id="de-r" v-model="dscEdit.rulesPackageId" :game-id="d.gameId" :label="t('evm.rulesPackage')" :hint="t('evm.rulesPackageHint')" />
                     <QSelect id="de-k" v-model="dscEdit.participantKind" :label="t('reg.kind')" :options="opts(['team', 'player'], (k) => t(`reg.kind.${k}` as never))" />
                     <QTextField id="de-c" v-bind="n(dscEdit, 'capacity')" :label="t('reg.capacity')" :error="dscEditErrs.capacity" input-mode="numeric" required ltr />
                     <QTextField id="de-mn" v-bind="n(dscEdit, 'minParticipants')" :label="t('evm.minParticipants')" :error="dscEditErrs.minParticipants" input-mode="numeric" ltr />
@@ -547,7 +569,7 @@ const toolLinks = computed(() => (ev.value ? [
                 <ul class="p-oe-rows">
                   <li v-for="s in stagesOf(d.id)" :key="s.id">
                     <div class="p-oe-head">
-                      <span>{{ fa(s.order) }}. <strong><bdi>{{ s.name }}</bdi></strong> — <code class="q-mono q-ltr">{{ s.format }}</code> — {{ t(`reg.presence.${s.presence}` as never) }} <QStatusBadge :state="s.state" /></span>
+                      <span>{{ fa(s.order) }}. <strong><bdi>{{ s.name }}</bdi></strong> — {{ t(`fmt.${s.format}` as never) }} — {{ t(`reg.presence.${s.presence}` as never) }} <QStatusBadge :state="s.state" /></span>
                       <QButton size="sm" variant="ghost" @click="checkStart(s.id)">{{ t('evm.canStart') }}</QButton>
                     </div>
                     <span v-for="l in s.links" :key="l.kind + (l.fromStageId ?? '')" class="p-oe-muted">→ {{ t(`evm.link.${l.kind}` as never) }} × {{ fa(l.slots) }} — {{ t(`evm.points.${l.points}` as never) }}<template v-if="l.factor !== null"> ×{{ fa(l.factor) }}</template></span>
@@ -556,7 +578,7 @@ const toolLinks = computed(() => (ev.value ? [
                       <form v-if="!startInfo[s.id]!.ok" class="p-oe-bar" novalidate @submit.prevent="act(() => call.startException(s.id, exc.approvalId, exc.reason))">
                         <QTextField :id="`ex-r-${s.id}`" v-model="exc.reason" :label="t('evm.impact')" />
                         <QButton size="sm" variant="secondary" :disabled="exc.reason.length < 5" @click="requestStageException(s.id)">{{ t('evm.requestApproval') }}</QButton>
-                        <QTextField :id="`ex-a-${s.id}`" v-model="exc.approvalId" :label="t('evm.approvalId')" ltr />
+                        <ApprovalSelect :id="`ex-a-${s.id}`" v-model="exc.approvalId" action="stage.start_exception" :scope-id="id" :label="t('evm.approvalId')" />
                         <QButton type="submit" size="sm" :disabled="!exc.approvalId || exc.reason.length < 5">{{ t('evm.startException') }}</QButton>
                       </form>
                     </template>
@@ -566,7 +588,7 @@ const toolLinks = computed(() => (ev.value ? [
                 <details v-if="structureEditable" class="p-oe-more">
                   <summary>{{ t('evm.addStage') }}</summary>
                   <form class="k-stack" novalidate @submit.prevent="addStage(d.id)">
-                    <div class="p-oe-grid">
+                    <div class="p-oe-grid k-fields">
                       <QTextField :id="`st-n-${d.id}`" v-model="stageForm(d.id).name" :label="t('events.stage')" :error="stageErrs(d.id).name" :max-length="120" />
                       <QTextField :id="`st-o-${d.id}`" v-bind="n(stageForm(d.id), 'order')" label="#" :error="stageErrs(d.id).order" input-mode="numeric" ltr />
                       <QSelect :id="`st-f-${d.id}`" v-model="stageForm(d.id).format" :label="t('events.format')" :options="opts(FORMATS, (f) => f)" />
@@ -582,14 +604,17 @@ const toolLinks = computed(() => (ev.value ? [
                   </form>
                 </details>
 
-                <details class="p-oe-more" @toggle="($event.target as HTMLDetailsElement).open && loadSlots(d.id)">
+                <details class="p-oe-more" @toggle="($event.target as HTMLDetailsElement).open && loadSlots(d.id).then(() => (seasons.length ? undefined : loadSeasons()))">
                   <summary>{{ t('evm.qualSlots') }}</summary>
                   <div class="k-stack">
-                    <ul class="p-oe-list"><li v-for="q in slotList[d.id] ?? []" :key="String(q._id)"><code class="q-mono q-ltr">{{ q.holderKey }}</code> — {{ t(`evm.src.${(q.source as Obj).kind}` as never) }} <code class="q-mono q-ltr">{{ (q.source as Obj).ref }}</code> — <QStatusBadge :state="String(q.state)" /></li></ul>
+                    <ul class="p-oe-list"><li v-for="q in slotList[d.id] ?? []" :key="String(q._id)"><code class="q-mono q-ltr">{{ q.holderKey }}</code> — {{ t(`evm.src.${(q.source as Obj).kind}` as never) }} <bdi v-if="sourceName(String((q.source as Obj).ref))">{{ sourceName(String((q.source as Obj).ref)) }}</bdi><NameOf v-else :id="String((q.source as Obj).ref)" /> — <QStatusBadge :state="String(q.state)" /></li></ul>
                     <form class="k-stack" novalidate @submit.prevent="addSlot(d.id)">
-                      <div class="p-oe-grid">
+                      <div class="p-oe-grid k-fields">
                         <QSelect :id="`sl-k-${d.id}`" v-model="slotForm(d.id).kind" :label="t('evm.source')" :options="opts(['stage', 'event', 'invite', 'season'], (k) => t(`evm.src.${k}` as never))" />
-                        <QTextField :id="`sl-r-${d.id}`" v-model="slotForm(d.id).ref" :label="t('evm.sourceRef')" :error="slotErrs(d.id)['source.ref']" ltr />
+                        <QSelect v-if="slotForm(d.id).kind === 'stage'" :id="`sl-r-${d.id}`" v-model="slotForm(d.id).ref" :label="t('evm.src.stage')" :options="stageOpts(d.id)" :error="slotErrs(d.id)['source.ref']" />
+                        <QSelect v-else-if="slotForm(d.id).kind === 'season'" :id="`sl-r-${d.id}`" v-model="slotForm(d.id).ref" :label="t('evm.src.season')" :options="seasons.map((s) => ({ value: String(s._id), label: String(s.name) }))" :placeholder="t('name.pick')" :error="slotErrs(d.id)['source.ref']" />
+                        <ScopeSelect v-else-if="slotForm(d.id).kind === 'event'" :id="`sl-r-${d.id}`" v-model="slotForm(d.id).ref" type="event" no-auto :label="t('evm.src.event')" :error="slotErrs(d.id)['source.ref']" />
+                        <QTextField v-else :id="`sl-r-${d.id}`" v-model="slotForm(d.id).ref" :label="t('evm.inviteRef')" :error="slotErrs(d.id)['source.ref']" />
                         <QTextField :id="`sl-rk-${d.id}`" v-bind="n(slotForm(d.id), 'rank')" :label="t('evm.rank')" :error="slotErrs(d.id)['source.rank']" input-mode="numeric" ltr />
                         <QTextField :id="`sl-h-${d.id}`" v-model="slotForm(d.id).holderKey" :label="t('evm.holderKey')" :hint="t('evm.holderKeyHint')" :error="slotErrs(d.id).holderKey" ltr />
                         <QSelect :id="`sl-t-${d.id}`" v-model="slotForm(d.id).target" :label="t('evm.targetStage')" :options="stageOpts(d.id)" />
@@ -629,13 +654,13 @@ const toolLinks = computed(() => (ev.value ? [
             <QCard v-if="structureEditable">
               <form class="k-stack" novalidate @submit.prevent="addDiscipline">
                 <h2 class="h4 p-oe-p">{{ t('evm.addDiscipline') }}</h2>
-                <div class="p-oe-grid">
+                <div class="p-oe-grid k-fields">
                   <QTextField id="dc-n" v-model="dsc.name" :label="t('events.name')" :error="dscErrs.name" :max-length="120" required />
-                  <QTextField id="dc-g" v-model="dsc.gameId" :label="t('evm.gameId')" :error="dscErrs.gameId" :max-length="64" required ltr />
+                  <GameSelect id="dc-g" v-model="dsc.gameId" :label="t('evm.gameId')" :error="dscErrs.gameId" required />
                   <QTextField id="dc-gv" v-model="dsc.gameVersion" :label="t('evm.gameVersion')" :error="dscErrs.gameVersion" :max-length="40" required ltr />
                   <QTextField id="dc-p" v-model="dsc.platform" :label="t('evm.platform')" :error="dscErrs.platform" :max-length="40" required ltr />
                   <QTextField id="dc-m" v-model="dsc.mode" :label="t('evm.mode')" :error="dscErrs.mode" :max-length="40" required ltr />
-                  <QTextField id="dc-r" v-model="dsc.rulesPackageId" :label="t('evm.rulesPackage')" :hint="t('evm.rulesPackageHint')" ltr />
+                  <RulesSelect id="dc-r" v-model="dsc.rulesPackageId" :game-id="dsc.gameId" :label="t('evm.rulesPackage')" :hint="t('evm.rulesPackageHint')" />
                   <QSelect id="dc-k" v-model="dsc.participantKind" :label="t('reg.kind')" :options="opts(['team', 'player'], (k) => t(`reg.kind.${k}` as never))" />
                   <QTextField id="dc-c" v-bind="n(dsc, 'capacity')" :label="t('reg.capacity')" :error="dscErrs.capacity" input-mode="numeric" required ltr />
                   <QTextField id="dc-mn" v-bind="n(dsc, 'minParticipants')" :label="t('evm.minParticipants')" :error="dscErrs.minParticipants" input-mode="numeric" ltr />
@@ -657,8 +682,8 @@ const toolLinks = computed(() => (ev.value ? [
           <!-- seasons and series (STG-005) -->
           <QCard v-else-if="item.key === 'seasons'">
             <div class="k-stack">
-              <ul class="p-oe-list"><li v-for="s in seasons" :key="String(s._id)"><bdi>{{ s.name }}</bdi> — <code class="q-mono q-ltr">{{ s._id }}</code></li><li v-if="!seasons.length" class="p-oe-muted">—</li></ul>
-              <form class="p-oe-grid" novalidate @submit.prevent="addSeason">
+              <ul class="p-oe-list"><li v-for="s in seasons" :key="String(s._id)"><bdi>{{ s.name }}</bdi></li><li v-if="!seasons.length" class="p-oe-muted">—</li></ul>
+              <form class="p-oe-grid k-fields" novalidate @submit.prevent="addSeason">
                 <QTextField id="ss-n" v-model="season.name" :label="t('events.name')" :error="seasonErrs.name" :max-length="120" />
                 <QDateField id="ss-f" v-model="season.from" :label="t('fin.from')" :error="seasonErrs.from" with-time />
                 <QDateField id="ss-t" v-model="season.to" :label="t('fin.to')" :error="seasonErrs.to" with-time />
@@ -678,11 +703,11 @@ const toolLinks = computed(() => (ev.value ? [
                 <QButton variant="danger" @click="act(() => call.finalizeCheckins('event', id).then(loadCheckins))">{{ t('evm.finalizeNoShows') }}</QButton>
               </div>
               <QCard padding="none">
-                <ul class="p-oe-rows p-oe-pad"><li v-for="c in checkins" :key="String(c._id)"><span><code class="q-mono q-ltr">{{ c.registrationId }}</code> <QStatusBadge :state="String(c.state)" /></span></li><li v-if="!checkins.length" class="p-oe-muted">—</li></ul>
+                <ul class="p-oe-rows p-oe-pad"><li v-for="c in checkins" :key="String(c._id)"><span><NameOf :id="String(c.registrationId)" /> <QStatusBadge :state="String(c.state)" /></span></li><li v-if="!checkins.length" class="p-oe-muted">—</li></ul>
               </QCard>
               <QCard>
-                <form class="p-oe-grid" novalidate @submit.prevent="act(() => call.manualCheckin({ level: 'event', ref: id, ...manual }).then(loadCheckins))">
-                  <QTextField id="mc-r" v-model="manual.registrationId" :label="t('evm.registrationId')" ltr />
+                <form class="p-oe-grid k-fields" novalidate @submit.prevent="act(() => call.manualCheckin({ level: 'event', ref: id, ...manual }).then(loadCheckins))">
+                  <EntrantSelect id="mc-r" v-model="manual.registrationId" :event-id="id" pick="registration" :label="t('evm.registrationId')" />
                   <QSelect id="mc-o" v-model="manual.outcome" :label="t('events.state')" :options="opts(['checked_in', 'late', 'no_show', 'excused'], (o) => t(`evm.co.${o}` as never))" />
                   <QTextField id="mc-why" v-model="manual.reason" :label="t('evm.reason')" />
                   <div><QButton type="submit" variant="secondary" :disabled="!manual.registrationId || manual.reason.length < 3">{{ t('evm.manualCheckin') }}</QButton></div>
@@ -701,10 +726,10 @@ const toolLinks = computed(() => (ev.value ? [
                 <p class="p-oe-muted">{{ t('reg.prizesNotGuaranteed') }}</p>
                 <div v-for="p in prizes" :key="String(p._id)" class="k-stack p-oe-prize">
                   <p class="p-oe-p"><bdi>{{ p.title }}</bdi> — <QMoney :rial="Number(p.amountRial)" kind="prize" size="sm" /> <QStatusBadge :state="String(p.state)" /></p>
-                  <form v-if="['defined', 'recipient_verified'].includes(String(p.state))" class="p-oe-grid" novalidate @submit.prevent="act(() => call.prizeRecipient(String(p._id), { kind: rcpForm(String(p._id)).kind, ref: rcpForm(String(p._id)).ref, payeePrincipalId: rcpForm(String(p._id)).payee, shares: [], expectedVersion: Number(p.version), approvalId: null }).then(loadFinance))">
+                  <form v-if="['defined', 'recipient_verified'].includes(String(p.state))" class="p-oe-grid k-fields" novalidate @submit.prevent="act(() => call.prizeRecipient(String(p._id), { kind: rcpForm(String(p._id)).kind, ref: rcpForm(String(p._id)).ref, payeePrincipalId: rcpForm(String(p._id)).payee, shares: [], expectedVersion: Number(p.version), approvalId: null }).then(loadFinance))">
                     <QSelect :id="`pr-k-${p._id}`" v-model="rcpForm(String(p._id)).kind" :label="t('reg.kind')" :options="opts(['team', 'player'], (k) => t(`reg.kind.${k}` as never))" />
-                    <QTextField :id="`pr-r-${p._id}`" v-model="rcpForm(String(p._id)).ref" :label="t('evm.recipientRef')" ltr />
-                    <QTextField :id="`pr-p-${p._id}`" v-model="rcpForm(String(p._id)).payee" :label="t('evm.payee')" ltr />
+                    <EntrantSelect :id="`pr-r-${p._id}`" v-model="rcpForm(String(p._id)).ref" :event-id="id" :pick="rcpForm(String(p._id)).kind === 'team' ? 'team' : 'principal'" :label="t('evm.recipientRef')" @name="loadPayees(String(p._id))" />
+                    <QSelect v-if="rcpForm(String(p._id)).kind === 'team'" :id="`pr-p-${p._id}`" v-model="rcpForm(String(p._id)).payee" :label="t('evm.payee')" :hint="t('evm.payeeHint')" :options="payees[String(p._id)] ?? []" :placeholder="t('name.pick')" />
                     <div><QButton type="submit" size="sm" variant="secondary">{{ t('evm.setRecipient') }}</QButton></div>
                   </form>
                 </div>
@@ -713,12 +738,12 @@ const toolLinks = computed(() => (ev.value ? [
             <QCard>
               <div class="k-stack">
                 <h3 class="p-oe-h3">{{ t('reg.tickets') }}</h3>
-                <form class="p-oe-grid" novalidate @submit.prevent="act(() => call.configureTickets(id, tickets.capacity, tickets.priceRial))">
+                <form class="p-oe-grid k-fields" novalidate @submit.prevent="act(() => call.configureTickets(id, tickets.capacity, tickets.priceRial))">
                   <QTextField id="tc-c" v-bind="n(tickets, 'capacity')" :label="t('reg.capacity')" type="number" ltr />
                   <QTextField id="tc-p" v-bind="n(tickets, 'priceRial')" :label="t('evm.amountRial')" type="number" ltr :hint="tickets.priceRial ? toman(tickets.priceRial) : undefined" />
                   <div><QButton type="submit" size="sm" variant="secondary">{{ t('mgmt.save') }}</QButton></div>
                 </form>
-                <form class="p-oe-grid" novalidate @submit.prevent="act(() => call.useTicket(ticketCode.trim()), t('evm.ticketUsed')).then(() => (ticketCode = ''))">
+                <form class="p-oe-grid k-fields" novalidate @submit.prevent="act(() => call.useTicket(ticketCode.trim()), t('evm.ticketUsed')).then(() => (ticketCode = ''))">
                   <QTextField id="tu-c" v-model="ticketCode" :label="t('evm.ticketCode')" ltr auto-complete="off" />
                   <div><QButton type="submit" size="sm" icon="check" :disabled="ticketCode.trim().length < 6">{{ t('evm.useTicket') }}</QButton></div>
                 </form>
@@ -733,7 +758,7 @@ const toolLinks = computed(() => (ev.value ? [
                     <QButton v-if="s.state === 'draft'" size="sm" variant="green" @click="act(() => call.approveSponsor(String(s._id), sp.note).then(loadFinance))">{{ t('evm.approve') }}</QButton>
                   </li>
                 </ul>
-                <form class="p-oe-grid" novalidate @submit.prevent="act(() => call.addSponsor(id, { sponsorName: sp.sponsorName, placement: sp.placement, label: sp.label, publisherRestrictionNote: sp.note || null }).then(loadFinance))">
+                <form class="p-oe-grid k-fields" novalidate @submit.prevent="act(() => call.addSponsor(id, { sponsorName: sp.sponsorName, placement: sp.placement, label: sp.label, publisherRestrictionNote: sp.note || null }).then(loadFinance))">
                   <QTextField id="sp-n" v-model="sp.sponsorName" :label="t('evm.sponsorName')" />
                   <QSelect id="sp-p" v-model="sp.placement" :label="t('evm.placement')" :options="opts(['event_header', 'live_center', 'stream_overlay', 'news_sidebar'], (p) => p)" />
                   <QSelect id="sp-l" v-model="sp.label" :label="t('evm.label')" :options="opts(['sponsor', 'advertisement'], (k) => t(`reg.label.${k}` as never))" />
@@ -754,7 +779,7 @@ const toolLinks = computed(() => (ev.value ? [
 .p-oe-h3 { margin: 0; font-size: var(--text-md); font-weight: 800; }
 .p-oe-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); }
 .p-oe-bar { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: end; }
-.p-oe-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--space-3); align-items: end; }
+.p-oe-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--space-3); }
 .p-oe-list { margin: 0; padding-inline-start: var(--space-5); display: grid; gap: var(--space-1); }
 .p-oe-rows { margin: 0; padding: 0; list-style: none; }
 .p-oe-rows > li { display: flex; flex-direction: column; gap: var(--space-2); padding-block: var(--space-3); border-block-end: 1px solid var(--line); }

@@ -58,7 +58,7 @@ test('captain creates a team with a Persian name and lands on its public page', 
 
   await page.getByLabel('نام تیم').fill(name);
   await page.getByLabel('تگ').fill(tag);
-  await page.getByLabel('بازی (شناسه کاتالوگ)').fill('game_seed_synthetic');
+  await page.locator('#t-game').selectOption('game_seed_synthetic');
   await submit.click();
 
   await expect(page).toHaveURL(/\/teams\/[^/]+$/);

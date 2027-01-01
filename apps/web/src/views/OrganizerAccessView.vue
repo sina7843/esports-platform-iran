@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { QBadge, QButton, QCard, QConfirmDialog, QContainer, QDataState, QDataTable, QDateField, QDialog, QEmptyState, QPageHeader, QSearchField, QSelect, QSwitch, QTextField, fa, formatJalali, useToast, type QDataTableColumn } from '@esp/ui';
 import { grantableRoles, Roles, roleScopeTypes, ScopeTypes, type Grant, type Role, type ScopeType } from '@esp/contracts';
 import { api, type ApiClientError } from '../api/client';
@@ -7,11 +7,14 @@ import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { session } from '../session';
 import { compact, textError, toInstant } from '../validators';
+import NameOf from '../components/NameOf.vue';
+import PersonField from '../components/PersonField.vue';
+import ScopeSelect from '../components/ScopeSelect.vue';
+import { labelOf } from '../names';
 
 /**
  * ACL grants for one scope: list (filter by person/role, show revoked), create with optional expiry, revoke with a reason.
- * OPEN-QUESTION: spec wants scopes picked by name (`GET /me/acl-scopes`) and people by name (`GET /people?q=`);
- * neither endpoint exists, so the scope ID and principal ID are still typed.
+ * A single match is the one scope without a name list, so its id is still typed (it is in the address of the match page).
  */
 const { push } = useToast();
 const myId = computed(() => session.me?.principal.id ?? '');
@@ -20,6 +23,8 @@ const scopeTypes = computed(() => ScopeTypes.filter((s) => isAdmin.value || s !=
 
 const scopeType = ref<ScopeType>('organization');
 const scopeId = ref('');
+watch(scopeType, (v) => { scopeId.value = v === 'site' ? 'site' : ''; });
+const roleName = (r: string) => t(`acl.role.${r}` as never);
 const loaded = ref<{ type: ScopeType; id: string } | null>(null);
 const grants = ref<Grant[]>([]);
 const loading = ref(false);
@@ -48,7 +53,7 @@ const showRevoked = ref(false);
 const roleOptions = computed(() => Roles.filter((r) => roleScopeTypes[r].includes(loaded.value?.type ?? scopeType.value)));
 const grantOptions = computed(() => roleOptions.value.filter((r) => (session.me?.grants ?? []).some((g) => !g.revokedAt && grantableRoles[g.role]?.includes(r))));
 const visible = computed(() =>
-  grants.value.filter((g) => (showRevoked.value || !g.revokedAt) && (!roleFilter.value || g.role === roleFilter.value) && (!q.value.trim() || g.principalId.includes(q.value.trim()))),
+  grants.value.filter((g) => (showRevoked.value || !g.revokedAt) && (!roleFilter.value || g.role === roleFilter.value) && (!q.value.trim() || `${labelOf(g.principalId)} ${g.principalId}`.toLowerCase().includes(q.value.trim().toLowerCase()))),
 );
 const isOwnTop = (g: Grant) => g.principalId === myId.value && (g.role === 'organizer' || g.role === 'platform_admin');
 const roleTone = (r: string) => (r === 'organizer' || r === 'platform_admin' ? 'green' : 'neutral');
@@ -137,9 +142,10 @@ const cols = computed<QDataTableColumn<Grant>[]>(() => [
       </QPageHeader>
 
       <QCard>
-        <form class="p-oa-scope" novalidate @submit.prevent="loadGrants">
+        <form class="p-oa-scope k-fields" novalidate @submit.prevent="loadGrants">
           <QSelect id="a-type" v-model="scopeType" :label="t('org.access.scopeType')" :options="scopeTypes" />
-          <QTextField id="a-scope" v-model="scopeId" :label="t('org.access.scopeId')" required ltr :max-length="64" />
+          <QTextField v-if="scopeType === 'match'" id="a-scope" v-model="scopeId" :label="t('org.access.matchId')" required ltr :max-length="64" />
+          <ScopeSelect v-else-if="scopeType !== 'site'" id="a-scope" :key="scopeType" v-model="scopeId" :type="scopeType" permission="acl.read" :label="t('org.access.scopeId')" required />
           <QButton type="submit" variant="secondary" :loading="loading" :disabled="!scopeId.trim()">{{ t('org.access.load') }}</QButton>
         </form>
       </QCard>
@@ -150,20 +156,20 @@ const cols = computed<QDataTableColumn<Grant>[]>(() => [
       <template v-else-if="loaded">
         <div class="p-oa-filters">
           <QSearchField id="a-q" v-model="q" :label="t('oa.search')" :placeholder="t('oa.search')" />
-          <QSelect id="a-role" v-model="roleFilter" hide-label :label="t('org.access.role')" :options="[{ value: '', label: t('oa.allRoles') }, ...roleOptions.map((r) => ({ value: r, label: r }))]" />
+          <QSelect id="a-role" v-model="roleFilter" hide-label :label="t('org.access.role')" :options="[{ value: '', label: t('oa.allRoles') }, ...roleOptions.map((r) => ({ value: r, label: roleName(r) }))]" />
           <QSwitch id="a-rev" v-model="showRevoked" :label="t('oa.showRevoked')" />
         </div>
         <QEmptyState v-if="!grants.filter((g) => !g.revokedAt).length && !showRevoked" icon="lock" :title="t('oa.empty')" :description="t('oa.emptyBody')">
           <template #action><QButton variant="green" icon="plus" @click="openCreate">{{ t('oa.add') }}</QButton></template>
         </QEmptyState>
         <QEmptyState v-else-if="!visible.length" compact icon="search" :title="t('oa.filteredEmpty')" />
-        <QDataTable v-else :caption="`${loaded.type}:${loaded.id}`" row-key="id" row-header="principalId" :columns="cols" :rows="visible">
+        <QDataTable v-else :caption="loaded.type === 'site' ? t('name.system') : labelOf(loaded.id)" row-key="id" row-header="principalId" :columns="cols" :rows="visible">
           <template #toolbar>{{ t('oa.count', { n: fa(visible.length) }) }}</template>
           <template #cell-principalId="{ row }">
-            <span><code class="q-mono q-ltr">{{ row.principalId }}</code><span v-if="row.principalId === myId" class="p-oa-muted"> {{ t('oa.you') }}</span></span>
+            <span><NameOf :id="row.principalId" /><span v-if="row.principalId === myId" class="p-oa-muted"> {{ t('oa.you') }}</span></span>
           </template>
-          <template #cell-role="{ row }"><QBadge :tone="roleTone(row.role)"><bdi class="q-ltr">{{ row.role }}</bdi></QBadge></template>
-          <template #cell-grantedBy="{ row }"><code class="q-mono q-ltr">{{ row.grantedBy }}</code></template>
+          <template #cell-role="{ row }"><QBadge :tone="roleTone(row.role)">{{ roleName(row.role) }}</QBadge></template>
+          <template #cell-grantedBy="{ row }"><NameOf :id="row.grantedBy" /></template>
           <template #cell-grantedAt="{ row }">{{ row.grantedAt ? formatJalali(row.grantedAt, 'date') : '—' }}</template>
           <template #cell-expiresAt="{ row }">
             <QBadge v-if="row.revokedAt" tone="danger">{{ t('oa.revokedTag') }}</QBadge>
@@ -179,8 +185,8 @@ const cols = computed<QDataTableColumn<Grant>[]>(() => [
 
     <QDialog :open="createOpen" size="md" :title="t('org.access.create')" @close="createOpen = false">
       <form id="oa-create" class="k-stack" novalidate @submit.prevent="create">
-        <QTextField id="c-pid" v-model="principalId" :label="t('org.access.principalId')" required ltr :max-length="64" :error="createErrs.principalId" />
-        <QSelect id="c-role" v-model="role" :label="t('org.access.role')" required :placeholder="'—'" :options="grantOptions.map((r) => ({ value: r, label: r }))" :error="createErrs.role" />
+        <PersonField id="c-pid" v-model="principalId" :label="t('org.access.principalId')" required :error="createErrs.principalId" />
+        <QSelect id="c-role" v-model="role" :label="t('org.access.role')" required :placeholder="'—'" :options="grantOptions.map((r) => ({ value: r, label: roleName(r) }))" :error="createErrs.role" />
         <QDateField id="c-exp" v-model="expiresAt" :label="t('org.access.expiresAt')" with-time disable-past :error="createErrs.expiresAt" />
         <QTextField id="c-reason" v-model="reason" :label="t('org.access.reason')" :max-length="500" :error="createErrs.reason" />
       </form>
@@ -192,7 +198,7 @@ const cols = computed<QDataTableColumn<Grant>[]>(() => [
 
     <QConfirmDialog
       :open="!!revoking" require-reason :min-reason-length="5" :reason-label="t('org.access.revokeReason')" :loading="busy"
-      :title="t('oa.revokeTitle', { name: revoking?.principalId ?? '' })" :message="revoking ? `${revoking.role} · ${revoking.scope.type}:${revoking.scope.id}` : ''"
+      :title="t('oa.revokeTitle', { name: labelOf(revoking?.principalId) })" :message="revoking ? `${roleName(revoking.role)} · ${revoking.scope.type === 'site' ? t('name.system') : labelOf(revoking.scope.id)}` : ''"
       :confirm-label="t('org.access.revoke')" :cancel-label="t('common.cancel')"
       @close="revoking = null" @confirm="confirmRevoke"
     />
@@ -200,7 +206,7 @@ const cols = computed<QDataTableColumn<Grant>[]>(() => [
 </template>
 
 <style scoped>
-.p-oa-scope { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-4); align-items: end; }
+.p-oa-scope { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-4); }
 .p-oa-filters { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
 .p-oa-filters > :first-child { flex: 1 1 240px; }
 .p-oa-muted { color: var(--ink-muted); font-size: var(--text-caption); }

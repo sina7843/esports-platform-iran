@@ -79,7 +79,7 @@ const sections = computed(() => {
   if (session.me) out.push({ title: L('my_account'), items: [
     it('account', 'user', 'my_account', '/account'), it('profile', 'edit', 'profile', '/account/profile'), it('my-teams', 'users', 'my_teams', '/teams'),
     it('registrations', 'ticket', 'my_registrations', '/account/registrations'), { key: 'my-courses', icon: 'play', label: t('acad.mine'), href: '/account/courses' }, it('calendar', 'calendar', 'my_calendar', '/account/calendar'),
-    it('certificates', 'award', 'certificates', '/account/certificates'), it('notifications', 'bell', 'notifications', '/account/notifications'),
+    { key: 'my-cases', icon: 'gavel', label: t('ref.myCases'), href: '/cases' }, it('certificates', 'award', 'certificates', '/account/certificates'), it('notifications', 'bell', 'notifications', '/account/notifications'),
     it('messages', 'message', 'messages', '/messages'), it('support', 'inbox', 'support', '/support'), it('security', 'lock', 'security', '/account/security'),
     it('privacy', 'shield', 'privacy', '/account/privacy'), it('settings', 'settings', 'settings', '/account/settings')] });
   else out.push({ title: L('my_account'), items: [it('settings', 'settings', 'settings', '/account/settings')] });

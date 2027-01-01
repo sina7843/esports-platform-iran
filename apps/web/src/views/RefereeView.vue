@@ -4,10 +4,14 @@ import { QAlert, QBadge, QButton, QCard, QContainer, QDataState, QDataTable, QEm
 import type { ApiClientError } from '../api/client';
 import { esp05 as esp05Api, type CaseView } from '../api/esp05';
 import { toClientError } from '../errors';
+import { can } from '../session';
 import { num, t } from '../i18n';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
 import { clean, textError } from '../validators';
+import MySanctions from '../components/MySanctions.vue';
+import NameOf from '../components/NameOf.vue';
+import ScopeSelect from '../components/ScopeSelect.vue';
 
 /** REF-001..006 referee desk: my assigned/party cases, an event's case queue and the integrity report queue. */
 const esp05: typeof esp05Api = esp05Api;
@@ -59,6 +63,8 @@ async function step(id: string, action: string) {
     busy.value = false;
   }
 }
+/** the same page serves a player (/cases: own cases and sanctions) and an official (also an event's queue) */
+const official = computed(() => can('event.evidence.read'));
 const ds = useDataState({ loading: computed(() => loading.value && !mine.value), error, empty: () => !!mine.value && !mine.value.length });
 const cols = computed<QDataTableColumn<CaseView>[]>(() => [
   { key: 'category', header: t('case.category') }, { key: 'assignee', header: t('case.assignee') },
@@ -70,7 +76,7 @@ const filed = (c: CaseView) => (c as unknown as { createdAt: string }).createdAt
 <template>
   <QContainer>
     <div class="k-stack p-ref">
-      <QPageHeader compact :title="t('nav.referee')" :description="t('ref.lead')" />
+      <QPageHeader compact :title="official ? t('nav.referee') : t('ref.myCases')" :description="official ? t('ref.lead') : t('ms.pageLead')" />
       <QAlert v-if="failure" tone="danger">{{ failure.message }}</QAlert>
       <QSection id="mine" small :title="t('ref.myCases')">
         <QDataState v-if="ds.state.value !== 'content' || !mine" v-bind="ds.props.value" skeleton="rows" icon="gavel" :empty-title="t('ref.noCases')" @retry="load" />
@@ -84,17 +90,19 @@ const filed = (c: CaseView) => (c as unknown as { createdAt: string }).createdAt
         </QCard>
       </QSection>
 
-      <QSection id="queue" small :title="t('ref.eventQueue')">
+      <MySanctions />
+
+      <QSection v-if="official" id="queue" small :title="t('ref.eventQueue')">
         <QCard>
           <div class="k-stack">
             <form class="p-ref-form" novalidate @submit.prevent="loadEvent">
-              <QTextField id="ref-ev" v-model="eventId" :label="t('ref.eventId')" ltr :max-length="64" :error="eventErr" />
+              <ScopeSelect id="ref-ev" type="event" permission="event.evidence.read" v-model="eventId" :label="t('ref.eventId')" :error="eventErr" />
               <QButton type="submit" variant="secondary" :loading="busy">{{ t('ref.load') }}</QButton>
             </form>
             <QEmptyState v-if="queue && !queue.length" compact icon="gavel" :title="t('ref.noCases')" />
             <QDataTable v-if="queue && queue.length" :caption="t('ref.eventQueue')" caption-hidden row-key="_id" row-header="category" :columns="cols" :rows="queue">
               <template #cell-category="{ row }"><RouterLink :to="`/cases/${row._id}`">{{ t(`case.cat.${row.category}` as never) }}</RouterLink></template>
-              <template #cell-assignee="{ row }"><bdi class="q-ltr">{{ row.assignee ?? '—' }}</bdi></template>
+              <template #cell-assignee="{ row }"><NameOf :id="row.assignee" /></template>
               <template #cell-state="{ row }"><QStatusBadge :state="row.state" machine="dispute" /></template>
               <template #cell-filed="{ row }">{{ formatJalali(filed(row)) }}</template>
             </QDataTable>

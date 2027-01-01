@@ -9,11 +9,12 @@ import RefereeView from './views/RefereeView.vue';
 import ResultsAdminView from './views/ResultsAdminView.vue';
 import NewsroomView from './views/NewsroomView.vue';
 import ArticleView from './views/ArticleView.vue';
+import { pick } from './pick.testutil';
 import { createAppRouter } from './router';
 import { resetSession, setMe } from './session';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-const asUser = () => setMe({ principal: { id: 'usr_1', displayName: 'usr_1', locale: 'fa', timeZone: 'Asia/Tehran', kind: 'user' }, session: { id: 's1', principalId: 'usr_1', createdAt: '', expiresAt: '', lastSeenAt: '', revokedAt: null, userAgent: null, current: true }, grants: [] } as never);
+const asUser = (role?: string) => setMe({ principal: { id: 'usr_1', displayName: 'usr_1', locale: 'fa', timeZone: 'Asia/Tehran', kind: 'user' }, session: { id: 's1', principalId: 'usr_1', createdAt: '', expiresAt: '', lastSeenAt: '', revokedAt: null, userAgent: null, current: true }, grants: role ? [{ id: 'g1', principalId: 'usr_1', role, scope: { type: 'site', id: 'site' }, grantedBy: 'x', grantedAt: '', expiresAt: null, revokedAt: null, reason: null }] : [] } as never);
 /** routes by URL substring (first hit wins); anything unmatched answers an empty list */
 function server(routes: Array<[string, unknown]>) {
   return vi.fn((url: string) => {
@@ -22,8 +23,8 @@ function server(routes: Array<[string, unknown]>) {
     return Promise.resolve(json(200, hit ? hit[1] : { items: [] }));
   });
 }
-async function at(path: string, component: unknown) {
-  asUser();
+async function at(path: string, component: unknown, role?: string) {
+  asUser(role);
   const router = createAppRouter(createMemoryHistory());
   await router.push(path); await router.isReady();
   const w = mount(component as never, { attachTo: document.body, global: { plugins: [router] } });
@@ -112,6 +113,11 @@ describe('MatchRoomView result entry', () => {
     vi.stubGlobal('fetch', fetchMock);
     return { fetchMock, w: await at('/matches/m1', MatchRoomView) };
   };
+  it('opens a match that was made before its rules were set (no configuration)', async () => {
+    vi.stubGlobal('fetch', server([['/room', { public: { ...pub, config: null }, private: { ...priv, config: null } }], ['/selection', undefined], ['/messages', { items: [] }], ['/realtime/events', { events: [], cursor: 1, serverTime: new Date().toISOString() }], ['/results', pub]]));
+    const w = await at('/matches/m1', MatchRoomView);
+    expect(w.find('h1').exists()).toBe(true);
+  });
   it('blocks negative / fractional scores and sends integers with Persian digits normalised', async () => {
     const { w, fetchMock } = await mountRoom();
     const form = () => w.get('#res-a').element.closest('form')!;
@@ -151,8 +157,8 @@ describe('RefereeView integrity step', () => {
   it('closing a report needs a documented outcome (>= 5 chars) and sends it once', async () => {
     const fetchMock = server([['/integrity-reports/ir1/steps', { ok: true }], ['/integrity-reports', { items: [{ _id: 'ir1', category: 'cheating', state: 'investigating', description: 'aimbot' }] }]]);
     vi.stubGlobal('fetch', fetchMock);
-    const w = await at('/referee', RefereeView);
-    await w.get('#ref-ev').setValue(' e1 ');
+    const w = await at('/referee', RefereeView, 'referee');
+    await pick(w, '#ref-ev', 'e1');
     await w.get('#ref-ev').element.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await flushPromises();
     const close = () => w.get('#n-ir1').element.closest('.p-ref-form')!.querySelector('button')!;
     expect(w.get('#n-ir1').element.closest('.p-ref-form')!.querySelectorAll('button')).toHaveLength(1); // only "close" from investigating
@@ -174,7 +180,7 @@ describe('ResultsAdminView sanctions', () => {
     vi.stubGlobal('fetch', fetchMock);
     const w = await at('/events/e1/live', ResultsAdminView);
     await w.findAll('[role="tab"]').find((b) => b.attributes('data-key') === 'sanctions')!.trigger('click');
-    await w.get('#snc-r').setValue('part_1');
+    await pick(w, '#snc-r', 'part_1');
     await w.get('#snc-c').setValue('conduct.1');
     await w.get('#snc-re').setValue('repeated abuse in chat');
     await w.get('#snc-t').setValue('suspension_temporary');
@@ -244,5 +250,14 @@ describe('ArticleView comments', () => {
     box.element.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await flushPromises();
     expect(mutating(fetchMock)).toHaveLength(1);
     expect(bodyOf(mutating(fetchMock)[0]!)).toEqual({ text: 'great match' });
+  });
+});
+
+describe('ArticleView links', () => {
+  it('links to the public pages of the teams and players the story is about', async () => {
+    const post = { id: 'n1', slug: 'final', title: 'Final', body: 'b', media: [], format: 'article', category: 'news', tags: [], publishedAt: '2026-11-01T00:00:00Z', teams: [{ id: 'team_1', name: 'تیم الف' }], players: [{ id: 'usr_2', nickname: 'علی رضا' }] };
+    vi.stubGlobal('fetch', server([['/news/final/meta', { title: 'Final', description: '', canonical: 'https://x.ir/news/final', image: '', jsonLd: '{}' }], ['/news/final', post], ['/news/n1/comments', { items: [] }]]));
+    const w = await at('/news/final', ArticleView);
+    expect(w.findAll('.p-article-about a').map((a) => [a.text(), a.attributes('href')])).toEqual([['تیم الف', '/teams/team_1'], ['علی رضا', `/players/${encodeURIComponent('علی رضا')}`]]);
   });
 });

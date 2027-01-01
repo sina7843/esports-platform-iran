@@ -45,7 +45,7 @@ function measure(): Finding[] {
     add('overflow', `${root.scrollWidth}px in ${root.clientWidth}px: ${wide.slice(-1).map(name).join()}`);
   }
   for (const e of document.querySelectorAll('body *')) {
-    if (!visible(e) || e.closest('svg, [aria-hidden="true"]')) continue;
+    if (!visible(e) || e.closest('svg, [aria-hidden="true"], .q-hall-board')) continue; // the hall board scales with its screen (D-080)
     const s = getComputedStyle(e);
     const own = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim());
     if (own) {
@@ -69,6 +69,16 @@ function measure(): Finding[] {
       const inText = s.display === 'inline' && !!e.parentElement && e.parentElement.textContent!.trim().length > e.textContent!.trim().length;
       if (!inText && !e.closest('label') && Math.min(r.width, r.height) < 24) add('target', `${name(e)} ${Math.round(r.width)}x${Math.round(r.height)}`);
     }
+  }
+  // people see names, never internal ids; a code meant to be copied sits in <code>
+  const walk = document.createTreeWalker(document.querySelector('main') ?? document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const raw = /\b(usr|team|org|evt|mch|reg|dsc|stg|prt|game|apr|prz|sub)_([0-9A-Z]{26}|seed_\w+)\b/.exec(n.textContent!)?.[0];
+    if (raw && n.parentElement && visible(n.parentElement) && !n.parentElement.closest('code, textarea, script, style')) add('raw id', `${name(n.parentElement)} ${raw.split('_')[0]}_…`);
+  }
+  for (const e of document.querySelectorAll('main *')) { // a missing translation shows its key
+    const own = [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent!.trim()).join('');
+    if (/^[a-z]\w*(\.\w+)+$/.test(own) && visible(e) && !e.closest('code, textarea, script, style')) add('raw key', `${name(e)} ${own}`);
   }
   const heads = [...document.querySelectorAll('main h1, main h2, main h3, main h4')].filter((e) => e.checkVisibility());
   const h1 = heads.filter((e) => e.tagName === 'H1').length;
@@ -99,17 +109,24 @@ for (const [who, paths] of Object.entries(routes)) {
   test(`design rules: ${who}`, async ({ page }) => {
     test.setTimeout(400_000);
     if (who !== 'guest') await loginAs(page, who as Principal);
+    // E2E_LOCALE=en checks the English, left-to-right layout
+    if (process.env['E2E_LOCALE'] === 'en') await page.addInitScript(() => localStorage.setItem('esp.settings.v1', '{"locale":"en","theme":"dark","digits":"latn"}'));
     const all: Record<string, string[]> = {};
     const found = new Set<string>();
-    for (const p of paths) {
-      await visit(page, who, p, all);
-      // one detail page of each kind, found through the links of the list pages
-      for (const h of await page.locator('main a[href^="/"]').evaluateAll((a) => a.map((x) => x.getAttribute('href')!.split(/[?#]/)[0]!))) {
+    page.on('pageerror', (e) => (all[`script error | ${e.message.slice(0, 120)}`] ??= []).push(page.url()));
+    page.on('response', (r) => { if (r.status() >= 500) (all[`server error | ${r.status()} ${new URL(r.url()).pathname.replace(/[a-z]+_\w+/g, ':id')}`] ??= []).push(page.url()); });
+    // one detail page of each kind, found through the links of every page visited, detail pages included
+    const collect = async () => {
+      for (const h of await page.locator('main a[href^="/"]').evaluateAll((a) => a.map((x) => x.getAttribute('href')!.split(/[?#]/)[0]!).filter((h) => !h.startsWith('/api/')))) {
         const kind = h.split('/').map((s) => (/^[a-z]+_|^\w{20,}|%/.test(s) ? ':id' : s)).join('/');
         if (kind.includes(':id') && ![...found].some((f) => f.startsWith(`${kind} `))) found.add(`${kind} ${h}`);
       }
-    }
-    for (const f of found) await visit(page, who, f.split(' ')[1]!, all);
+    };
+    const look = async (p: string) => {
+      try { await visit(page, who, p, all); await collect(); } catch (e) { (all[`broken page | ${String(e).split('\n')[0]!.replaceAll(String.fromCharCode(27), '')}`] ??= []).push(`${who} ${p}`); }
+    };
+    for (const p of paths) await look(p);
+    for (const f of found) await look(f.split(' ')[1]!); // a Set also hands out what is added on the way
     writeFileSync(join(OUT, `report-${who}.json`), JSON.stringify(all, null, 1)); // where each rule broke
     expect(Object.keys(all)).toEqual([]);
   });

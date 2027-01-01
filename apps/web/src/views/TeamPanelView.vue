@@ -5,17 +5,19 @@ import {
   QAvatar, QBadge, QButton, QCard, QConfirmDialog, QContainer, QDataState, QDateField, QDialog, QEmptyState, QFacts, QPageHeader, QRosterList,
   QSelect, QStatTile, QStatusBadge, QTextField, fa, formatJalali, useToast, type QRosterListMember, type QRosterListRole,
 } from '@esp/ui';
-import { esp02 as esp02Api, type CalendarEntry, type JoinRequest, type RecruitmentAd, type Scrim, type TeamPage } from '../api/esp02';
+import { esp02 as esp02Api, type TeamActivity, type CalendarEntry, type JoinRequest, type RecruitmentAd, type Scrim, type TeamPage } from '../api/esp02';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { session } from '../session';
 import { useLoad } from '../useLoad';
-import { isOn } from '../features';
-import { clean, cleanOrNull, compact, textError, toInstant } from '../validators';
+import { clean, cleanOrNull, compact, contractErrors, textError, toInstant } from '../validators';
+import NameOf from '../components/NameOf.vue';
+import UploadField from '../components/UploadField.vue';
+import { labelOf } from '../names';
+import { TeamUpdateSchema } from '@esp/contracts';
 
 /**
  * Team panel (private): identity, members, calendar, join requests, recruitment ad and scrims for one of my teams.
- * OPEN-QUESTION: backlog 8.4 / 8.3 — team registrations and upcoming matches have no endpoint; those blocks show `later`.
  * OPEN-QUESTION: backlog 8.5 — no `GET /teams/:id/me`; my role comes from `/me/teams` and the server still decides.
  */
 /** template alias (vue-tsc mis-types direct use of this import inside template arrow functions) */
@@ -34,6 +36,7 @@ const cal = ref<CalendarEntry[]>([]);
 const joins = ref<JoinRequest[]>([]);
 const ads = ref<RecruitmentAd[]>([]);
 const scrims = ref<Scrim[]>([]);
+const activity = ref<TeamActivity | null>(null);
 const loading = ref(false);
 const error = ref<ReturnType<typeof toClientError> | null>(null);
 async function load() {
@@ -42,15 +45,16 @@ async function load() {
   error.value = null;
   try {
     const opt = <T,>(p: Promise<T>, empty: T) => p.catch(() => empty);
-    const [tm, c, j, a, s] = await Promise.all([
+    const [tm, c, j, a, s, act] = await Promise.all([
       esp02.team(teamId.value), opt(esp02.calendar(teamId.value), { items: [] }), opt(esp02.joinRequests(teamId.value), { items: [] }),
-      opt(esp02.teamAds(teamId.value), { items: [] }), opt(esp02.teamScrims(teamId.value), { items: [] }),
+      opt(esp02.teamAds(teamId.value), { items: [] }), opt(esp02.teamScrims(teamId.value), { items: [] }), opt<TeamActivity | null>(esp02.teamActivity(teamId.value), null),
     ]);
     team.value = tm;
     cal.value = c.items;
     joins.value = j.items.filter((x) => x.state === 'pending');
     ads.value = a.items;
     scrims.value = s.items;
+    activity.value = act;
   } catch (e) {
     error.value = toClientError(e);
   } finally {
@@ -140,6 +144,22 @@ async function addEntry() {
   calOpen.value = false;
   entry.tried = false;
 }
+// name, tag, logo and description (TEAM-002: an old name stays in the team's history)
+const canEdit = computed(() => ['owner', 'manager'].includes(myRole.value));
+const editOpen = ref(false);
+const edit = reactive({ name: '', tag: '', city: '', description: '', logoFileId: '', tried: false });
+function openEdit() {
+  const x = team.value!;
+  Object.assign(edit, { name: x.name, tag: x.tag, city: x.city ?? '', description: x.description ?? '', logoFileId: '', tried: false });
+  editOpen.value = true;
+}
+const editBody = computed(() => ({ name: edit.name.trim(), tag: clean(edit.tag), city: cleanOrNull(edit.city), description: cleanOrNull(edit.description), ...(edit.logoFileId ? { logoFileId: edit.logoFileId } : {}), expectedVersion: team.value?.version ?? 0 }));
+const editErrs = computed(() => (edit.tried ? contractErrors(TeamUpdateSchema, editBody.value) : {}));
+async function saveTeam() {
+  edit.tried = true;
+  if (Object.keys(editErrs.value).length) return;
+  if (await act(() => esp02.updateTeam(teamId.value, editBody.value), t('tp.saved'))) editOpen.value = false;
+}
 const declining = ref<JoinRequest | null>(null);
 const closingAd = ref<RecruitmentAd | null>(null);
 const me = computed(() => session.me?.principal.id ?? '');
@@ -147,7 +167,7 @@ const me = computed(() => session.me?.principal.id ?? '');
 
 <template>
   <QContainer>
-    <QDataState v-if="!mine.data.value" :state="mine.error.value ? 'error' : 'loading'" :error="mine.error.value" skeleton="cards" @retry="mine.load" />
+    <QDataState v-if="!mine.data.value" page :state="mine.error.value ? 'error' : 'loading'" :error="mine.error.value" skeleton="cards" @retry="mine.load" />
     <QEmptyState v-else-if="!teamId" icon="users" :title="t('tp.noTeam')" :description="t('tp.noTeamBody')">
       <template #action><QButton variant="green" href="/teams">{{ t('tp.findTeam') }}</QButton></template>
     </QEmptyState>
@@ -155,6 +175,7 @@ const me = computed(() => session.me?.principal.id ?? '');
       <QPageHeader compact :title="t('tp.title')" :description="t('tp.lead')" :breadcrumb="[{ label: t('tp.myTeams'), href: '/account' }, { label: team?.name ?? '…' }]">
         <template #actions>
           <QButton variant="secondary" icon="external" :href="`/teams/${teamId}`">{{ t('tp.public') }}</QButton>
+          <QButton v-if="team && canEdit" variant="secondary" icon="edit" @click="openEdit">{{ t('tp.edit') }}</QButton>
           <QButton icon="plus" @click="inviteOpen = true; invite.error = ''; invite.tried = false">{{ t('teams.invite') }}</QButton>
         </template>
       </QPageHeader>
@@ -164,10 +185,10 @@ const me = computed(() => session.me?.principal.id ?? '');
       <template v-else>
         <QCard>
           <div class="p-tp-id">
-            <QAvatar :name="team.name" :size="72" class="q-chamfer-md" />
+            <QAvatar :name="team.name" :src="team.logoUrl ?? undefined" :size="72" class="q-chamfer-md" />
             <div class="k-stack p-tp-id__text">
               <h2 class="h3 p-tp-p"><bdi>{{ team.name }}</bdi> <span class="q-ltr p-tp-muted">[{{ team.tag }}]</span></h2>
-              <p class="p-tp-muted">{{ t('tp.yourRole') }}: <strong>{{ myRole ? t(`tp.role.${myRole}` as never) : '—' }}</strong><template v-if="team.city"> · {{ team.city }}</template> · <span class="q-ltr">{{ team.gameId }}</span></p>
+              <p class="p-tp-muted">{{ t('tp.yourRole') }}: <strong>{{ myRole ? t(`tp.role.${myRole}` as never) : '—' }}</strong><template v-if="team.city"> · {{ team.city }}</template> · <NameOf :id="team.gameId" /></p>
             </div>
             <div class="p-tp-tiles">
               <QStatTile :label="t('tp.members')" :value="fa(team.currentMembers.length)" icon="users" />
@@ -193,8 +214,26 @@ const me = computed(() => session.me?.principal.id ?? '');
             <QCard>
               <div class="k-stack">
                 <h2 class="h4 p-tp-p">{{ t('tp.regsMatches') }}</h2>
-                <!-- backlog 8.4 / 8.3 -->
-                <QDataState v-if="!isOn('8.4')" state="later" />
+                <QDataState v-if="!activity" state="error" @retry="load" />
+                <QEmptyState v-else-if="!activity.registrations.length && !activity.matches.length" compact icon="trophy" :title="t('tp.noRegs')">
+                  <template #action><QButton size="sm" variant="secondary" href="/events">{{ t('tp.findEvent') }}</QButton></template>
+                </QEmptyState>
+                <template v-else>
+                  <ul v-if="activity.matches.length" class="p-tp-agenda">
+                    <li v-for="m in activity.matches" :key="m.id" class="is-match">
+                      <span class="p-tp-time">{{ m.scheduledAt ? formatJalali(m.scheduledAt) : t('tp.noTime') }}</span>
+                      <RouterLink :to="`/matches/${m.id}`"><strong><bdi>{{ m.sides.join(' — ') }}</bdi></strong><span class="p-tp-muted"><bdi>{{ m.eventName }}</bdi></span></RouterLink>
+                      <QStatusBadge :state="m.state" />
+                    </li>
+                  </ul>
+                  <ul v-if="activity.registrations.length" class="p-tp-agenda">
+                    <li v-for="x in activity.registrations" :key="x.id">
+                      <span class="p-tp-muted">{{ formatJalali(x.createdAt, 'date') }}</span>
+                      <RouterLink :to="`/events/${x.eventId}`"><strong><bdi>{{ x.eventName }}</bdi></strong><span class="p-tp-muted"><bdi>{{ x.disciplineName }}</bdi> · <bdi dir="ltr">{{ x.trackingCode }}</bdi></span></RouterLink>
+                      <QStatusBadge :state="x.state" />
+                    </li>
+                  </ul>
+                </template>
               </div>
             </QCard>
             <QCard>
@@ -221,7 +260,7 @@ const me = computed(() => session.me?.principal.id ?? '');
                 <div class="p-tp-head"><h2 class="h4 p-tp-p">{{ t('tp.joinRequests') }}</h2><QBadge v-if="joins.length" tone="warning">{{ t('tp.waiting', { n: fa(joins.length) }) }}</QBadge></div>
                 <p v-if="!joins.length" class="p-tp-muted">{{ t('tp.noJoins') }}</p>
                 <div v-for="j in joins" :key="j.id" class="p-tp-req">
-                  <div><code class="q-mono q-ltr">{{ j.principalId }}</code> <span class="p-tp-muted">· {{ t(`tp.role.${j.role}` as never) }} · {{ formatJalali(j.createdAt, 'date') }}</span></div>
+                  <div><NameOf :id="j.principalId" /> <span class="p-tp-muted">· {{ t(`tp.role.${j.role}` as never) }} · {{ formatJalali(j.createdAt, 'date') }}</span></div>
                   <p v-if="j.message" class="p-tp-p"><bdi>{{ j.message }}</bdi></p>
                   <div class="k-row">
                     <QButton size="sm" variant="green" @click="act(() => esp02.joinRequestAction(j.id, 'accept'), t('tp.accepted'))">{{ t('tp.accept') }}</QButton>
@@ -277,6 +316,22 @@ const me = computed(() => session.me?.principal.id ?? '');
       </template>
     </QDialog>
 
+    <QDialog :open="editOpen" size="md" :title="t('tp.edit')" @close="editOpen = false">
+      <form id="tp-edit" class="k-stack" novalidate @submit.prevent="saveTeam">
+        <UploadField id="tp-e-logo" :label="t('tp.logo')" :current="team?.logoUrl ?? null" visibility="public" scope-type="team" :scope-id="teamId" retention-class="media_public" @uploaded="(id) => (edit.logoFileId = id)" />
+        <div class="p-tp-grid">
+          <QTextField id="tp-e-name" v-model="edit.name" :label="t('teams.name')" required :max-length="60" :error="editErrs.name" />
+          <QTextField id="tp-e-tag" v-model="edit.tag" :label="t('teams.tag')" required ltr :max-length="6" :error="editErrs.tag" />
+          <QTextField id="tp-e-city" v-model="edit.city" :label="t('profile.city')" :max-length="60" :error="editErrs.city" />
+        </div>
+        <QTextField id="tp-e-desc" v-model="edit.description" :label="t('tp.about')" multiline :rows="3" :max-length="2000" :error="editErrs.description" />
+      </form>
+      <template #footer>
+        <QButton variant="secondary" @click="editOpen = false">{{ t('common.cancel') }}</QButton>
+        <QButton type="submit" form="tp-edit" variant="green" :loading="busy">{{ t('tp.save') }}</QButton>
+      </template>
+    </QDialog>
+
     <QDialog :open="calOpen" size="md" :title="t('tp.addCal')" @close="calOpen = false">
       <form id="tp-cal" class="k-stack" novalidate @submit.prevent="addEntry">
         <QSelect id="tp-c-k" v-model="entry.kind" :label="t('tp.kind')" :options="['practice', 'meeting', 'other'].map((k) => ({ value: k, label: t(`tp.kind.${k}` as never) }))" />
@@ -294,7 +349,7 @@ const me = computed(() => session.me?.principal.id ?? '');
     </QDialog>
 
     <QConfirmDialog
-      :open="!!declining" :require-reason="false" :title="t('tp.declineTitle')" :message="declining?.principalId ?? ''" :confirm-label="t('tp.decline')" :cancel-label="t('common.cancel')"
+      :open="!!declining" :require-reason="false" :title="t('tp.declineTitle')" :message="declining ? labelOf(declining.principalId) : ''" :confirm-label="t('tp.decline')" :cancel-label="t('common.cancel')"
       @close="declining = null" @confirm="() => { const j = declining; declining = null; if (j) act(() => esp02.joinRequestAction(j.id, 'decline'), t('tp.declined')); }"
     />
     <QConfirmDialog

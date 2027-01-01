@@ -14,6 +14,8 @@ export interface PublicPost {
   result: { matchId: string; final: boolean; version: number } | null; spoiler: boolean;
   edited: { at: string; reason: string | null } | null; withdrawal: { reason: string; at: string } | null; correction: { notice: string; ref: string; at: string } | null; version: number;
   author?: { id: string; nickname: string } | null;
+  /** Article page only: the teams and players the post is about. */
+  teams?: { id: string; name: string }[]; players?: { id: string; nickname: string }[];
 }
 export interface ProjectedMatch {
   id: string; stageId: string; disciplineId: string; slot: { key: string; bracket: string; round: number; order: number; group: string | null } | null;

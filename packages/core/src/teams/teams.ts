@@ -8,6 +8,7 @@ import { newId } from '../ids.js';
 import { isBlockedEither } from '../social/social.js';
 import { CareerService } from '../ranking/career.js';
 import { HonorService } from '../honors/honors.js';
+import { projectMatches, resolveView, type ProjectedMatch } from '../live/policy.js';
 
 /** TEAM-001..007: organizations, teams, membership history, ownership transfer, calendar, public team page. */
 
@@ -226,6 +227,7 @@ export class TeamService {
       sponsors: t.sponsors,
       logoUrl: await this.fileUrl(t.logoFileId),
       coverUrl: await this.fileUrl(t.coverFileId),
+      version: t.version,
       nameHistory: t.nameHistory.map((h) => ({ name: h.name, tag: h.tag, from: h.from, to: h.to })),
       currentMembers: rows.filter((r) => r.to === null),
       // a past member appears once (latest stint); role changes of current members are not "past"
@@ -298,7 +300,40 @@ export class TeamService {
 
   async listMembers(me: string, teamId: string, rid: string) {
     await this.ct.acl.require(me, 'team.read_private', teamScope(teamId), rid);
-    return (await this.c.teamMemberships.find({ teamId, to: null }).sort({ from: 1 }).toArray()).map((m) => ({ principalId: m.principalId, role: m.role, displayName: m.displayNameAtJoin, from: m.from }));
+    const ms = await this.c.teamMemberships.find({ teamId, to: null }).sort({ from: 1 }).toArray();
+    const names = new Map((await this.c.profiles.find({ _id: { $in: ms.map((m) => m.principalId) } }, { projection: { nickname: 1 } }).toArray()).map((p) => [p._id, p.nickname]));
+    return ms.map((m) => ({ principalId: m.principalId, role: m.role, displayName: names.get(m.principalId) ?? m.displayNameAtJoin, from: m.from }));
+  }
+
+  /**
+   * The team's event registrations and its open matches, for members and holders of `team.read_private`. Matches go
+   * through the same stream-delay projection as every public page, so a next opponent never shows before its broadcast.
+   */
+  async activity(me: string, teamId: string, rid: string) {
+    if (!(await this.c.teamMemberships.findOne({ teamId, principalId: me, to: null }, { projection: { _id: 1 } }))) await this.ct.acl.require(me, 'team.read_private', teamScope(teamId), rid);
+    const [regs, parts] = await Promise.all([
+      this.c.registrations.find({ teamId }).sort({ createdAt: -1 }).limit(50).toArray(),
+      this.c.participations.find({ 'snapshot.teamId': teamId }, { projection: { _id: 1, eventId: 1, disciplineId: 1 } }).toArray(),
+    ]);
+    const own = new Set(parts.map((p) => p._id));
+    const open = await this.c.matches.find({ participantIds: { $in: [...own] }, state: { $nin: ['final', 'cancelled'] } }).sort({ scheduledAt: 1 }).limit(50).toArray();
+    const all = [...regs, ...parts];
+    const [events, disciplines] = await Promise.all([
+      this.c.events.find({ _id: { $in: [...new Set(all.map((x) => x.eventId))] } }, { projection: { name: 1 } }).toArray(),
+      this.c.disciplines.find({ _id: { $in: [...new Set(all.map((x) => x.disciplineId))] } }, { projection: { name: 1 } }).toArray(),
+    ]);
+    const nameOf = (rows: Array<{ _id: string; name: string }>, id: string) => rows.find((x) => x._id === id)?.name ?? null;
+    const shown: Array<ProjectedMatch & { eventId: string }> = [];
+    for (const eventId of new Set(open.map((m) => m.eventId))) {
+      const rows = await projectMatches(this.c, open.filter((m) => m.eventId === eventId), await resolveView(this.c, eventId, undefined));
+      shown.push(...rows.filter((m) => m.sides.some((s) => s.participationId && own.has(s.participationId))).map((m) => ({ ...m, eventId })));
+    }
+    return {
+      registrations: regs.map((r) => ({ id: r._id, trackingCode: r.trackingCode, eventId: r.eventId, eventName: nameOf(events, r.eventId), disciplineName: nameOf(disciplines, r.disciplineId), state: r.state, createdAt: r.createdAt })),
+      matches: shown
+        .sort((a, b) => (a.scheduledAt ?? '9').localeCompare(b.scheduledAt ?? '9'))
+        .map((m) => ({ id: m.id, eventId: m.eventId, eventName: nameOf(events, m.eventId), sides: m.sides.map((s) => s.displayName), state: m.state, scheduledAt: m.scheduledAt })),
+    };
   }
 
   // ---------------------------------------------------------------- invitations (TEAM-003)

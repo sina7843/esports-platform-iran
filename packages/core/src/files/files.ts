@@ -122,13 +122,14 @@ export class Files {
     const raw = await this.adapters.storage.get(o.storageKey, o.visibility);
     if (!raw) throw new DomainError('NOT_FOUND', 'file content missing');
     const { data } = stripMetadata(raw, o.mimeType);
+    const kept = o.retentionClass === 'profile_media' ? 'profile_media' : 'media_public'; // a profile picture leaves with its account
     const id = newId('fil');
     const ext = o.mimeType.split('/')[1] === 'jpeg' ? 'jpg' : o.mimeType.split('/')[1]!;
     const storageKey = `${id.slice(-2)}/${id}.${ext}`;
     await this.adapters.storage.put(storageKey, data, 'public', o.mimeType);
     const doc: FileDoc = {
       _id: id, visibility: 'public', scope, ownerPrincipalId: actor.principalId, originalName: o.originalName, mimeType: o.mimeType, sizeBytes: data.length,
-      sha256: createHash('sha256').update(data).digest('hex'), scanState: o.scanState, quarantined: false, retentionClass: 'media_public', retentionNoticeFa: retentionClasses['media_public']!.noticeFa,
+      sha256: createHash('sha256').update(data).digest('hex'), scanState: o.scanState, quarantined: false, retentionClass: kept, retentionNoticeFa: retentionClasses[kept]!.noticeFa,
       createdAt: new Date().toISOString(), publicUrl: this.adapters.storage.publicUrl(storageKey), storageKey, version: 0, derivedFrom: o._id,
     };
     await this.c.files.insertOne(doc);

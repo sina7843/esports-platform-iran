@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { SITE_SCOPE, type Approval } from '@esp/contracts';
+import type { Approval } from '@esp/contracts';
 import { QButton, QContainer, QDataState, QDataTable, QDecisionBox, QPageHeader, QStatusBadge, formatJalali, useToast, type QDataTableColumn } from '@esp/ui';
 import { api, type ApiClientError } from '../api/client';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useDataState } from '../useDataState';
+import { labelOf } from '../names';
 import { useLoad } from '../useLoad';
+import NameOf from '../components/NameOf.vue';
 
 /** Spec docs/redesign/03-specs/finance-approvals.md — FIN separation of duties: a second person decides, always with a reason. */
 const { push } = useToast();
-const { data, loading, error, load } = useLoad(() => api.approvals(SITE_SCOPE.type, SITE_SCOPE.id));
+const { data, loading, error, load } = useLoad(() => api.myApprovals());
 const ds = useDataState({ loading: computed(() => loading.value && !data.value), error, empty: () => !!data.value && !data.value.items.length });
 const selected = ref<Approval | null>(null);
 const busy = ref(false);
@@ -32,9 +34,10 @@ async function decide(decision: 'approve' | 'reject', reason: string) {
   }
 }
 // the approval is bound to these values, so the approver must see them before deciding
-const facts = (a: Approval) => Object.entries(a.payload).map(([label, v]) => ({ label, value: typeof v === 'object' ? JSON.stringify(v) : String(v) }));
+const facts = (a: Approval) => Object.entries(a.payload).map(([label, v]) => ({ label: factLabel(label), value: typeof v === 'object' ? JSON.stringify(v) : labelOf(String(v)) }));
+const factLabel = (k: string) => (k === 'reason' ? t('evm.reason') : k === 'amountRial' ? t('evm.amountRial') : k);
 const cols = computed<QDataTableColumn<Approval>[]>(() => [
-  { key: 'action', header: t('fin.action') }, { key: 'state', header: t('fin.state') },
+  { key: 'action', header: t('fin.action') }, { key: 'scope', header: t('apr.where') }, { key: 'state', header: t('fin.state') },
   { key: 'requestedBy', header: t('fin.requestedBy') }, { key: 'requestedAt', header: t('fin.requestedAt') },
 ]);
 </script>
@@ -46,14 +49,15 @@ const cols = computed<QDataTableColumn<Approval>[]>(() => [
       <div class="p-appr-grid">
         <QDataState v-if="ds.state.value !== 'content' || !data" v-bind="ds.props.value" skeleton="rows" icon="check" @retry="load" />
         <QDataTable v-else :caption="t('fin.approvals.title')" caption-hidden row-key="id" row-header="action" :columns="cols" :rows="data.items">
-          <template #cell-action="{ row }"><bdi class="q-ltr">{{ row.action }}</bdi></template>
+          <template #cell-action="{ row }">{{ t(`apr.${row.action}`) }}</template>
+          <template #cell-scope="{ row }"><template v-if="row.scope.type === 'site'">{{ t('name.system') }}</template><NameOf v-else :id="row.scope.id" /></template>
           <template #cell-state="{ row }"><QStatusBadge machine="approval" :state="row.state" /></template>
-          <template #cell-requestedBy="{ row }"><code class="q-mono q-ltr">{{ row.requestedBy }}</code></template>
+          <template #cell-requestedBy="{ row }"><NameOf :id="row.requestedBy" /></template>
           <template #cell-requestedAt="{ row }">{{ formatJalali(row.requestedAt) }}</template>
-          <template #row-actions="{ row }"><QButton v-if="row.state === 'pending'" variant="secondary" size="sm" @click="selected = row">{{ t('fin.decide') }}</QButton></template>
+          <template #row-actions="{ row }"><QButton v-if="row.canDecide" variant="secondary" size="sm" @click="selected = row">{{ t('fin.decide') }}</QButton></template>
         </QDataTable>
         <QDecisionBox
-          v-if="selected" :title="t('fin.decide')" :action="selected.action" :requested-by="selected.requestedBy" :requested-at="formatJalali(selected.requestedAt)" :facts="facts(selected)"
+          v-if="selected" :title="t('fin.decide')" :action="t(`apr.${selected.action}`)" :requested-by="labelOf(selected.requestedBy)" :requested-at="formatJalali(selected.requestedAt)" :facts="facts(selected)"
           state="pending" :busy="busy" :note="failure?.message"
           @approve="(r) => decide('approve', r)" @reject="(r) => decide('reject', r)" @cancel="selected = null"
         />

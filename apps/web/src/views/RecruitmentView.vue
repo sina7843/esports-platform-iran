@@ -7,10 +7,12 @@ import {
 import { esp02, type RecruitmentAd, type Scrim } from '../api/esp02';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
+import { labelOf } from '../names';
 import { session } from '../session';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
 import { cleanOrNull, textError, toInstant } from '../validators';
+import NameOf from '../components/NameOf.vue';
 
 /** Spec docs/redesign/03-specs/recruitment.md — REC-001..005 ads, looking-for-team players and scrim requests (friendly, never ranked). */
 const { push } = useToast();
@@ -35,7 +37,7 @@ const seen = computed(() => [...(ads.data.value?.items ?? []), ...(players.data.
 const games = computed(() => [...new Set([...(ads.data.value?.items ?? []).map((a) => a.gameId), ...(scrims.data.value?.items ?? []).map((s) => s.gameId)])]);
 const cities = computed(() => [...new Set(seen.value.map((x) => x.city).filter((c): c is string => !!c))]);
 const filters = computed(() => [
-  { key: 'gameId', label: t('rec.filterGame'), allLabel: t('rc.allGames'), options: [...new Set([...games.value, values.value.gameId ?? ''])].filter(Boolean).map((g) => ({ value: g, label: g })) },
+  { key: 'gameId', label: t('rec.filterGame'), allLabel: t('rc.allGames'), options: [...new Set([...games.value, values.value.gameId ?? ''])].filter(Boolean).map((g) => ({ value: g, label: labelOf(g) })) },
   { key: 'city', label: t('rec.filterCity'), allLabel: t('rc.allCities'), options: [...new Set([...cities.value, values.value.city ?? ''])].filter(Boolean).map((c) => ({ value: c, label: c })) },
   { key: 'level', label: t('rec.filterLevel'), allLabel: t('rc.allLevels'), options: [{ value: 'amateur', label: t('rc.amateur') }, { value: 'semi_pro', label: t('rc.semi') }, { value: 'pro', label: t('rc.pro') }] },
 ]);
@@ -145,7 +147,7 @@ const scrimState = (s: Scrim) => (proposed.value.has(s.id) ? { tone: 'success' a
             <h2 class="q-sr">{{ tabs[0]!.label }}</h2>
             <QRecruitmentCard
               v-for="a in adList" :key="a.id" :team="{ name: a.team.name, initial: Array.from(a.team.name)[0], logoSrc: a.team.logoUrl ?? undefined, href: `/teams/${encodeURIComponent(a.team.id)}` }"
-              :game="a.gameId" :kind="a.kind as never" :role="a.role ?? undefined" :level="a.level ?? undefined" :city="a.city ?? undefined" :activity-hours="a.activityHours ?? undefined"
+              :game="labelOf(a.gameId)" :kind="a.kind as never" :role="a.role ?? undefined" :level="a.level ?? undefined" :city="a.city ?? undefined" :activity-hours="a.activityHours ?? undefined"
               :description="a.description" :state="a.state" :posted-at="a.createdAt" :applied="applied.has(a.id)" :apply-label="t('rec.apply')"
               @apply="startApply(a)"
             />
@@ -164,7 +166,7 @@ const scrimState = (s: Scrim) => (proposed.value.has(s.id) ? { tone: 'success' a
                   </div>
                 </div>
                 <div v-if="p.games.length" class="p-recruitment-chips">
-                  <span v-for="g in p.games" :key="g.gameId" class="p-recruitment-chip q-ltr">{{ g.gameId }}<span v-if="g.declaredLevel">{{ g.declaredLevel }}</span></span>
+                  <span v-for="g in p.games" :key="g.gameId" class="p-recruitment-chip"><NameOf :id="g.gameId" /><span v-if="g.declaredLevel">{{ g.declaredLevel }}</span></span>
                 </div>
                 <p class="p-recruitment-resume" dir="auto">{{ p.resume || t('rc.noResume') }}</p>
                 <div><QButton variant="secondary" size="sm" :href="`/players/${encodeURIComponent(p.nickname)}`" :icon-end="isRtl() ? 'arrow-left' : 'arrow-right'">{{ t('rc.playerPage') }}</QButton></div>
@@ -181,7 +183,7 @@ const scrimState = (s: Scrim) => (proposed.value.has(s.id) ? { tone: 'success' a
                 <QAvatar :name="s.requester.name" :size="40" shape="chamfer" />
                 <div class="k-stack p-recruitment-tight">
                   <RouterLink class="p-recruitment-lft__name" :to="`/teams/${encodeURIComponent(s.requester.id)}`"><bdi>{{ s.requester.name }}</bdi></RouterLink>
-                  <span class="p-recruitment-sub q-ltr">{{ [s.gameId, s.level, s.server].filter(Boolean).join(' · ') }}</span>
+                  <span class="p-recruitment-sub"><NameOf :id="s.gameId" /><bdi v-if="s.level || s.server"> · {{ [s.level, s.server].filter(Boolean).join(' · ') }}</bdi></span>
                 </div>
               </div>
               <div class="p-recruitment-scrim__when">
@@ -197,7 +199,7 @@ const scrimState = (s: Scrim) => (proposed.value.has(s.id) ? { tone: 'success' a
         </template>
       </div>
     </div>
-    <QDialog :open="!!applying" size="md" icon="send" tone="success" :title="applying ? t('rc.applyTitle', { team: applying.team.name }) : ''" :description="applying ? [applying.kind, applying.role, applying.gameId].filter(Boolean).join(' · ') : ''" @close="applying = null">
+    <QDialog :open="!!applying" size="md" icon="send" tone="success" :title="applying ? t('rc.applyTitle', { team: applying.team.name }) : ''" :description="applying ? [t(`role.${applying.kind}` as never), applying.role, labelOf(applying.gameId)].filter(Boolean).join(' · ') : ''" @close="applying = null">
       <QTextField v-model="message" multiline :rows="5" :max-length="2000" :label="t('rc.message')" :hint="t('rc.messageHint')" :error="applyErr" />
       <template #footer>
         <QButton variant="secondary" @click="applying = null">{{ t('rc.cancel') }}</QButton>

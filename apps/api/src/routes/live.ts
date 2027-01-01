@@ -71,7 +71,7 @@ export function liveRoutes(app: FastifyInstance, ct: Container): void {
 
   // ------------------------------------------------------------------ news (NEWS, EDIT)
   r.get('/news', { schema: { tags: ['news'], querystring: NewsListQuerySchema, response: { 200: Items, ...errors } } }, async (req) => ({ items: plainAll(await news.list(req.query)) }));
-  r.get('/news/:id', { schema: { tags: ['news'], params: Id, response: { 200: Out, ...errors } } }, async (req) => plain(await news.bySlug(req.params.id)));
+  r.get('/news/:id', { schema: { tags: ['news'], params: Id, response: { 200: Out, ...errors } } }, async (req) => plain(await news.article(req.params.id)));
   r.get('/news/:id/meta', { schema: { tags: ['news'], params: Id, response: { 200: Out, ...errors } } }, async (req) => plain(await news.meta(req.params.id, ct.config.PUBLIC_WEB_ORIGIN)));
   r.get('/news/:id/card.svg', { schema: { tags: ['news'], params: Id } }, async (req, reply) => reply.type('image/svg+xml; charset=utf-8').header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'").header('cache-control', 'public, max-age=60').send(await news.card(req.params.id)));
   r.post('/news', { schema: { tags: ['newsroom'], body: PostCreateSchema, response: { 201: Out, ...errors } } }, async (req, reply) => {

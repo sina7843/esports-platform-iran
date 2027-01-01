@@ -216,10 +216,10 @@ export const en: Record<MessageKey, string> = {
 
   'org.access.title': 'Access management',
   'org.access.scopeType': 'Scope type',
-  'org.access.scopeId': 'Scope ID',
+  'org.access.scopeId': 'Item',
   'org.access.load': 'Show grants',
   'org.access.create': 'Add a grant',
-  'org.access.principalId': 'Principal ID',
+  'org.access.principalId': 'Person',
   'org.access.role': 'Role',
   'org.access.expiresAt': 'Expires (optional, ISO-8601 with Z)',
   'org.access.expiresInvalid': 'Use an ISO-8601 UTC instant such as 2026-12-31T00:00:00Z',

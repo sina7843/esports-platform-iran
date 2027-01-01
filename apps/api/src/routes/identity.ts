@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import {
+  AccountContactSchema,
   AccountDeleteSchema,
   AccountExportSchema,
   DevInboxSmsQuerySchema,
@@ -49,6 +50,8 @@ export function identityRoutes(app: FastifyInstance, container: Container): void
 
   // ---- e-mail + password (supplementary)
   r.post('/auth/email/login', { config: strict, schema: { tags: ['auth'], summary: 'Log in with a VERIFIED e-mail and password', body: EmailLoginSchema, response: { 200: LoginOut, ...errs } } }, async (req, reply) => startSession(reply, await auth.loginWithEmail(req.body.email, req.body.password, req.body.totpCode, ctxOf(req))));
+
+  r.get('/me/contact', { schema: { tags: ['auth'], summary: 'My own phone number and e-mail', response: { 200: AccountContactSchema, 401: ErrorResponse } } }, async (req) => auth.contact(req.requireAuth().principal._id));
 
   r.post('/me/email', { config: strict, schema: { tags: ['auth'], summary: 'Add or change the e-mail and password; confirmed by a code sent to the e-mail', body: EmailRegisterSchema, response: { 200: OtpChallengeResponseSchema, ...errs } } }, async (req) => {
     const ctx = req.requireAuth();

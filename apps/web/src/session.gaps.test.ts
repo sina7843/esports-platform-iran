@@ -31,7 +31,8 @@ describe('can() permission hint', () => {
 
   it('unions permissions across live grants only', () => {
     setMe(me(grant('player'), grant('team_owner', { revokedAt: '2026-01-01T00:00:00Z' })) as never);
-    expect(can('approval.read')).toBe(true);
+    expect(can('file.upload_private')).toBe(true);
+    expect(can('approval.read')).toBe(false); // approvals show amounts, payees and reasons: staff only
     expect(can('team.read_private')).toBe(false);
     expect(can('platform.settings')).toBe(false);
   });

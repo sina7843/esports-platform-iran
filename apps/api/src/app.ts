@@ -23,6 +23,7 @@ import { identityRoutes } from './routes/identity.js';
 import { profileRoutes } from './routes/profiles.js';
 import { socialRoutes } from './routes/social.js';
 import { teamsRoutes } from './routes/teams.js';
+import { directoryRoutes } from './routes/directory.js';
 import { recruitmentRoutes } from './routes/recruitment.js';
 import { organizerRoutes } from './routes/organizer.js';
 import { catalogRoutes } from './routes/catalog.js';
@@ -101,6 +102,7 @@ export async function buildApp(container: Container): Promise<FastifyInstance> {
       profileRoutes(api, container);
       socialRoutes(api, container);
       teamsRoutes(api, container);
+      directoryRoutes(api, container);
       recruitmentRoutes(api, container);
       organizerRoutes(api, container);
       catalogRoutes(api, container);

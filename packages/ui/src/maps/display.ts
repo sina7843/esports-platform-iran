@@ -9,7 +9,7 @@ export type StatusBadgeMachine =
   | 'approval' | 'fileScan' | 'game' | 'gameReadiness' | 'capability' | 'gameIdentity' | 'accountReview'
   | 'organizerApplication' | 'rulesPackage' | 'invitation' | 'ownershipTransfer' | 'recruitmentAd'
   | 'teamApplication' | 'scrim' | 'outbox' | 'serviceHealth'
-  | 'reschedule' | 'equipment' | 'ticket';
+  | 'reschedule' | 'equipment' | 'ticket' | 'other';
 export interface StatusBadgeEntry { readonly label: string; fa: string; en: string; tone: StatusBadgeTone }
 export interface StatusBadgeMachineInfo { readonly label: string; fa: string; en: string; source: 'contracts' | 'web' | 'ds' }
 
@@ -81,7 +81,32 @@ const M: Record<StatusBadgeMachine, Row> = {
     equipment: ['تجهیزات شخصی', 'Personal equipment', 'ds', {
       declared: ['اعلام شد؛ در انتظار بازرسی', 'Declared; awaiting inspection', 'warning'], approved: ['تأییدشده', 'Approved', 'success'], rejected: ['ردشده', 'Rejected', 'danger'] }],
     ticket: ['کارت حضور', 'Entry ticket', 'ds', {
-      valid: ['معتبر', 'Valid', 'success'], used: ['استفاده‌شده', 'Used', 'neutral'], void: ['باطل‌شده', 'Void', 'danger'] }]
+      valid: ['معتبر', 'Valid', 'success'], used: ['استفاده‌شده', 'Used', 'neutral'], void: ['باطل‌شده', 'Void', 'danger'] }],
+    /* states of smaller records (check-in, calls, stations, sanctions, refunds …); states.test.ts checks that none is missing */
+    other: ['وضعیت', 'Status', 'ds', {
+      planned: ['برنامه‌ریزی‌شده', 'Planned', 'neutral'], drawn: ['قرعه انجام شد', 'Drawn', 'info'],
+      acknowledged: ['دریافت تأیید شد', 'Acknowledged', 'info'], actioned: ['اقدام شد', 'Actioned', 'success'], appealed: ['در تجدیدنظر', 'Under appeal', 'warning'],
+      applying: ['در حال اعمال', 'Applying', 'warning'], at_station: ['در ایستگاه', 'At station', 'success'], available: ['در دسترس', 'Available', 'success'],
+      awaiting_approval: ['در انتظار تأیید', 'Awaiting approval', 'warning'], blocked_dependency: ['متوقف به‌خاطر وابستگی', 'Blocked by a dependency', 'danger'], called: ['فراخوانده‌شده', 'Called', 'info'],
+      candidate: ['نامزد', 'Candidate', 'neutral'], checked_in: ['حاضر', 'Checked in', 'success'], claimed: ['پذیرفته‌شده', 'Claimed', 'success'],
+      complete: ['کامل‌شده', 'Complete', 'success'], completed: ['انجام‌شده', 'Completed', 'success'], conflict: ['دارای تعارض', 'Conflict', 'danger'],
+      dead: ['ارسال نشد', 'Not delivered', 'danger'], deleted: ['حذف‌شده', 'Deleted', 'neutral'], delivered: ['تحویل‌شده', 'Delivered', 'success'],
+      dismissed: ['رد شد', 'Dismissed', 'neutral'], ended: ['پایان‌یافته', 'Ended', 'neutral'], evaluated: ['ارزیابی‌شده', 'Evaluated', 'info'],
+      excused: ['غیبت موجه', 'Excused', 'info'], faulty: ['معیوب', 'Faulty', 'danger'], handed_over: ['واگذارشده', 'Handed over', 'info'],
+      healthy: ['سالم', 'Healthy', 'success'], hidden: ['پنهان', 'Hidden', 'neutral'], idle: ['آماده شروع', 'Idle', 'neutral'],
+      in_progress: ['در حال انجام', 'In progress', 'warning'], in_use: ['در حال استفاده', 'In use', 'info'], investigating: ['در حال رسیدگی', 'Investigating', 'warning'],
+      invited: ['دعوت‌شده', 'Invited', 'info'], late: ['با تأخیر', 'Late', 'warning'], loaned: ['امانت داده‌شده', 'On loan', 'info'],
+      locked: ['قفل‌شده', 'Locked', 'info'], maintenance: ['در تعمیر', 'Maintenance', 'warning'], no_show: ['غایب', 'No-show', 'danger'],
+      not_tested: ['آزموده‌نشده', 'Not tested', 'neutral'], offline: ['قطع', 'Offline', 'neutral'], on_hold: ['متوقف موقت', 'On hold', 'warning'],
+      partially_applied: ['بخشی اعمال شد', 'Partly applied', 'warning'], partially_refunded: ['بازپرداخت جزئی', 'Partially refunded', 'info'], passed: ['قبول', 'Passed', 'success'],
+      pending_payment: ['در انتظار پرداخت', 'Awaiting payment', 'warning'], preview: ['پیش‌نمایش', 'Preview', 'neutral'], previewed: ['پیش‌نمایش شد', 'Previewed', 'info'],
+      received: ['دریافت‌شده', 'Received', 'info'], referred: ['ارجاع‌شده', 'Referred', 'info'], refunded: ['بازپرداخت‌شده', 'Refunded', 'info'],
+      released: ['آزادشده', 'Released', 'neutral'], requested: ['درخواست‌شده', 'Requested', 'warning'], reserved: ['رزروشده', 'Reserved', 'info'],
+      resolved: ['حل‌شده', 'Resolved', 'success'], retired: ['کنار گذاشته‌شده', 'Retired', 'neutral'], revoked: ['باطل‌شده', 'Revoked', 'danger'],
+      running: ['در حال اجرا', 'Running', 'warning'], selected: ['انتخاب‌شده', 'Selected', 'success'], sent: ['ارسال‌شده', 'Sent', 'success'],
+      skipped: ['انجام‌نشده', 'Skipped', 'neutral'], triaged: ['اولویت‌بندی‌شده', 'Triaged', 'info'], uploading: ['در حال بارگذاری', 'Uploading', 'warning'],
+      visible: ['قابل مشاهده', 'Visible', 'success'], waiting_referee: ['در انتظار داور', 'Waiting for the referee', 'warning'],
+    }],
 };
 
 function entry<X extends object>(fa: string, en: string, extra: X): X & { fa: string; en: string; readonly label: string } {

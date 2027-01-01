@@ -25,6 +25,8 @@ export interface QEmptyStateProps {
   compact?: boolean | undefined;
   bordered?: boolean | undefined;
   media?: string | undefined;
+  /** This panel is the whole page: its title is the page heading (h1). */
+  page?: boolean | undefined;
 }
 const p = withDefaults(defineProps<QEmptyStateProps>(), { variant: 'default', actionVariant: 'green', bordered: true });
 const emit = defineEmits<{ action: [event: MouseEvent] }>();
@@ -41,7 +43,7 @@ const hasAction = computed(() => !!(slots.action || p.action || p.actionLabel));
       <template v-if="media">{{ media }}</template>
       <span v-else class="q-empty-state__icon"><QIcon :name="icon || (later ? 'clock' : 'inbox')" :size="compact ? 22 : 28" /></span>
     </slot>
-    <p class="q-empty-state__title"><slot name="title">{{ title || (later ? laterTitle() : emptyTitle()) }}</slot></p>
+    <component :is="page ? 'h1' : 'p'" class="q-empty-state__title"><slot name="title">{{ title || (later ? laterTitle() : emptyTitle()) }}</slot></component>
     <div v-if="hasBody" class="q-empty-state__body"><slot><slot name="body">{{ body || laterBody() }}</slot></slot></div>
     <div v-if="hasAction" class="q-empty-state__action">
       <slot name="action">

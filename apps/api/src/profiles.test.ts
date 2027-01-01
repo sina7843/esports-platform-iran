@@ -83,13 +83,15 @@ describe('own profile', () => {
   it('avatar must be the user\'s own public file', async () => {
     const a = await otpLogin();
     const b = await otpLogin();
-    const mk = (id: string, owner: string, visibility: 'public' | 'private') =>
-      container.c.files.insertOne({ _id: id, visibility, scope: { type: 'site', id: 'site' }, ownerPrincipalId: owner, originalName: 'a.png', mimeType: 'image/png', sizeBytes: 10, sha256: 'x', scanState: 'skipped_dev', quarantined: false, retentionClass: 'profile_media', retentionNoticeFa: '', createdAt: new Date().toISOString(), publicUrl: visibility === 'public' ? `http://localhost/${id}.png` : null, storageKey: `${id}.png`, version: 0 } as never);
+    const mk = (id: string, owner: string, visibility: 'public' | 'private', retentionClass = 'profile_media') =>
+      container.c.files.insertOne({ _id: id, visibility, scope: { type: 'site', id: 'site' }, ownerPrincipalId: owner, originalName: 'a.png', mimeType: 'image/png', sizeBytes: 10, sha256: 'x', scanState: 'skipped_dev', quarantined: false, retentionClass, retentionNoticeFa: '', createdAt: new Date().toISOString(), publicUrl: visibility === 'public' ? `http://localhost/${id}.png` : null, storageKey: `${id}.png`, version: 0 } as never);
     await mk(`fil_${a.id}_own`, a.id, 'public');
-    await mk(`fil_${a.id}_priv`, a.id, 'private');
+    await mk(`fil_${a.id}_priv`, a.id, 'private', 'dispute_evidence');
+    await mk(`fil_${b.id}_priv`, b.id, 'private');
     await mk(`fil_${b.id}_other`, b.id, 'public');
     expect((await patch(a, { avatarFileId: `fil_${a.id}_priv` })).statusCode).toBe(400);
     expect((await patch(a, { avatarFileId: `fil_${b.id}_other` })).statusCode).toBe(400);
+    expect((await patch(a, { avatarFileId: `fil_${b.id}_priv` })).statusCode).toBe(400);
     expect((await patch(a, { avatarFileId: 'fil_missing' })).statusCode).toBe(400);
     const ok = await patch(a, { avatarFileId: `fil_${a.id}_own` });
     expect(ok.statusCode).toBe(200);

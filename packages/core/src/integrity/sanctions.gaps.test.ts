@@ -197,6 +197,23 @@ describe('integrity reports: human workflow (INT-001/002/005)', () => {
   });
 });
 
+describe('my sanctions', () => {
+  it('lists what concerns me personally, through my team and through my event entry, never other people or the issuer', async () => {
+    const entry = (await t.c.participations.findOne({ 'snapshot.roster.principalId': seedIds.captain }))!;
+    const team = (await t.c.teamMemberships.findOne({ principalId: seedIds.captain, to: null }))!;
+    const mine = await Promise.all([
+      stored({ subject: { kind: 'principal', ref: seedIds.captain, displayName: 'c' } }),
+      stored({ subject: { kind: 'team', ref: team.teamId, displayName: 't' } }),
+      stored({ subject: { kind: 'participation', ref: entry._id, displayName: 'p' } }),
+    ]);
+    const other = await stored({ subject: { kind: 'principal', ref: seedIds.organizerB, displayName: 'o' } });
+    const rows = await sanctions.mine(seedIds.captain);
+    expect(rows.map((r) => r.id)).toEqual(expect.arrayContaining(mine.map((m) => m._id)));
+    expect(rows.map((r) => r.id)).not.toContain(other._id);
+    expect(JSON.stringify(rows)).not.toContain(seedIds.referee);
+  });
+});
+
 describe('conflict of interest (REF-001)', () => {
   it('flags parties, members of involved teams and owners of their organization; clears neutral people', async () => {
     const m = { principalIds: [seedIds.captain], participantIds: [seedIds.participationA1, seedIds.participationA2] };

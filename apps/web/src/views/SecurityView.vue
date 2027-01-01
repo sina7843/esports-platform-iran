@@ -11,6 +11,7 @@ import { resetSession, session } from '../session';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
 import { clean } from '../validators';
+import AccountContacts from '../components/AccountContacts.vue';
 
 /** USR-009 (2FA, devices), ADM-012/DATA-006 (export, delete with anonymization). */
 const router = useRouter();
@@ -41,6 +42,10 @@ const startSetup = () => run(async () => (setup.value = await esp02.totpSetup())
 const codeOk = computed(() => /^\d{6}$/.test(clean(code.value)));
 const confirmSetup = () => codeOk.value && run(async () => { await esp02.totpConfirm(clean(code.value)); setup.value = null; code.value = ''; await mfa.load(); });
 const stepUp = () => codeOk.value && run(async () => { await esp02.stepUp(clean(code.value)); code.value = ''; await mfa.load(); });
+// turning it off takes a current code or a recovery code (TotpCodeSchema: 6–20)
+const disabling = ref(false);
+const offCode = ref('');
+const disableTotp = () => clean(offCode.value).length >= 6 && run(async () => { await esp02.totpDisable(clean(offCode.value)); disabling.value = false; offCode.value = ''; await mfa.load(); }, t('sc.mfaDisabled'));
 const logoutOthers = () => run(() => esp02.logoutOthers(), t('security.loggedOutOthers'));
 
 const reauthSent = ref(false);
@@ -106,9 +111,18 @@ const onCode = (v: string | undefined) => { code.value = v ?? ''; };
               <QOtpInput :model-value="code" :length="6" :label="setup ? t('security.confirm') : t('security.stepUp')" hide-resend @update:model-value="onCode" />
               <div><QButton type="submit" variant="primary" :loading="busy" :disabled="!codeOk">{{ setup ? t('security.confirm') : t('security.stepUp') }}</QButton></div>
             </form>
+            <template v-if="mfa.data.value.enabled && mfa.data.value.sessionVerified">
+              <div v-if="!disabling"><QButton variant="ghost" icon="lock" @click="disabling = true">{{ t('sc.mfaDisable') }}</QButton></div>
+              <form v-else class="p-security-del" novalidate @submit.prevent="disableTotp">
+                <QTextField id="totp-off" v-model="offCode" :label="t('lg.totp')" :hint="t('lg.totpHint')" ltr auto-complete="one-time-code" :max-length="20" />
+                <QButton type="submit" variant="danger" :loading="busy" :disabled="clean(offCode).length < 6">{{ t('sc.mfaDisable') }}</QButton>
+              </form>
+            </template>
           </div>
         </QCard>
       </QSection>
+
+      <QSection id="contact" small :title="t('sc.contact')"><AccountContacts /></QSection>
 
       <QSection id="devices" small :title="t('sc.devices')">
         <QCard>

@@ -41,11 +41,11 @@ test('organizer creates a Persian-titled tournament in the UI, publishes it, and
   // discipline with a ready game + published rules package (fixture), registration closing before the start
   await page.locator('[role="tab"][data-key="disciplines"]').click();
   await page.locator('#dc-n').fill('انفرادی');
-  await page.locator('#dc-g').fill('game_seed_synthetic');
+  await page.locator('#dc-g').selectOption('game_seed_synthetic');
   await page.locator('#dc-gv').fill('test');
   await page.locator('#dc-p').fill('pc');
   await page.locator('#dc-m').fill('5v5');
-  await page.locator('#dc-r').fill(fixture().rulesPackageId);
+  await page.locator('#dc-r').selectOption(fixture().rulesPackageId);
   await pickDate(page, 'dc-cl', 10);
   await page.locator('form:has(#dc-n) button[type="submit"]').click();
   await expect(page.locator('[role="tab"][data-key="disciplines"]')).toContainText('۱');

@@ -24,9 +24,10 @@ export interface GameIdentity { id: string; gameId: string; platform: string; va
 export interface MfaStatus { enabled: boolean; sessionVerified: boolean; requiredByRole: boolean; enforced: boolean }
 export interface MyTeam { teamId: string; name: string; tag: string; gameId?: string; role: string; from: string }
 export interface TeamMemberRow { principalId: string; nickname: string; avatarUrl: string | null; role: string; from: string; to: string | null }
+export interface TeamMember { principalId: string; displayName: string; role: string; from: string }
 export interface TeamPage {
   id: string; name: string; tag: string; gameId: string; organizationId: string | null; description: string | null; city: string | null;
-  links: { label: string; url: string }[]; sponsors: { name: string; url: string | null }[];
+  links: { label: string; url: string }[]; sponsors: { name: string; url: string | null }[]; logoUrl: string | null; coverUrl: string | null; version: number;
   nameHistory: { name: string; tag: string; from: string; to: string | null }[];
   currentMembers: TeamMemberRow[]; pastMembers: TeamMemberRow[];
   record: { source: string }; standings: { source: string; items: unknown[] }; honors: { source: string; items: unknown[] };
@@ -63,10 +64,16 @@ export interface RulesPackage {
 }
 export interface AccountReview { id: string; principals: { id: string; nickname: string | null; status: string | null }[]; reason: string; state: string; note: string | null; createdAt: string; version: number }
 
+export interface NameRow { id: string; label: string; href: string | null }
+export interface ScopeRow { type: 'organization' | 'team' | 'event'; id: string; label: string; state: string | null; roles: string[] }
+export interface TeamActivity {
+  registrations: { id: string; trackingCode: string; eventId: string; eventName: string | null; disciplineName: string | null; state: string; createdAt: string }[];
+  matches: { id: string; eventId: string; eventName: string | null; sides: string[]; state: string; scheduledAt: string | null }[];
+}
 export interface CalendarEntry { id: string; kind: string; title: string; startsAt: string; endsAt: string; note: string | null }
 export interface JoinRequest { id: string; teamId: string; principalId: string; role: string; state: string; message: string | null; createdAt: string }
 export interface OwnershipTransfer { id: string; targetType: string; targetId: string; fromPrincipalId: string; toPrincipalId: string; state: string; responsibilities: { activeRegistrations: number; openObligations: number; note: string | null }; expiresAt: string }
-export interface Application { id: string; adId: string; principalId: string; nickname?: string; message: string | null; state: string; version: number }
+export interface Application { id: string; adId: string; teamId?: string; principalId: string; nickname?: string; message: string | null; state: string; version: number }
 export interface Rating { id: string; organizationId: string; eventId: string; score: number; comment: string | null; state: string }
 export interface Reminder { packageId: string; gameId: string; title: string; version: string; reason: string; dueAt: string; eventId: string | null }
 
@@ -77,7 +84,15 @@ export const esp02 = {
   // identity (USR-001/009/010)
   otpRequest: (phone: string) => request<{ challengeId: string; expiresAt: string; message: string; resendAfterSeconds: number }>('POST', '/auth/otp/request', { body: { phone } }),
   otpVerify: (phone: string, code: string, totpCode?: string) => request<{ isNewAccount: boolean; principalId: string; mfaVerified: boolean }>('POST', '/auth/otp/verify', { body: { phone, code, totpCode } }),
-  emailLogin: (email: string, password: string) => request<{ isNewAccount: boolean; principalId: string; mfaVerified: boolean }>('POST', '/auth/email/login', { body: { email, password } }),
+  emailLogin: (email: string, password: string, totpCode?: string) => request<{ isNewAccount: boolean; principalId: string; mfaVerified: boolean }>('POST', '/auth/email/login', { body: { email, password, totpCode } }),
+  recoveryRequest: (email: string) => request<{ resendAfterSeconds: number }>('POST', '/auth/recovery/request', { body: { email } }),
+  recoveryVerify: (email: string, code: string, totpCode?: string) => request<{ principalId: string }>('POST', '/auth/recovery/verify', { body: { email, code, totpCode } }),
+  contact: () => request<{ phone: string | null; email: string | null; pendingEmail: string | null }>('GET', '/me/contact'),
+  setEmail: (email: string, password: string) => request<{ expiresAt: string }>('POST', '/me/email', { body: { email, password } }),
+  verifyEmail: (code: string) => request<void>('POST', '/me/email/verify', { body: { code } }),
+  phoneChange: (newPhone: string) => request<{ expiresAt: string }>('POST', '/me/phone/change/request', { body: { newPhone } }),
+  phoneChangeVerify: (newPhone: string, code: string) => request<void>('POST', '/me/phone/change/verify', { body: { newPhone, code } }),
+  totpDisable: (code: string) => request<void>('POST', '/me/mfa/totp/disable', { body: { code } }),
   logoutOthers: () => request<void>('POST', '/auth/logout-others'),
   mfa: () => request<MfaStatus>('GET', '/me/mfa'),
   totpSetup: () => request<{ secret: string; otpauthUri: string; recoveryCodes: string[] }>('POST', '/me/mfa/totp/setup'),
@@ -99,12 +114,16 @@ export const esp02 = {
   block: (principalId: string) => request<void>('PUT', `/me/blocks/${enc(principalId)}`),
   // teams (TEAM-001..007)
   myTeams: () => request<{ items: MyTeam[] }>('GET', '/me/teams'),
+  updateGameIdentity: (id: string, b: { value?: string; visibility?: Privacy; expectedVersion: number }) => request<GameIdentity>('PATCH', `/me/game-identities/${enc(id)}`, { body: b }),
+  deactivateGameIdentity: (id: string) => request<unknown>('POST', `/me/game-identities/${enc(id)}/deactivate`),
   createTeam: (b: { name: string; tag: string; gameId: string; organizationId: string | null; city: string | null }) => request<{ id: string }>('POST', '/teams', { body: b }),
   team: (id: string) => request<TeamPage>('GET', `/teams/${enc(id)}/profile`),
   myInvitations: () => request<{ items: Invitation[] }>('GET', '/me/team-invitations'),
   invite: (teamId: string, principalId: string, role: string) => request<Invitation>('POST', `/teams/${enc(teamId)}/invitations`, { body: { principalId, role, message: null } }),
   invitationAction: (id: string, action: 'accept' | 'decline' | 'cancel') => request<unknown>('POST', `/team-invitations/${enc(id)}/${action}`),
   leaveTeam: (teamId: string) => request<void>('POST', `/teams/${enc(teamId)}/leave`, { body: { reason: null } }),
+  /** Full current roster for team staff (team.read_private); the public page leaves out blocked members. */
+  teamMembers: (teamId: string) => request<{ items: TeamMember[] }>('GET', `/teams/${enc(teamId)}/members`),
   kick: (teamId: string, principalId: string, reason: string) => request<void>('POST', `/teams/${enc(teamId)}/members/${enc(principalId)}/kick`, { body: { reason } }),
   // recruitment + scrims (REC-001..005)
   ads: (q: Record<string, string | undefined>) => request<Page<RecruitmentAd>>('GET', '/recruitment/ads', { query: q }),
@@ -114,12 +133,19 @@ export const esp02 = {
   // organizers (ADM-002/003/004/010)
   organizers: (q: Record<string, string | undefined>) => request<{ items: OrganizerSummary[] }>('GET', '/organizers', { query: q }),
   organizer: (slug: string) => request<OrganizerPage>('GET', `/organizers/${enc(slug)}`),
+  createOrganization: (b: { name: string; slug: string; description: string | null; city: string | null }) => request<{ id: string }>('POST', '/organizations', { body: b }),
+  resubmitOrganizer: (id: string, b: { description?: string; note: string; expectedVersion: number }) => request<OrganizerApplication>('PATCH', `/organizers/applications/${enc(id)}`, { body: b }),
   applyOrganizer: (b: { organizationId: string; description: string; experience: string | null; contactPhone: string | null }) => request<OrganizerApplication>('POST', '/organizers/applications', { body: { ...b, documentFileIds: [] } }),
   myOrganizerApplications: () => request<{ items: OrganizerApplication[] }>('GET', '/me/organizer-applications'),
   organizerApplications: () => request<{ items: OrganizerApplication[] }>('GET', '/organizers/applications'),
   reviewOrganizer: (id: string, b: Record<string, unknown>) => request<OrganizerApplication>('POST', `/organizers/applications/${enc(id)}/review`, { body: b }),
   // catalog + rules (GAME-*, RULE-*)
   games: (q: Record<string, string | undefined>) => request<{ items: Game[] }>('GET', '/catalog/games', { query: q }),
+  /** display names for up to 50 ids; ids the viewer may not see are missing from the answer */
+  names: (ids: string[]) => request<{ items: NameRow[] }>('GET', '/directory/names', { query: { ids: ids.join(',') } }),
+  scopes: (permission?: string) => request<{ items: ScopeRow[] }>('GET', '/me/scopes', { query: { permission } }),
+  updateTeam: (teamId: string, b: Record<string, unknown>) => request<unknown>('PATCH', `/teams/${enc(teamId)}`, { body: b }),
+  teamActivity: (teamId: string) => request<TeamActivity>('GET', `/teams/${enc(teamId)}/activity`),
   game: (id: string) => request<Game>('GET', `/catalog/games/${enc(id)}`),
   modules: () => request<{ items: GameModule[] }>('GET', '/catalog/modules'),
   rulesList: (q: Record<string, string | undefined>) => request<{ items: RulesPackage[] }>('GET', '/rules', { query: q }),
@@ -164,6 +190,9 @@ export const esp02 = {
   setVerifiedLevel: (principalId: string, gameId: string, value: string | null) => request<unknown>('POST', `/admin/players/${enc(principalId)}/verified-level`, { body: { gameId, value } }),
   pendingGameIdentities: () => request<{ items: (GameIdentity & { principalId: string })[] }>('GET', '/admin/game-identities'),
   verifyGameIdentity: (id: string) => request<unknown>('POST', `/admin/game-identities/${enc(id)}/verify`, { body: { expiresAt: null, note: null } }),
+  playerBadges: (principalId: string) => request<{ items: { id: string; kind: string; issuedAt: string; revokedAt: string | null }[] }>('GET', `/admin/players/${enc(principalId)}/badges`),
+  revokeBadge: (id: string, reason: string) => request<unknown>('POST', `/admin/badges/${enc(id)}/revoke`, { body: { reason } }),
+  revokeOrganizer: (organizationId: string, reason: string) => request<unknown>('POST', `/organizers/${enc(organizationId)}/verification/revoke`, { body: { reason } }),
   issueBadge: (b: Record<string, unknown>) => request<unknown>('POST', '/admin/badges', { body: b }),
   // catalog admin (GAME-001..004)
   createGame: (b: Record<string, unknown>) => request<Game>('POST', '/catalog/games', { body: b }),
@@ -173,6 +202,7 @@ export const esp02 = {
   createRules: (b: Record<string, unknown>) => request<RulesPackage>('POST', '/rules', { body: b }),
   rulesTransition: (id: string, transition: string, version: number, note: string | null) => request<RulesPackage>('POST', `/rules/${enc(id)}/transition`, { body: { transition, note, expectedVersion: version } }),
   rulesReview: (id: string, b: Record<string, unknown>) => request<RulesPackage>('POST', `/rules/${enc(id)}/review`, { body: b }),
+  rulesResolve: (id: string, conflictId: string, resolution: string, version: number) => request<RulesPackage>('POST', `/rules/${enc(id)}/conflicts/${enc(conflictId)}/resolve`, { body: { resolution, expectedVersion: version } }),
   rulesConflict: (id: string, description: string, resolution: string | null, version: number) => request<RulesPackage>('POST', `/rules/${enc(id)}/conflicts`, { body: { description, resolution, expectedVersion: version } }),
   rulesAmend: (id: string, b: Record<string, unknown>) => request<RulesPackage>('POST', `/rules/${enc(id)}/amendments`, { body: b }),
   validateSettings: (id: string, settings: Record<string, unknown>) => request<{ ok: boolean; violations: { key: string; reason: string; citation: string | null }[] }>('POST', `/rules/${enc(id)}/validate-settings`, { body: { settings } }),

@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { QAlert, QButton, QCard, QCertificateCard, QCode, QContainer, QDataState, QEmptyState, QFacts, QPageHeader, QSkeleton, QTextField, fa, formatJalali, isRtl } from '@esp/ui';
+import { QAlert, QButton, QCard, QCertificateCard, QCode, QConfirmDialog, QContainer, QDataState, QEmptyState, QFacts, QPageHeader, QSkeleton, QTextField, fa, formatJalali, isRtl } from '@esp/ui';
 import type { ApiClientError } from '../api/client';
 import { esp05, type Certificate, type Honor } from '../api/esp05';
+import { can } from '../session';
+import { useAct } from '../useAct';
+import { compact, intError, textError, toInt } from '../validators';
 import { toClientError } from '../errors';
 import { honorLabel, t } from '../i18n';
 
@@ -53,6 +56,27 @@ async function lookup() {
     busy.value = false;
   }
 }
+// AWD-003: staff withdraw a certificate or an honour, or issue a corrected certificate; the old code then says why
+const staff = useAct(() => lookup());
+const revoking = ref(false);
+function revoke(reason: string) {
+  const r = res.value;
+  revoking.value = false;
+  if (!r || !('cert' in r) && !('honor' in r)) return;
+  void staff.run(() => (r.honor ? esp05.revokeHonor(r.honor.id, reason.trim()) : esp05.revokeCertificate(r.cert!.id, reason.trim())));
+}
+const fix = reactive({ name: '', place: '', reason: '' });
+const fixTried = ref(false);
+const fixErrs = computed(() => compact({ name: textError(fix.name, 1, 120), place: intError(fix.place, 1, undefined, true), reason: textError(fix.reason, 5, 500) }));
+async function correct(c: Certificate) {
+  fixTried.value = true;
+  if (Object.keys(fixErrs.value).length) return;
+  let next = '';
+  const ok = await staff.run(async () => { next = (await esp05.correctCertificate(c.id, { displayName: fix.name.trim(), place: toInt(fix.place, 1) ?? null, reason: fix.reason.trim() })).code; });
+  if (ok) { fixTried.value = false; raw.value = next; await lookup(); }
+}
+watch(res, (r) => { const c = r && 'cert' in r ? r.cert : undefined; Object.assign(fix, { name: c?.displayName ?? '', place: c?.place ? String(c.place) : '', reason: '' }); });
+
 onMounted(() => { if (raw.value) void lookup(); });
 
 const cells = computed(() => [0, 1, 2].map((g) => [0, 1, 2, 3].map((i) => code.value.charAt(g * 4 + i))));
@@ -122,6 +146,18 @@ const view = computed(() => {
               <QButton v-if="view.teamId" variant="ghost" icon="users" :href="`/teams/${encodeURIComponent(view.teamId)}`">{{ t('vf.teamPage') }}</QButton>
             </div>
             <QCode copy :label="t('vf.link')" :copy-label="t('vf.copy')">{{ verifyUrl(res.code) }}</QCode>
+            <QCard v-if="can('honor.revoke') || (res.cert && can('honor.manage'))">
+              <div class="k-stack">
+                <h2 class="h4 p-verify-h">{{ t('vs.title') }}</h2>
+                <form v-if="res.cert && can('honor.manage')" class="k-stack" novalidate @submit.prevent="correct(res.cert)">
+                  <QTextField id="vs-n" v-model="fix.name" :label="t('vf.holder')" :max-length="120" :error="fixTried ? fixErrs.name : undefined" />
+                  <QTextField id="vs-p" v-model="fix.place" :label="t('vs.place')" input-mode="numeric" ltr :error="fixTried ? fixErrs.place : undefined" />
+                  <QTextField id="vs-r" v-model="fix.reason" :label="t('evm.reason')" :max-length="500" :error="fixTried ? fixErrs.reason : undefined" />
+                  <div><QButton type="submit" variant="secondary" :loading="staff.busy.value">{{ t('vs.correct') }}</QButton></div>
+                </form>
+                <div v-if="can('honor.revoke')"><QButton variant="danger" :disabled="staff.busy.value" @click="revoking = true">{{ t('vs.revoke') }}</QButton></div>
+              </div>
+            </QCard>
           </div>
           <div v-else-if="view && res?.type === 'revoked'" class="p-verify-result" aria-live="polite">
             <QAlert tone="danger" icon="x-circle" :title="t('vf.revoked')">{{ view.reason ? t('vf.reason', { reason: view.reason }) : '' }}</QAlert>
@@ -153,6 +189,10 @@ const view = computed(() => {
         </aside>
       </div>
     </div>
+    <QConfirmDialog
+      :open="revoking" require-reason :min-reason-length="10" :reason-label="t('evm.reason')" :title="t('vs.revoke')" :message="t('ea.revokeBody')"
+      :confirm-label="t('vs.revoke')" :cancel-label="t('common.cancel')" @close="revoking = false" @confirm="revoke"
+    />
   </QContainer>
 </template>
 

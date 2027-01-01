@@ -70,6 +70,57 @@ describe('public event page (EVT-005/007, REG-001/002, FIN-001)', () => {
   });
 });
 
+describe('team registration roster (REG-001/002, ROS-002)', () => {
+  const teamEvent = { ...eventFull, disciplines: [{ ...eventFull.disciplines[0]!, participantKind: 'team', feeRial: 0, rules: { ...eventFull.disciplines[0]!.rules!, clauses: [{ key: 'roster.min', kind: 'mandatory', value: 2 }, { key: 'roster.substitutes', kind: 'mandatory', value: 1 }] } }] };
+  const member = (principalId: string, displayName: string, role: string) => ({ principalId, displayName, role, from: '' });
+  const members = [member('usr_1', 'کاپیتان', 'captain'), member('usr_2', 'بازیکن', 'player'), member('usr_3', 'ذخیره', 'substitute'), member('usr_4', 'مربی', 'coach')];
+  const myTeams = [{ teamId: 'team_1', name: 'الف', tag: 'A', gameId: 'g', role: 'captain', from: '' }, { teamId: 'team_2', name: 'بازی دیگر', tag: 'B', gameId: 'other', role: 'owner', from: '' }];
+  async function openTeamForm(answer: Response) {
+    const posts: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn((u: string, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body))); return Promise.resolve(answer); }
+      if (u.includes('/me/teams')) return Promise.resolve(json(200, { items: myTeams }));
+      if (u.includes('/teams/team_1/members')) return Promise.resolve(json(200, { items: members }));
+      return Promise.resolve(json(200, teamEvent));
+    });
+    const w = await mountEvent(fetchMock as never, 'usr_1');
+    await w.get('.q-discipline-card button.q-btn--primary').trigger('click');
+    await flushPromises();
+    await w.get('#rg-team-dsc_1').setValue('team_1');
+    await flushPromises();
+    await w.get('form input[type=checkbox]').setValue(true);
+    return { w, posts, submit: async () => { await w.get('form').trigger('submit'); await flushPromises(); } };
+  }
+
+  it('offers only teams of this game and sends the chosen roster', async () => {
+    const { w, posts, submit } = await openTeamForm(json(201, { id: 'reg_1', trackingCode: 'RG-3', state: 'awaiting_review', orderId: null }));
+    expect(w.get('#rg-team-dsc_1').text()).not.toContain('بازی دیگر');
+    await submit();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ teamId: 'team_1', roster: [{ principalId: 'usr_1', role: 'starter' }, { principalId: 'usr_2', role: 'starter' }, { principalId: 'usr_3', role: 'substitute' }] });
+    expect(w.text()).toContain('RG-3');
+  });
+
+  it('refuses a roster outside the frozen rules before sending', async () => {
+    const { w, posts, submit } = await openTeamForm(json(201, {}));
+    await w.get('#rg-roster-dsc_1-usr_2').setValue('');
+    await submit();
+    expect(w.get('.p-event-roster [role=alert]').text()).toContain('دست‌کم ۲ بازیکن اصلی');
+    await w.get('#rg-roster-dsc_1-usr_2').setValue('substitute');
+    await w.get('#rg-roster-dsc_1-usr_4').setValue('starter');
+    await submit();
+    expect(w.get('.p-event-roster [role=alert]').text()).toContain('حداکثر ۱ بازیکن ذخیره');
+    expect(posts).toHaveLength(0);
+  });
+
+  it('names the person and the reason when the server finds the roster not eligible', async () => {
+    const issues = [{ code: 'multi_registration', message: 'usr_2 already plays in RG-9', clause: null, needsReview: false }, { code: 'age_review', message: 'minimum age 16', clause: null, needsReview: true }];
+    const { w, submit } = await openTeamForm(json(412, { error: { code: 'PRECONDITION_FAILED', message: 'eligibility requirements are not met', requestId: 'r', details: { issues } } }));
+    await submit();
+    expect(w.findAll('.p-event-issues li').map((x) => x.text())).toEqual(['بازیکن در این رشته قبلاً ثبت‌نام شده است.']);
+  });
+});
+
 describe('registration documents (REG-001/008)', () => {
   it('requires each document, uploads it private to the event scope, then sends its file id', async () => {
     const withDoc = { ...eventFull, disciplines: [{ ...eventFull.disciplines[0]!, feeRial: 0, requiredDocuments: [{ key: 'consent', label: 'رضایت‌نامه', retentionClass: 'dispute_evidence' }] }] };

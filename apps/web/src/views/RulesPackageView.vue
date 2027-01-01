@@ -85,6 +85,10 @@ async function conflict() {
   if (busy.value || Object.keys(cfErrs.value).length) return;
   await manage(async () => { await esp02.rulesConflict(id(), cf.description.trim(), cleanOrNull(cf.resolution), p.value!.version); cf.description = ''; cf.resolution = ''; tried.conflict = false; });
 }
+/** RULE-005: an unresolved conflict blocks publishing until someone decides it */
+const conflicts = computed(() => ((p.value as unknown as { conflicts?: { id: string; description: string; resolution: string | null }[] } | null)?.conflicts ?? []));
+const answer = reactive<Record<string, string>>({});
+const resolveConflict = (cid: string) => manage(() => esp02.rulesResolve(id(), cid, answer[cid]!.trim(), p.value!.version));
 const am = reactive({ newVersion: '', reason: '', impact: '', reaccept: true, clauses: '' });
 function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {
   // numbers typed with Persian digits are not JSON; retry with Latin digits (strings keep theirs when the first parse works)
@@ -169,7 +173,7 @@ function allowed(c: RulesPackage['clauses'][number]): string {
 
 <template>
   <QContainer>
-    <QDataState v-if="ds.state.value !== 'content' || !p" v-bind="ds.props.value" @retry="load" />
+    <QDataState v-if="ds.state.value !== 'content' || !p" page v-bind="ds.props.value" @retry="load" />
     <div v-else class="k-stack p-rp">
       <QPageHeader
         :title="p.title" :breadcrumb="[{ label: t('shell.home'), href: '/' }, { label: t('rules.title'), href: '/rules' }, { label: p.title }]"
@@ -234,6 +238,15 @@ function allowed(c: RulesPackage['clauses'][number]): string {
               <QTextField id="rv-ack" v-model="rv.ack" :label="t('adm.ackKeys')" ltr :error="rvErrs.ack" />
               <div><QButton type="submit" variant="secondary" size="sm" :loading="busy">{{ t('adm.review') }}</QButton></div>
             </form>
+            <ul v-if="conflicts.length" class="p-rp-list">
+              <li v-for="c in conflicts" :key="c.id">
+                <bdi>{{ c.description }}</bdi><span v-if="c.resolution"> — {{ t('adm.resolution') }}: <bdi>{{ c.resolution }}</bdi></span>
+                <form v-else-if="['draft', 'under_review'].includes(p.state)" class="k-row" novalidate @submit.prevent="resolveConflict(c.id)">
+                  <QTextField :id="`cr-${c.id}`" v-model="answer[c.id]" :label="t('adm.resolution')" :max-length="2000" />
+                  <QButton type="submit" size="sm" variant="secondary" :disabled="!answer[c.id]?.trim()" :loading="busy">{{ t('cops.resolve') }}</QButton>
+                </form>
+              </li>
+            </ul>
             <form class="k-stack" novalidate @submit.prevent="conflict">
               <h3 class="h4 p-rp-h">{{ t('adm.conflict') }}</h3>
               <QTextField id="cf-d" v-model="cf.description" :label="t('mgmt.description')" :error="cfErrs.description" />

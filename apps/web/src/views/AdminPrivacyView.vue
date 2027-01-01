@@ -7,6 +7,9 @@ import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useLoad } from '../useLoad';
 import { clean, compact, intError, textError, toInt } from '../validators';
+import NameOf from '../components/NameOf.vue';
+import PersonField from '../components/PersonField.vue';
+import ScopeSelect from '../components/ScopeSelect.vue';
 /**
  * ADM-012 / OPS-001..003: versioned legal texts, legal holds, configurable retention (identity and financial documents
  * stay blocked until an approved policy is recorded), the retention job with a dry run, and data-subject requests.
@@ -53,6 +56,7 @@ async function publishDoc() {
     docTried.value = false;
   }, [async () => { history.value = (await esp07.legalHistory(doc.kind)).items; }]);
 }
+watch(() => hold.kind, () => (hold.id = ''));
 const holdTried = ref(false);
 const holdErrs = computed(() => (holdTried.value ? compact({ id: textError(hold.id, 1, 64), reason: textError(hold.reason, 5, 500) }) : {}));
 async function placeHold() {
@@ -115,13 +119,15 @@ const listState = (l: { loading: { value: boolean }; error: { value: ApiClientEr
             <QDataState v-if="listState(holds) !== 'content'" :state="listState(holds) as never" skeleton="rows" @retry="holds.load" />
             <ul v-else class="p-apriv-rows">
               <li v-for="h in holds.data.value!.items" :key="h._id">
-                <span><strong>{{ h.scope.kind }}</strong> <bdi class="q-ltr">{{ h.scope.id }}</bdi> — <span dir="auto">{{ h.reason }}</span></span>
+                <span><strong>{{ t(`hold.${h.scope.kind}` as never) }}</strong> <NameOf :id="h.scope.id" /> — <span dir="auto">{{ h.reason }}</span></span>
                 <QButton size="sm" variant="secondary" :disabled="busy" @click="act(() => esp07.releaseHold(h._id), [holds.load])">{{ t('a7.privacy.release') }}</QButton>
               </li>
             </ul>
-            <form class="p-apriv-inline" novalidate @submit.prevent="placeHold">
-              <QSelect id="hd-k" v-model="hold.kind" :label="t('a7.privacy.kind')" :options="['principal', 'event', 'file', 'dispute'].map((k) => ({ value: k, label: k }))" />
-              <QTextField id="hd-i" v-model="hold.id" :label="t('a7.privacy.ref')" ltr :error="holdErrs.id" />
+            <form class="p-apriv-inline k-fields" novalidate @submit.prevent="placeHold">
+              <QSelect id="hd-k" v-model="hold.kind" :label="t('a7.privacy.kind')" :options="['principal', 'event', 'file', 'dispute'].map((k) => ({ value: k, label: t(`hold.${k}` as never) }))" />
+              <PersonField v-if="hold.kind === 'principal'" id="hd-i" v-model="hold.id" :label="t('hold.principal')" :error="holdErrs.id" />
+              <ScopeSelect v-else-if="hold.kind === 'event'" id="hd-i" v-model="hold.id" type="event" no-auto :label="t('hold.event')" :error="holdErrs.id" />
+              <QTextField v-else id="hd-i" v-model="hold.id" :label="t('a7.privacy.ref')" ltr :error="holdErrs.id" />
               <QTextField id="hd-r" v-model="hold.reason" :label="t('a7.reason')" :error="holdErrs.reason" />
               <QButton type="submit" variant="secondary" :loading="busy">{{ t('a7.privacy.place') }}</QButton>
             </form>
@@ -135,7 +141,7 @@ const listState = (l: { loading: { value: boolean }; error: { value: ApiClientEr
           <QCard v-for="p in policies.data.value?.items ?? []" :key="p._id">
             <div class="k-stack">
               <div class="p-apriv-head"><code class="q-mono q-ltr">{{ p._id }}</code><QStatusBadge :state="p.approved ? 'approved' : 'pending'" /></div>
-              <div class="p-apriv-inline">
+              <div class="p-apriv-inline k-fields">
                 <QTextField v-model="polOf(p._id, p.days, p.note).days" :label="t('a7.privacy.days')" input-mode="numeric" ltr :placeholder="t('a7.privacy.forever')" :error="polErr(p._id, p.days, p.note).days" />
                 <QTextField v-model="polOf(p._id, p.days, p.note).note" :label="t('a7.privacy.policyRef')" :error="polErr(p._id, p.days, p.note).note" />
                 <span class="k-row">
@@ -164,12 +170,12 @@ const listState = (l: { loading: { value: boolean }; error: { value: ApiClientEr
           <QCard v-for="r in requests.data.value!.items" :key="r._id">
             <div class="k-stack">
               <div class="p-apriv-head">
-                <span><strong>{{ t(`a7.req.${r.kind}` as never) }}</strong> — <bdi class="q-ltr">{{ r.principalId }}</bdi></span>
+                <span><strong>{{ t(`a7.req.${r.kind}` as never) }}</strong> — <NameOf :id="r.principalId" /></span>
                 <span class="k-row"><QStatusBadge :state="r.state" /><span class="p-apriv-muted">{{ formatJalali(r.createdAt) }}</span></span>
               </div>
               <p v-if="r.detail" class="p-apriv-muted" dir="auto">{{ r.detail }}</p>
               <QAlert v-if="r.state === 'on_hold'" tone="warning">{{ t('a7.privacy.onHold') }}</QAlert>
-              <div class="p-apriv-inline">
+              <div class="p-apriv-inline k-fields">
                 <QTextField v-model="note[r._id]" :label="t('a7.privacy.decisionNote')" :error="(note[r._id] ?? '').trim() ? textError(note[r._id], 5, 1000) : undefined" />
                 <span class="k-row">
                   <QButton size="sm" variant="primary" :disabled="busy || !!textError(note[r._id], 5, 1000)" @click="act(() => esp07.decideRequest(r._id, 'complete', (note[r._id] ?? '').trim()), [requests.load])">{{ t('a7.privacy.complete') }}</QButton>
@@ -188,7 +194,7 @@ const listState = (l: { loading: { value: boolean }; error: { value: ApiClientEr
 <style scoped>
 .p-apriv { gap: var(--space-7); }
 .p-apriv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--grid-gutter); }
-.p-apriv-inline { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: var(--space-3); align-items: end; }
+.p-apriv-inline { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: var(--space-3); }
 .p-apriv-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); }
 .p-apriv-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
 .p-apriv-rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-3); border-block-end: 1px solid var(--line); font-size: var(--text-sm); }

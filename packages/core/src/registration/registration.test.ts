@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { testContainer, rid } from '../test/harness.js';
 import { clause, openEvent, preparePublishable } from '../test/esp03-fixture.js';
 import { seedIds } from '../db/seed-ids.js';
+import { newId } from '../ids.js';
+import type { StageDoc } from '../db/collections.js';
 import { EventsService } from '../events/events.js';
 import { RegistrationService } from './registration.js';
 import { RosterService } from './roster.js';
@@ -301,12 +303,24 @@ describe('prizes (END-002, FIN-007/008)', () => {
     const prize = (await t.c.prizes.findOne({ eventId }))!;
     const winner = await player();
     let pz = await prizes.setRecipient(prize._id, { kind: 'player', ref: winner, payeePrincipalId: winner, shares: [], expectedVersion: prize.version, approvalId: null }, seedIds.organizer, rid());
-    const ref = { matchOrStandingId: `standing_${eventId}`, resultVersion: 1, final: true as const };
+    const stage: StageDoc = { _id: newId('stg'), eventId, disciplineId: prize.disciplineId ?? 'dsc_x', order: 1, name: 'فینال', format: 'single_elim', state: 'finished', dependsOnStageIds: [], presence: 'online', links: [], startException: null, version: 0 } as never;
+    await t.c.stages.insertOne(stage);
+    const ref = { matchOrStandingId: stage._id, resultVersion: 1, final: true as const };
+    const result = (targetId: string, version: number, final: boolean) => t.c.resultVersions.insertOne({ _id: newId('rv'), targetType: 'standing', targetId, version, calcVersion: 'contract-test', data: { final }, provenance: { source: 'contract-test', actorPrincipalId: null, reason: null, evidenceFileIds: [] }, createdAt: new Date().toISOString() });
     await expect(prizes.release(pz._id, ref, pz.version, seedIds.finance, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' }); // event not finished
     const e = (await t.c.events.findOne({ _id: eventId }))!;
     await t.c.events.updateOne({ _id: eventId }, { $set: { state: 'finished' } }); // provider stub for ESP-04/05
     await expect(prizes.release(pz._id, ref, pz.version, seedIds.finance, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' }); // no final result
-    await t.c.resultVersions.insertOne({ _id: `rv_${eventId}`, targetType: 'standing', targetId: ref.matchOrStandingId, version: 1, calcVersion: 'contract-test', data: { final: true }, provenance: { source: 'contract-test', actorPrincipalId: null, reason: null, evidenceFileIds: [] }, createdAt: new Date().toISOString() });
+    // a final result of some other event, and a final version that was reopened since, release nothing
+    await result(`other_${eventId}`, 1, true);
+    await expect(prizes.release(pz._id, { ...ref, matchOrStandingId: `other_${eventId}` }, pz.version, seedIds.finance, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    await result(stage._id, 1, true);
+    await result(stage._id, 2, false);
+    await expect(prizes.release(pz._id, ref, pz.version, seedIds.finance, rid())).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    await result(stage._id, 3, true);
+    ref.resultVersion = 3;
+    expect(await prizes.finalResults(eventId, seedIds.finance, rid())).toMatchObject([{ targetId: stage._id, version: 3, label: stage.name }]);
+    await expect(prizes.finalResults(eventId, seedIds.player, rid())).rejects.toMatchObject({ code: 'FORBIDDEN' });
     await expect(prizes.release(pz._id, ref, pz.version, seedIds.organizer, rid())).rejects.toMatchObject({ code: 'FORBIDDEN' });
     pz = await prizes.release(pz._id, ref, pz.version, seedIds.finance, rid());
     expect(pz.state).toBe('ready_to_pay');

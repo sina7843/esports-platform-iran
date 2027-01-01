@@ -7,6 +7,7 @@ import { esp06 } from '../api/esp06';
 import { toClientError } from '../errors';
 import { compact, textError } from '../validators';
 import { t, type MessageKey } from '../i18n';
+import GameSelect from '../components/GameSelect.vue';
 
 /** Spec docs/redesign/03-specs/search.md — UX-001 unified and specialised search over public projections only (privacy-aware). */
 const route = useRoute();
@@ -51,8 +52,8 @@ const total = computed(() => Object.values(res.value ?? {}).reduce((n, l) => n +
       <QCard>
         <form class="p-search-form" role="search" novalidate @submit.prevent="run">
           <QSearchField id="s-q" v-model="f.q" :label="t('nav.search')" :placeholder="t('srch.placeholder')" :submit-label="t('news.find')" @submit="run" />
-          <div class="p-search-more">
-            <QTextField id="s-g" v-model="f.gameId" :label="t('srch.game')" ltr :error="errs.gameId" />
+          <div class="p-search-more k-fields">
+            <GameSelect id="s-g" v-model="f.gameId" :label="t('srch.game')" :error="errs.gameId" />
             <QTextField id="s-c" v-model="f.city" :label="t('rank.city')" :error="errs.city" />
             <p v-if="errs.q" id="s-q-error" class="q-form-field__error" role="alert">{{ errs.q }}</p>
             <QButton type="submit" variant="secondary" icon="filter" :loading="busy">{{ t('news.find') }}</QButton>
@@ -90,7 +91,7 @@ const total = computed(() => Object.values(res.value ?? {}).reduce((n, l) => n +
 <style scoped>
 .p-search { gap: var(--space-6); }
 .p-search-form { display: flex; flex-direction: column; gap: var(--space-4); }
-.p-search-more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: var(--space-3); align-items: end; }
+.p-search-more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: var(--space-3); }
 .p-search-results { display: flex; flex-direction: column; gap: var(--space-7); }
 .p-search-list { margin: 0; padding: 0; list-style: none; }
 .p-search-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--line); }

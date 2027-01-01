@@ -9,6 +9,7 @@ import ProfileView from './views/ProfileView.vue';
 import RecruitmentView from './views/RecruitmentView.vue';
 import MyRegistrationsView from './views/MyRegistrationsView.vue';
 import { t } from './i18n';
+import { pick } from './pick.testutil';
 import { createAppRouter } from './router';
 import { resetSession, setMe } from './session';
 import { setLocale } from './settings';
@@ -42,7 +43,7 @@ const date = (w: W, id: string) => w.findAllComponents(QDateField).find((c) => c
 
 const member = (principalId: string, nickname: string, role: string) => ({ principalId, nickname, avatarUrl: null, role, from: '2026-01-01T00:00:00Z', to: null });
 const team = {
-  id: 't1', name: 'Alpha', tag: 'ALP', gameId: 'g1', organizationId: null, description: null, city: null, links: [], sponsors: [], nameHistory: [],
+  id: 't1', name: 'Alpha', tag: 'ALP', gameId: 'g1', organizationId: null, description: null, city: null, links: [], sponsors: [], logoUrl: null, coverUrl: null, version: 1, nameHistory: [],
   currentMembers: [member('usr_1', 'me', 'owner'), member('usr_2', 'bob', 'player')], pastMembers: [],
   record: { source: 'none_yet' }, standings: { source: 'none_yet', items: [] }, honors: { source: 'none_yet', items: [] },
 };
@@ -74,7 +75,7 @@ describe('TeamView roster and invitation', () => {
 describe('TeamPanelView calendar entry', () => {
   const mineRoute: Route = [/GET .*\/me\/teams/, { items: [{ teamId: 't1', name: 'Alpha', tag: 'ALP', role: 'owner', gameId: 'g1' }] }];
   it('blocks an empty title / missing times, then sends UTC instants once', async () => {
-    const f = server([mineRoute, [/GET .*\/teams\/t1\/profile/, team], [/POST .*\/teams\/t1\/calendar/, { id: 'c1' }]]);
+    const f = server([mineRoute, [/GET .*\/teams\/t1\/activity/, { registrations: [], matches: [] }], [/GET .*\/teams\/t1\/profile/, team], [/POST .*\/teams\/t1\/calendar/, { id: 'c1' }]]);
     vi.stubGlobal('fetch', f);
     const w = await at('/teams?team=t1', TeamPanelView);
     await button(w, t('tp.addCal')).trigger('click');
@@ -98,7 +99,7 @@ describe('TeamPanelView calendar entry', () => {
     expect(w.find('#tp-c-t').exists()).toBe(false); // dialog closed on success
   });
   it('keeps the dialog and the typed values when the server refuses the entry', async () => {
-    const f = server([mineRoute, [/GET .*\/teams\/t1\/profile/, team], [/POST .*\/teams\/t1\/calendar/, { error: { code: 'FORBIDDEN', message: 'no', requestId: 'r' } }, 403]]);
+    const f = server([mineRoute, [/GET .*\/teams\/t1\/activity/, { registrations: [], matches: [] }], [/GET .*\/teams\/t1\/profile/, team], [/POST .*\/teams\/t1\/calendar/, { error: { code: 'FORBIDDEN', message: 'no', requestId: 'r' } }, 403]]);
     vi.stubGlobal('fetch', f);
     const w = await at('/teams?team=t1', TeamPanelView);
     await button(w, t('tp.addCal')).trigger('click');
@@ -126,7 +127,7 @@ describe('TeamsView team creation', () => {
 
     await w.get('#t-name').setValue('  Alpha Team ');
     await w.get('#t-tag').setValue('AB۱');
-    await w.get('#t-game').setValue(' g1 ');
+    await pick(w, '#t-game', 'g1');
     submitOf(w, '#t-name'); submitOf(w, '#t-name'); await flushPromises();
     const posts = mutating(f);
     expect(posts).toHaveLength(1);
@@ -160,7 +161,7 @@ describe('ProfileView', () => {
     submitOf(w, '#gid-game'); await flushPromises();
     expect(mutating(f)).toHaveLength(0);
     expect(w.get('#gid-val').attributes('aria-invalid')).toBe('true');
-    await w.get('#gid-game').setValue('g1');
+    await pick(w, '#gid-game', 'g1');
     await w.get('#gid-plat').setValue('steam');
     await w.get('#gid-val').setValue(' ۷۶۵۶۱ ');
     submitOf(w, '#gid-game'); submitOf(w, '#gid-game'); await flushPromises();

@@ -3,9 +3,12 @@ import { computed, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { QAlert, QButton, QCard, QContainer, QDataState, QPageHeader, QSection, QSelect, QStatusBadge, QTextField, formatJalali, useToast } from '@esp/ui';
 import type { ApiClientError } from '../api/client';
+import { esp03 } from '../api/esp03';
+import { esp04 } from '../api/esp04';
 import { esp07 as esp07Api } from '../api/esp07';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
+import IntegrityReport from '../components/IntegrityReport.vue';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
 import { cleanOrNull, compact, textError } from '../validators';
@@ -69,6 +72,16 @@ async function send() {
     replying.value = false;
   }
 }
+/** what a ticket may point at: only the person's own payments, matches and registrations */
+const own = useLoad(async () => {
+  const or = <T,>(p: Promise<{ items: T[] }>) => p.then((x) => x.items, () => [] as T[]);
+  const [orders, calendar, regs] = await Promise.all([or(esp03.myOrders()), or(esp04.calendar()), or(esp03.myRegistrations())]);
+  return {
+    payments: orders.flatMap((o) => o.payments.map((p) => ({ value: p.id, label: [o.items[0]?.description ?? o.receiptNo ?? o.id, formatJalali(o.createdAt, 'date')].join(' · ') }))),
+    matches: calendar.map((m) => ({ value: m.matchId, label: [m.sides.join(' – '), formatJalali(m.scheduledAt)].join(' · ') })),
+    registrations: regs.map((r) => ({ value: r.id, label: [r.displayName, r.trackingCode].join(' · ') })),
+  };
+});
 const CATS = ['account', 'payment', 'registration', 'match', 'result', 'content', 'technical', 'other'];
 const { push } = useToast();
 watch(notice, (n) => { if (n) push({ tone: 'success', message: n, duration: 4000 }); });
@@ -116,6 +129,7 @@ if (route.query['topic'] === 'broken-link') {
             </div>
           </QCard>
         </div>
+        <div class="k-stack p-sup-col">
         <QSection id="new" small :title="t('a7.support.new')">
           <QCard>
             <form class="k-stack" novalidate @submit.prevent="open">
@@ -126,15 +140,17 @@ if (route.query['topic'] === 'broken-link') {
               <details class="p-sup-more" :open="!!(errs.paymentId || errs.matchId || errs.registrationId) || undefined">
                 <summary>{{ t('a7.support.links') }}</summary>
                 <div class="k-stack">
-                  <QTextField id="st-pay" v-model="f.paymentId" :label="t('a7.support.payment')" ltr :error="errs.paymentId" />
-                  <QTextField id="st-m" v-model="f.matchId" :label="t('a7.support.match')" ltr :error="errs.matchId" />
-                  <QTextField id="st-r" v-model="f.registrationId" :label="t('a7.support.registration')" ltr :error="errs.registrationId" />
+                  <QSelect id="st-pay" v-model="f.paymentId" :label="t('a7.support.payment')" :placeholder="t('name.optional')" :options="own.data.value?.payments ?? []" :error="errs.paymentId" />
+                  <QSelect id="st-m" v-model="f.matchId" :label="t('a7.support.match')" :placeholder="t('name.optional')" :options="own.data.value?.matches ?? []" :error="errs.matchId" />
+                  <QSelect id="st-r" v-model="f.registrationId" :label="t('a7.support.registration')" :placeholder="t('name.optional')" :options="own.data.value?.registrations ?? []" :error="errs.registrationId" />
                 </div>
               </details>
               <div><QButton type="submit" variant="primary" icon="send" :loading="busy">{{ t('a7.support.send') }}</QButton></div>
             </form>
           </QCard>
         </QSection>
+        <QSection id="integrity" small :title="t('ir.title')" :description="t('ir.lead')"><QCard><IntegrityReport /></QCard></QSection>
+        </div>
       </div>
     </div>
   </QContainer>

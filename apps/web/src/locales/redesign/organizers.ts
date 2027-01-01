@@ -13,7 +13,7 @@ export const fa = {
   'og.noMine': "درخواستی ثبت نکرده‌اید.",
   'og.applyDesc': "درخواست برای سازمانی که در آن نقش دارید؛ پس از بررسی، رویدادهایتان نشان تأیید می‌گیرند.",
   'og.descErr': "توضیح حداقل ۲۰ نویسه است.",
-  'og.orgErr': "شناسه سازمان را وارد کنید.",
+  'og.orgErr': 'سازمان را انتخاب کنید.',
   'og.sent': "درخواست ثبت شد.",
 } satisfies Record<string, string>;
 
@@ -31,6 +31,6 @@ export const en: Record<keyof typeof fa, string> = {
   'og.noMine': "You have not applied yet.",
   'og.applyDesc': "Apply for an organization you belong to; once reviewed, your events carry the verified badge.",
   'og.descErr': "The description needs at least 20 characters.",
-  'og.orgErr': "Enter the organization ID.",
+  'og.orgErr': 'Choose the organization.',
   'og.sent': "Application submitted.",
 };

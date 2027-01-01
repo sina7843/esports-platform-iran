@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { QAlert, QButton, QCard, QCode, QContainer, QDataState, QDataTable, QDateField, QDrawer, QEmptyState, QMoney, QPageHeader, QSelect, QStatTile, QStatusBadge, QTabs, QTextField, fa, formatJalali, num, toman, useToast, type QDataTableColumn } from '@esp/ui';
 import type { ApiClientError } from '../api/client';
 import { esp03 } from '../api/esp03';
 import { toClientError } from '../errors';
-import { t } from '../i18n';
+import { stateLabel, t } from '../i18n';
 import { useLoad } from '../useLoad';
 import { clean, cleanOrNull, compact, intError, textError, toInstant, toInt } from '../validators';
+import ApprovalSelect from '../components/ApprovalSelect.vue';
+import ScopeSelect from '../components/ScopeSelect.vue';
+import UploadField from '../components/UploadField.vue';
 /** template alias (vue-tsc mis-types direct use of this import inside template arrow functions) */
 const call: typeof esp03 = esp03;
 
@@ -54,12 +57,41 @@ function submitRefund() {
     return `${t('fin.refundState')}: ${String(r.state)}`;
   });
 }
+/** Each of these needs someone else's approval of exactly this payload (FIN-004/006/008); asking selects it, so it is used once it is decided. */
+const why = ref('');
+async function ask(action: string, scope: { type: string; id: string }, payload: Obj, into: { approvalId: string }) {
+  await toast(async () => { into.approvalId = (await esp03.requestApproval(action, scope, payload, why.value.trim())).id; why.value = ''; }, t('evm.approvalRequested'));
+}
+const SITE = { type: 'site', id: 'site' };
+const whyOk = computed(() => clean(why.value).length >= 5);
+const askRefund = () => ask('finance.refund.large', SITE, { paymentId: clean(refund.paymentId), amountRial: toInt(refund.amountRial, 1) }, refund);
+const askSettle = () => ask('finance.payout', SITE, { organizationId: bal.orgId, amountRial: toInt(bal.amountRial, 1) }, bal);
+const askPrize = () => (prize.value ? ask('finance.payout', { type: 'event', id: payout.eventId }, { prizeId: payout.prizeId, amountRial: Number(prize.value.amountRial) }, payout) : undefined);
+async function askManual() {
+  let due = 0; // the approval covers the amount due, which only the order knows
+  await act(async () => { due = (await call.order(clean(manual.orderId))).totalRial; }, '');
+  if (failure.value) return report();
+  return ask('finance.manual_payment', SITE, { orderId: clean(manual.orderId), amountRial: due }, manual);
+}
 const manual = reactive({ orderId: '', evidenceFileId: '', approvalId: '', note: '' });
 const price = reactive({ productKey: 'subscription:player_pro', kind: 'subscription', amountRial: '0', feeBps: '0', effectiveFrom: null as string | null });
 const history = ref<Obj[]>([]);
 const disc = reactive({ code: '', kind: 'percent', value: '10', appliesTo: 'entry', maxUses: '100', validTo: null as string | null });
 const bal = reactive({ orgId: '', payable: null as number | null, amountRial: '0', approvalId: '', evidenceFileId: '', idempotencyKey: key() });
-const payout = reactive({ prizeId: '', approvalId: '', providerRef: '', evidenceFileId: '', version: '0' });
+const payout = reactive({ eventId: '', prizeId: '', approvalId: '', providerRef: '', evidenceFileId: '' });
+const prizes = useLoad(async () => (payout.eventId ? (await call.prizes(payout.eventId)).items : []));
+watch(() => payout.eventId, () => { payout.prizeId = payout.approvalId = ''; void prizes.load(); });
+const results = useLoad(async () => (payout.eventId ? (await call.finalResults(payout.eventId)).items : []));
+const resultId = ref('');
+watch(() => payout.eventId, () => { resultId.value = ''; void results.load(); });
+const resultOptions = computed(() => (results.data.value ?? []).map((x) => ({ value: x.targetId, label: `${x.targetType === 'standing' ? t('fin.standing') : t('case.match')}: ${x.label}` })));
+function release() {
+  const r = results.data.value?.find((x) => x.targetId === resultId.value);
+  if (!r) return undefined;
+  return toast(() => call.prizeRelease(payout.prizeId, r.targetId, r.version, Number(prize.value?.version)).then(() => prizes.load()));
+}
+const prize = computed(() => (prizes.data.value ?? []).find((x) => x._id === payout.prizeId));
+const prizeOptions = computed(() => (prizes.data.value ?? []).map((x) => ({ value: String(x._id), label: `${String(x.title)} — ${toman(Number(x.amountRial))} · ${stateLabel(String(x.state))}` })));
 const ledger = reactive({ from: null as string | null, to: null as string | null, account: '' });
 function ledgerHref() {
   const qs = new URLSearchParams();
@@ -89,7 +121,7 @@ const payoutErrs = computed(() => {
   if (!payoutTried.value) return {};
   const paid = payoutTried.value === 'paid';
   return compact({
-    prizeId: idErr(payout.prizeId), version: intError(payout.version, 0),
+    prizeId: idErr(payout.prizeId),
     approvalId: paid ? idErr(payout.approvalId, true) : idErr(payout.approvalId),
     providerRef: textError(payout.providerRef, 0, 120) ?? (paid && !clean(payout.providerRef) && !clean(payout.evidenceFileId) ? t('fv.required') : undefined),
     evidenceFileId: idErr(payout.evidenceFileId, true),
@@ -186,12 +218,12 @@ const manualSubmit = () => {
 function payoutStart() {
   payoutTried.value = 'start';
   if (Object.keys(payoutErrs.value).length) return;
-  return toast(() => call.prizePayout(clean(payout.prizeId), { approvalId: clean(payout.approvalId), evidenceFileId: null, providerRef: null, expectedVersion: toInt(payout.version, 0) }));
+  return toast(() => call.prizePayout(clean(payout.prizeId), { approvalId: clean(payout.approvalId), evidenceFileId: null, providerRef: null, expectedVersion: Number(prize.value?.version) }).then(() => prizes.load()));
 }
 function payoutPaid() {
   payoutTried.value = 'paid';
   if (Object.keys(payoutErrs.value).length) return;
-  return toast(() => call.prizePaid(clean(payout.prizeId), { evidenceFileId: cleanOrNull(payout.evidenceFileId), providerRef: cleanOrNull(payout.providerRef), expectedVersion: toInt(payout.version, 0) }));
+  return toast(() => call.prizePaid(clean(payout.prizeId), { evidenceFileId: cleanOrNull(payout.evidenceFileId), providerRef: cleanOrNull(payout.providerRef), expectedVersion: Number(prize.value?.version) }).then(() => prizes.load()));
 }
 </script>
 
@@ -271,13 +303,17 @@ function payoutPaid() {
             <QCard>
               <div class="k-stack">
                 <h2 class="h4 p-fin-h">{{ t('fin.settlement') }}</h2>
-                <QTextField id="st-o" v-model="bal.orgId" :label="t('evm.org')" ltr :error="settleErrs.orgId" />
+                <ScopeSelect id="st-o" type="organization" v-model="bal.orgId" :label="t('evm.org')" :error="settleErrs.orgId" />
                 <div><QButton variant="secondary" size="sm" :loading="acting" @click="balanceLoad">{{ t('fin.balance') }}</QButton></div>
                 <div v-if="bal.payable !== null" class="p-fin-sunken">{{ t('evm.payable') }}: <QMoney :rial="bal.payable" size="lg" /></div>
                 <form class="k-stack" novalidate @submit.prevent="settleSubmit">
                   <QTextField id="st-a" v-model="bal.amountRial" :label="t('evm.amountRial')" input-mode="numeric" ltr :hint="tomanOf(bal.amountRial)" :error="settleErrs.amountRial" />
-                  <QTextField id="st-ap" v-model="bal.approvalId" :label="t('evm.approvalId')" ltr :error="settleErrs.approvalId" />
-                  <QTextField id="st-ev" v-model="bal.evidenceFileId" :label="t('fin.evidenceFileId')" ltr :error="settleErrs.evidenceFileId" />
+                  <ApprovalSelect id="st-ap" action="finance.payout" scope-id="site" v-model="bal.approvalId" :label="t('evm.approvalId')" :error="settleErrs.approvalId" />
+                  <div class="p-fin-ask">
+                    <QTextField id="st-why" v-model="why" :label="t('fin.askWhy')" :hint="t('fin.askHint')" :max-length="500" />
+                    <QButton variant="secondary" icon="send" :disabled="!whyOk || !bal.orgId || !toInt(bal.amountRial, 1)" :loading="acting" @click="askSettle">{{ t('evm.requestApproval') }}</QButton>
+                  </div>
+                  <UploadField id="st-ev" document required :label="t('fin.evidence')" visibility="private" scope-type="site" scope-id="site" retention-class="financial_document" :error="settleErrs.evidenceFileId" @uploaded="(f) => (bal.evidenceFileId = f)" />
                   <p class="p-fin-muted">{{ t('fin.idempotencyKey') }}</p><QCode copy>{{ bal.idempotencyKey }}</QCode>
                   <div><QButton type="submit" variant="green" :loading="acting">{{ t('fin.settle') }}</QButton></div>
                 </form>
@@ -290,11 +326,20 @@ function payoutPaid() {
             <QCard>
               <div class="k-stack">
                 <div class="p-fin-grid">
-                  <QTextField id="pp-id" v-model="payout.prizeId" :label="t('fin.prizeId')" ltr :error="payoutErrs.prizeId" />
-                  <QTextField id="pp-v" v-model="payout.version" :label="t('fin.version')" input-mode="numeric" ltr :error="payoutErrs.version" />
-                  <QTextField id="pp-ap" v-model="payout.approvalId" :label="t('evm.approvalId')" ltr :error="payoutErrs.approvalId" />
+                  <ScopeSelect id="pp-e" v-model="payout.eventId" type="event" permission="finance.payout" :label="t('ar.event')" />
+                  <QSelect id="pp-id" v-model="payout.prizeId" :label="t('fin.prize')" :options="prizeOptions" :placeholder="t('name.pick')" :hint="payout.eventId && prizes.data.value && !prizeOptions.length ? t('name.none') : undefined" :error="payoutErrs.prizeId" />
+                  <ApprovalSelect id="pp-ap" action="finance.payout" :scope-id="payout.eventId" v-model="payout.approvalId" :label="t('evm.approvalId')" :error="payoutErrs.approvalId" />
                   <QTextField id="pp-ref" v-model="payout.providerRef" :label="t('fin.providerRef')" ltr :error="payoutErrs.providerRef" />
-                  <QTextField id="pp-ev" v-model="payout.evidenceFileId" :label="t('fin.evidenceFileId')" ltr :error="payoutErrs.evidenceFileId" />
+                  <UploadField id="pp-ev" document :label="t('fin.evidence')" visibility="private" scope-type="site" scope-id="site" retention-class="financial_document" :error="payoutErrs.evidenceFileId" @uploaded="(f) => (payout.evidenceFileId = f)" />
+                </div>
+                <p v-if="prize?.state === 'defined'" class="p-fin-muted">{{ t('fin.needRecipient') }}</p>
+                <div v-if="prize?.state === 'recipient_verified'" class="p-fin-ask">
+                  <QSelect id="pp-res" v-model="resultId" :label="t('fin.finalResult')" :hint="resultOptions.length ? t('fin.releaseHint') : t('fin.noFinal')" :options="resultOptions" :placeholder="t('name.pick')" />
+                  <QButton variant="green" icon="check" :disabled="!resultId" :loading="acting" @click="release">{{ t('fin.release') }}</QButton>
+                </div>
+                <div v-if="prize?.state === 'ready_to_pay'" class="p-fin-ask">
+                  <QTextField id="pp-why" v-model="why" :label="t('fin.askWhy')" :hint="t('fin.askHint')" :max-length="500" />
+                  <QButton variant="secondary" icon="send" :disabled="!whyOk" :loading="acting" @click="askPrize">{{ t('evm.requestApproval') }}</QButton>
                 </div>
                 <div class="k-row">
                   <QButton variant="green" :loading="acting" @click="payoutStart">{{ t('fin.startPayout') }}</QButton>
@@ -323,8 +368,12 @@ function payoutPaid() {
         <QTextField id="rf-p" v-model="refund.paymentId" :label="t('fin.paymentId')" required ltr :error="refundErrs.paymentId" />
         <QTextField id="rf-a" v-model="refund.amountRial" :label="t('evm.amountRial')" input-mode="numeric" required ltr :hint="tomanOf(refund.amountRial)" :error="refundErrs.amountRial" />
         <QSelect id="rf-r" v-model="refund.reason" :label="t('evm.reason')" :options="REASONS" />
-        <QTextField id="rf-ap" v-model="refund.approvalId" :label="t('evm.approvalId')" :hint="t('fin.approvalHint')" ltr :error="refundErrs.approvalId" />
-        <QTextField id="rf-ev" v-model="refund.evidenceFileId" :label="t('fin.evidenceFileId')" :hint="t('fin.evidenceHint')" ltr :error="refundErrs.evidenceFileId" />
+        <ApprovalSelect id="rf-ap" action="finance.refund.large" scope-id="site" v-model="refund.approvalId" :label="t('evm.approvalId')" :hint="t('fin.approvalHint')" :error="refundErrs.approvalId" />
+        <div class="p-fin-ask">
+          <QTextField id="rf-why" v-model="why" :label="t('fin.askWhy')" :hint="t('fin.askHint')" :max-length="500" />
+          <QButton variant="secondary" icon="send" :disabled="!whyOk || !clean(refund.paymentId) || !toInt(refund.amountRial, 1)" :loading="acting" @click="askRefund">{{ t('evm.requestApproval') }}</QButton>
+        </div>
+        <UploadField id="rf-ev" document :label="t('fin.evidence')" visibility="private" scope-type="site" scope-id="site" retention-class="financial_document" :hint="t('fin.evidenceHint')" :error="refundErrs.evidenceFileId" @uploaded="(f) => (refund.evidenceFileId = f)" />
       </form>
       <template #footer>
         <QButton variant="secondary" @click="refundOpen = false">{{ t('common.cancel') }}</QButton>
@@ -336,8 +385,12 @@ function payoutPaid() {
       <form id="fin-manual" class="k-stack" novalidate @submit.prevent="manualSubmit">
         <p class="p-fin-muted">{{ t('fin.manualHelp') }}</p>
         <QTextField id="mp-o" v-model="manual.orderId" :label="t('pay.orderId')" required ltr :error="manualErrs.orderId" />
-        <QTextField id="mp-e" v-model="manual.evidenceFileId" :label="t('fin.evidenceFileId')" required ltr :error="manualErrs.evidenceFileId" />
-        <QTextField id="mp-a" v-model="manual.approvalId" :label="t('evm.approvalId')" required ltr :error="manualErrs.approvalId" />
+        <UploadField id="mp-e" document required :label="t('fin.evidence')" visibility="private" scope-type="site" scope-id="site" retention-class="financial_document" :error="manualErrs.evidenceFileId" @uploaded="(f) => (manual.evidenceFileId = f)" />
+        <div class="p-fin-ask">
+          <QTextField id="mp-why" v-model="why" :label="t('fin.askWhy')" :hint="t('fin.askHint')" :max-length="500" />
+          <QButton variant="secondary" icon="send" :disabled="!whyOk || !clean(manual.orderId)" :loading="acting" @click="askManual">{{ t('evm.requestApproval') }}</QButton>
+        </div>
+        <ApprovalSelect id="mp-a" action="finance.manual_payment" scope-id="site" v-model="manual.approvalId" :label="t('evm.approvalId')" required :error="manualErrs.approvalId" />
         <QTextField id="mp-n" v-model="manual.note" :label="t('fin.note')" required multiline :rows="2" :max-length="1000" :error="manualErrs.note" />
       </form>
       <template #footer>
@@ -359,6 +412,8 @@ function payoutPaid() {
 .p-fin-muted { margin: 0; color: var(--ink-muted); font-size: var(--text-caption); }
 .p-fin-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--space-4); align-items: start; }
 .p-fin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-4); }
+.p-fin-ask { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; }
+.p-fin-ask > :first-child { flex: 1 1 200px; }
 .p-fin-list { margin: 0; padding-inline-start: var(--space-5); }
 .p-fin-sunken { padding: var(--space-4); background: var(--surface-sunken); border-radius: var(--radius-md); }
 </style>

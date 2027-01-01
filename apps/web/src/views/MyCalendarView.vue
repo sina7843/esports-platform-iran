@@ -78,7 +78,7 @@ const OPEN = ['scheduled', 'awaiting_sides', 'awaiting_readiness'];
               <QBadge :tone="m.estimated ? 'warning' : 'success'">{{ m.estimated ? t('cal.estimated') : t('cal.confirmed') }}</QBadge>
               <details v-if="OPEN.includes(m.state)" class="p-cal-more">
                 <summary>{{ t('cal.requestChange') }}</summary>
-                <form class="p-cal-form" novalidate @submit.prevent="requestChange(m.matchId)">
+                <form class="p-cal-form k-fields" novalidate @submit.prevent="requestChange(m.matchId)">
                   <QDateField :id="`rq-at-${m.matchId}`" v-model="form(m.matchId).at" :label="t('cal.newTime')" with-time required :error="reqErrs(m.matchId).at" />
                   <QTextField :id="`rq-r-${m.matchId}`" v-model="form(m.matchId).reason" :label="t('evm.reason')" required :max-length="2000" :error="reqErrs(m.matchId).reason" />
                   <QButton type="submit" variant="secondary" size="sm" :loading="busy">{{ t('cal.send') }}</QButton>
@@ -112,7 +112,7 @@ const OPEN = ['scheduled', 'awaiting_sides', 'awaiting_readiness'];
 .p-cal-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-block-start: 1px solid var(--line); }
 .p-cal-more { flex: 1 1 100%; }
 .p-cal-more summary { cursor: pointer; min-block-size: 44px; display: flex; align-items: center; font-weight: 700; color: var(--green-text); }
-.p-cal-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-3); align-items: end; }
+.p-cal-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-3); }
 .p-cal-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
 .p-cal-rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-3); border-block-end: 1px solid var(--line); font-size: var(--text-sm); }
 @media (max-width: 960px) { .p-cal-form { grid-template-columns: minmax(0, 1fr); } }

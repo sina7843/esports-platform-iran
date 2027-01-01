@@ -1,5 +1,6 @@
 import type {
   Approval,
+  AuditEntry,
   ErrorCode,
   Grant,
   Health,
@@ -142,6 +143,8 @@ export const api = {
   revokeGrant: (id: string, reason: string | null) => request<void>('DELETE', `/acl/grants/${encodeURIComponent(id)}`, { body: { reason } }),
   // approvals
   approvals: (scopeType: ScopeType, scopeId: string) => request<{ items: Approval[] }>('GET', '/approvals', { query: { scopeType, scopeId } }),
+  /** approvals of every scope: my requests and what I may read or decide */
+  myApprovals: () => request<{ items: Array<Approval & { canDecide: boolean }> }>('GET', '/me/approvals'),
   decideApproval: (id: string, decision: 'approve' | 'reject', reason: string, expectedVersion: number) =>
     request<Approval>('POST', `/approvals/${encodeURIComponent(id)}/decision`, { body: { decision, reason, expectedVersion } }),
   // realtime
@@ -157,6 +160,7 @@ export const api = {
   providers: () => request<{ items: ProviderHealth[] }>('GET', '/ops/providers'),
   outbox: () => request<{ stats: Record<string, number>; deadLetters: OutboxRecord[] }>('GET', '/ops/outbox'),
   replay: (id: string) => request<OutboxRecord>('POST', `/ops/outbox/${encodeURIComponent(id)}/replay`),
+  audit: (limit: number) => request<{ items: AuditEntry[] }>('GET', '/ops/audit', { query: { limit } }),
   auditVerify: () => request<{ ok: boolean; checked: number; brokenAtSeq?: number }>('GET', '/ops/audit/verify'),
   // files
   file: (id: string) => request<unknown>('GET', `/files/${encodeURIComponent(id)}`),

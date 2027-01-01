@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import {
-  QBadge, QButton, QCard, QContainer, QDataState, QDataTable, QEmptyState, QFilterBar, QLeaderboardRow, QPageHeader, QPagination, QTabs,
+  QBadge, QButton, QCard, QContainer, QDataState, QDataTable, QEmptyState, QFilterBar, QLeaderboardRow, QPageHeader, QPagination, QStatTile, QTabs,
   fa, formatJalali, isRtl, type QDataTableColumn,
 } from '@esp/ui';
 import type { ApiClientError } from '../api/client';
@@ -56,6 +56,13 @@ async function fetchBoard(append = false) {
     boardLoading.value = false;
   }
 }
+/** RANK-008: who holds the records of this system */
+const records = ref<Awaited<ReturnType<typeof esp05.records>> | null>(null);
+watch(sysId, async (s) => {
+  records.value = null;
+  const r = s ? await esp05.records(s).catch(() => null) : null;
+  if (s === sysId.value) records.value = r;
+});
 watch([sysId, () => values.value.province, () => values.value.period], () => void fetchBoard());
 
 const provinces = computed(() => [...new Set(rows.value.map((r) => r.region.province).filter((p): p is string => !!p))]);
@@ -119,6 +126,11 @@ const columns = computed<QDataTableColumn<Row>[]>(() => [
             <QButton variant="ghost" size="sm" href="/rankings/formula" :icon-end="isRtl() ? 'arrow-left' : 'arrow-right'">{{ t('rk.how') }}</QButton>
           </div>
         </QCard>
+        <div v-if="records?.peak" class="p-rankings-records" role="group" :aria-label="t('rk.records')">
+          <QStatTile :label="t('rk.recPeak')" :value="fa(records.peak.rating)" :caption="records.peak.name" icon="trophy" />
+          <QStatTile v-if="records.biggestGain" :label="t('rk.recGain')" :value="fa(records.biggestGain.delta)" :caption="records.biggestGain.name" icon="chart" />
+          <QStatTile v-if="records.mostGames" :label="t('rk.recGames')" :value="fa(records.mostGames.games)" :caption="records.mostGames.name" icon="swords" />
+        </div>
         <QDataState v-if="bds.state.value !== 'content'" v-bind="bds.props.value" skeleton="rows" icon="chart" :empty-title="t('rk.emptyBoard')" @retry="fetchBoard()" />
         <QEmptyState v-else-if="!shown.length" icon="search" compact :title="t('rk.noMatch')">
           <template #action><QButton variant="secondary" @click="clear">{{ t('rk.clear') }}</QButton></template>

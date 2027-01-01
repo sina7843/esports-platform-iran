@@ -3,7 +3,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { GameStateTransitionSchema, GameStates, ReadinessStates, ReadinessUpsertSchema } from '@esp/contracts';
 import { clean, cleanOrNull, compact, contractErrors, isHttpsUrl, toInstant } from '../validators';
-import { QAlert, QBadge, QButton, QCard, QContainer, QDataState, QDateField, QFacts, QPageHeader, QSection, QSelect, QTextField, formatJalali } from '@esp/ui';
+import { QAlert, QBadge, QButton, QCard, QContainer, QDataState, QDateField, QFacts, QPageHeader, QSection, QSelect, QStatusBadge, QTextField, formatJalali } from '@esp/ui';
 import type { ApiClientError } from '../api/client';
 import { esp02, type Game, type GameModule } from '../api/esp02';
 import { toClientError } from '../errors';
@@ -99,7 +99,7 @@ async function saveReadiness() {
 
 <template>
   <QContainer>
-    <QDataState v-if="ds.state.value !== 'content' || !game" v-bind="ds.props.value" @retry="load" />
+    <QDataState v-if="ds.state.value !== 'content' || !game" page v-bind="ds.props.value" @retry="load" />
     <div v-else class="k-stack p-game">
       <QPageHeader
         :title="game.title" :breadcrumb="[{ label: t('shell.home'), href: '/' }, { label: t('games.title'), href: '/games' }, { label: game.title }]"
@@ -117,7 +117,7 @@ async function saveReadiness() {
             <ul v-if="game.readiness && game.readiness.length" class="p-game-list">
               <li v-for="r in game.readiness" :key="r.version + r.platform + r.mode">
                 <bdi class="q-ltr">{{ r.version }} · {{ r.platform }} · {{ r.mode }}</bdi>
-                <QBadge :tone="r.state === 'ready' ? 'success' : 'neutral'">{{ r.state }}</QBadge>
+                <QStatusBadge :state="r.state" machine="gameReadiness" />
               </li>
             </ul>
             <p v-else class="p-game-muted">{{ t('games.noReadiness') }}</p>

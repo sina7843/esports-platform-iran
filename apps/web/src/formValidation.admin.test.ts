@@ -15,6 +15,7 @@ import GameView from './views/GameView.vue';
 import RulesView from './views/RulesView.vue';
 import RulesPackageView from './views/RulesPackageView.vue';
 import { t } from './i18n';
+import { pick } from './pick.testutil';
 import { createAppRouter } from './router';
 import { resetSession, setMe } from './session';
 import { setLocale } from './settings';
@@ -120,7 +121,7 @@ describe('admin forms', () => {
     expect(writes('/ratings/systems')).toHaveLength(0);
     expect(invalid(w, '#rs-g')).toBe(true);
     expect(invalid(w, '#rs-rb')).toBe(true);
-    await w.get('#rs-g').setValue('cs2');
+    await pick(w, '#rs-g', 'cs2');
     await w.get('#rs-m').setValue('5v5');
     await w.get('#rs-r').setValue('۱۶۰۰');
     await w.get('#rs-in').setValue('۹۰');
@@ -140,7 +141,7 @@ describe('admin forms', () => {
     expect(writes('/verified-level')).toHaveLength(0);
     expect(invalid(w, '#vl-p')).toBe(true);
     await w.get('#vl-p').setValue('usr_۱۲');
-    await w.get('#vl-g').setValue('cs2');
+    await pick(w, '#vl-g', 'cs2');
     await w.get('#vl-v').setValue('Level ۱۰');
     await submit(w, '#vl-p', 2);
     const sent = writes('/verified-level');
@@ -163,7 +164,7 @@ describe('admin forms', () => {
     expect(invalid(w, '#pt-n')).toBe(true);
     await w.get('#pt-n').setValue('شریک رسانه‌ای');
     await w.get('#pt-q').setValue('۱۲۰');
-    await w.get('#pt-e').setValue('ev_1, ev_2');
+    await pick(w, '#pt-e', ['ev_1', 'ev_2']);
     await submit(w, '#pt-n', 2);
     const sent = writes('/admin/partners');
     expect(sent).toHaveLength(1);
@@ -184,7 +185,7 @@ describe('admin forms', () => {
     expect(writes('/admin/tasks')).toHaveLength(1);
     expect(writes('/admin/tasks')[0]!.body).toMatchObject({ scope: { type: 'site', id: 'site' }, title: 'بررسی سرورها', ownerId: 'usr_2', dueAt: null });
     const inputs = w.findAll('input');
-    await inputs.find((i) => i.attributes('placeholder') === t('a7.tasks.to'))!.setValue('usr_۳');
+    await w.get('#hand-tsk_1').setValue('usr_۳');
     await inputs.find((i) => i.attributes('placeholder') === t('a7.tasks.handNote'))!.setValue('تحویل شیفت شب');
     const btn = w.findAll('button').find((b) => b.text() === t('a7.tasks.handover'))!;
     await btn.trigger('click');
@@ -284,7 +285,7 @@ describe('admin forms', () => {
   it('new rules package: a source URL is required; clauses with Persian digits are sent once as numbers', async () => {
     stub(items);
     const w = await at('/rules', RulesView);
-    await w.get('#nr-game').setValue('cs2');
+    await pick(w, '#nr-game', 'cs2');
     await w.get('#nr-title').setValue('قوانین لیگ');
     await w.get('#nr-ver').setValue('۲.۰');
     await w.get('#nr-app').setValue('همه رویدادهای ۵ نفره');

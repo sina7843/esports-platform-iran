@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { QAlert, QButton, QCard, QCheckbox, QCode, QContainer, QDataState, QFacts, QFileUpload, QPageHeader, QScoreboard, QSelect, QStatusBadge, QTextField, QTimeline, fa, formatJalali, useToast } from '@esp/ui';
+import { QAlert, QButton, QCard, QCheckbox, QCode, QConfirmDialog, QContainer, QDataState, QFacts, QFileUpload, QPageHeader, QScoreboard, QSelect, QStatusBadge, QTextField, QTimeline, fa, formatJalali, useToast } from '@esp/ui';
 import type { ApiClientError } from '../api/client';
 import { esp03 } from '../api/esp03';
 import { esp04 as esp04Api, type RoomView, type SelectionView } from '../api/esp04';
@@ -9,6 +9,7 @@ import { esp05 as esp05Api } from '../api/esp05';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { secondsLeft, watchChannels } from '../live';
+import IntegrityReport from '../components/IntegrityReport.vue';
 import { compact, fileProblem, intError, textError, toInt } from '../validators';
 /**
  * ROOM-001..004, CFG-003/004, RUN-001..006: the match room. Spectators see the public part only (state, sides,
@@ -95,7 +96,7 @@ const vResult: Build = () => {
   const fp = evidence.value ? fileProblem(evidence.value, EVIDENCE_TYPES, EVIDENCE_MAX) : null;
   // ResultsService.validate: the winner has the higher map count, and in a best-of-N exactly ceil(N/2) maps
   const a = toInt(result.a, 0, 1000), b = toInt(result.b, 0, 1000);
-  const bestOf = pub.value?.config?.bestOf ?? priv.value?.config.bestOf ?? null;
+  const bestOf = pub.value?.config?.bestOf ?? priv.value?.config?.bestOf ?? null;
   const need = bestOf ? Math.ceil(bestOf / 2) : null;
   const consistency = a == null || b == null ? undefined
     : a === b || (a > b ? 0 : 1) !== Number(result.winnerSide) ? t('room.winnerMismatch')
@@ -125,6 +126,30 @@ const turn = computed(() => {
 });
 const myTurn = computed(() => !!turn.value && (turn.value.side === priv.value?.side || (official.value && sel.value?.state === 'waiting_referee')));
 const readySides = computed(() => new Set((priv.value?.ready ?? []).map((r) => r.side)));
+
+// RUN-004: a side gives up by its own decision; officials record lateness, expulsion, a forfeit or a changed device
+const surrendering = ref(false);
+const CAN_SURRENDER = ['scheduled', 'awaiting_readiness', 'ready', 'pre_game_selection', 'live', 'paused'];
+const pen = reactive({ type: 'delay', side: '0', principalId: '', reason: '' });
+const vPen: Build = () => ({ principalId: pen.type === 'expel' && !pen.principalId ? t('fv.choose') : undefined, reason: textError(pen.reason, 5, pen.type === 'device_swap' ? 300 : 2000) });
+const penPlayers = computed(() => (priv.value?.lineup?.[Number(pen.side)] ?? []).map((r) => ({ value: r.principalId, label: r.displayName })));
+const PENALTIES = computed(() => ['delay', 'expel', 'forfeit', 'double_forfeit', 'device_swap'].map((k) => ({ value: k, label: t(`room.pen.${k}` as never) })));
+const penalise = () => guard('pen', vPen, async () => {
+  const side = Number(pen.side), reason = pen.reason.trim();
+  if (pen.type === 'device_swap') await esp04.deviceSwap(id.value, side, reason);
+  else await esp04.sanction(id.value, { type: pen.type, side: pen.type === 'double_forfeit' ? null : side, principalId: pen.type === 'expel' ? pen.principalId : null, reason });
+  pen.reason = '';
+});
+type Version = { _id: string; version: number; calcVersion: string; createdAt: string; data: { final?: boolean; outcome?: unknown }; provenance: { reason: string | null } };
+const history = ref<Version[] | null>(null);
+async function loadHistory() {
+  failure.value = null;
+  try {
+    history.value = (await esp05.resultHistory(id.value)).items as unknown as Version[];
+  } catch (e) {
+    failure.value = toClientError(e);
+  }
+}
 
 const chat = reactive({ text: '', channel: 'private' as 'private' | 'officials' });
 const callReason = ref('');
@@ -188,7 +213,7 @@ const toggleLineup = (si: number, pid: string, on: boolean | null) => {
 
 <template>
   <QContainer>
-    <QDataState v-if="!pub" :state="error ? 'error' : 'loading'" :error="error" skeleton="cards" @retry="load" />
+    <QDataState v-if="!pub" page :state="error ? 'error' : 'loading'" :message="error?.code === 'NOT_FOUND' ? t('err.NOT_FOUND') : undefined" :error="error" skeleton="cards" @retry="load" />
     <div v-else class="k-stack p-room">
       <QPageHeader compact :eyebrow="t('room.eyebrow')" :breadcrumb="[{ label: t('shell.events'), href: '/events' }, ...(pub.stage ? [{ label: pub.stage.name, href: `/stages/${pub.stageId}` }] : []), { label: title }]">
         <template #title><bdi>{{ title }}</bdi></template>
@@ -227,7 +252,7 @@ const toggleLineup = (si: number, pid: string, on: boolean | null) => {
           <QCard v-if="priv">
             <div class="k-stack">
               <h2 class="h4 p-room-p">{{ t('room.private') }}</h2>
-              <QAlert v-if="priv.config.undecided.length" tone="warning">{{ t('room.undecided') }}: <bdi class="q-ltr">{{ priv.config.undecided.join(', ') }}</bdi></QAlert>
+              <QAlert v-if="priv.config?.undecided.length" tone="warning">{{ t('room.undecided') }}: <bdi class="q-ltr">{{ priv.config.undecided.join(', ') }}</bdi></QAlert>
               <p v-if="countdown !== null" role="timer" class="p-room-timer">{{ t('room.countdown', { s: fa(countdown) }) }}</p>
               <div class="k-row">
                 <QButton v-if="isSide && pub.state === 'awaiting_readiness' && !readySides.has(priv.side)" icon="check" @click="act(() => esp04.ready(id))">{{ t('room.declareReady') }}</QButton>
@@ -263,7 +288,7 @@ const toggleLineup = (si: number, pid: string, on: boolean | null) => {
 
               <form v-if="(isSide || official) && (['live', 'paused'].includes(pub.state) || (isSide && pub.state === 'provisional' && !mySubmitted && !priv.openCaseId)) && pub.kind === 'head_to_head'" class="k-stack p-room-block" novalidate @submit.prevent="submit">
                 <h3 class="p-room-h3">{{ t('room.submitResult') }}</h3>
-                <div class="p-room-grid">
+                <div class="p-room-grid k-fields">
                   <QSelect id="res-w" v-model="result.winnerSide" :label="t('room.winnerSide')" :options="sideOpts" :error="shown('result', vResult).winnerSide" />
                   <QTextField id="res-a" v-model="result.a" :label="pub.sides[0]?.displayName ?? 'A'" input-mode="numeric" ltr :error="shown('result', vResult).a" />
                   <QTextField id="res-b" v-model="result.b" :label="pub.sides[1]?.displayName ?? 'B'" input-mode="numeric" ltr :error="shown('result', vResult).b" />
@@ -276,6 +301,7 @@ const toggleLineup = (si: number, pid: string, on: boolean | null) => {
                 <QButton size="sm" variant="secondary" icon="pause" @click="act(() => esp04.pause(id, { kind: 'tactical', side: null, reason: 'tactical' }))">{{ t('room.tactical') }}</QButton>
                 <QButton size="sm" variant="secondary" icon="wifi-off" @click="act(() => esp04.disconnect(id, priv!.side))">{{ t('room.reportDisconnect') }}</QButton>
               </div>
+              <div v-if="isSide && CAN_SURRENDER.includes(pub.state)"><QButton size="sm" variant="ghost" icon="flag" @click="surrendering = true">{{ t('room.surrender') }}</QButton></div>
             </div>
           </QCard>
 
@@ -285,22 +311,36 @@ const toggleLineup = (si: number, pid: string, on: boolean | null) => {
               <div class="p-room-head"><h2 class="h4 p-room-p">{{ t('room.officials') }}</h2><QStatusBadge :state="pub.state" /></div>
               <div class="k-row">
                 <QButton v-if="pub.state === 'scheduled'" variant="secondary" @click="act(() => esp04.openReadiness(id))">{{ t('room.openReadiness') }}</QButton>
-                <QButton v-if="pub.state === 'ready' && priv!.config.vetoSequence.length && !sel" variant="secondary" @click="act(() => esp04.startSelection(id))">{{ t('room.startSelection') }}</QButton>
+                <QButton v-if="pub.state === 'ready' && priv!.config?.vetoSequence.length && !sel" variant="secondary" @click="act(() => esp04.startSelection(id))">{{ t('room.startSelection') }}</QButton>
                 <QButton v-if="['ready', 'pre_game_selection'].includes(pub.state)" icon="play" @click="act(() => esp04.run(id, 'start'))">{{ t('room.start') }}</QButton>
                 <QButton v-if="pub.state === 'paused'" icon="play" @click="act(() => esp04.run(id, 'resume'))">{{ t('room.resume') }}</QButton>
                 <QButton v-if="pub.state === 'provisional'" variant="green" @click="act(() => esp04.finalize(id))">{{ t('room.finalize') }}</QButton>
               </div>
-              <form v-if="pub.state === 'live'" class="p-room-grid p-room-block" novalidate @submit.prevent="guard('pause', vPause, () => esp04.pause(id, { kind: runForm.pauseKind, side: null, reason: runForm.reason.trim() || 'official' }))">
+              <form v-if="pub.state === 'live'" class="p-room-grid k-fields p-room-block" novalidate @submit.prevent="guard('pause', vPause, () => esp04.pause(id, { kind: runForm.pauseKind, side: null, reason: runForm.reason.trim() || 'official' }))">
                 <QSelect id="rf-pk" v-model="pauseKind" :label="t('room.pauseKind')" :options="[{ value: 'technical', label: t('room.technical') }, { value: 'tactical', label: t('room.tactical') }]" />
                 <QTextField id="rf-pr" v-model="runForm.reason" :label="t('evm.reason')" :max-length="300" :error="shown('pause', vPause).reason" />
                 <div><QButton type="submit" size="sm" variant="secondary" icon="pause" :loading="busy">{{ t('room.pause') }}</QButton></div>
               </form>
-              <form v-if="['live', 'paused'].includes(pub.state)" class="p-room-grid p-room-block" novalidate @submit.prevent="guard('decision', vDecision, () => esp04.decide(id, runForm.decision, runForm.reason.trim()))">
+              <form v-if="['live', 'paused'].includes(pub.state)" class="p-room-grid k-fields p-room-block" novalidate @submit.prevent="guard('decision', vDecision, () => esp04.decide(id, runForm.decision, runForm.reason.trim()))">
                 <QSelect id="rf-d" v-model="runForm.decision" :label="t('room.decision')" :options="DECISIONS" />
                 <QTextField id="rf-dr" v-model="runForm.reason" :label="t('evm.reason')" :max-length="2000" :error="shown('decision', vDecision).reason" />
                 <div><QButton type="submit" size="sm" variant="secondary" :loading="busy">{{ t('room.record') }}</QButton></div>
               </form>
-              <form class="p-room-grid p-room-block" novalidate @submit.prevent="guard('lobby', vLobby, () => esp04.setLobby(id, runForm.lobbyHost.trim(), runForm.lobbyPassword.trim()))">
+              <form v-if="CAN_SURRENDER.includes(pub.state)" class="p-room-grid k-fields p-room-block" novalidate @submit.prevent="penalise">
+                <QSelect id="rf-pt" v-model="pen.type" :label="t('room.penalty')" :options="PENALTIES" />
+                <QSelect v-if="pen.type !== 'double_forfeit'" id="rf-ps" v-model="pen.side" :label="t('room.penSide')" :options="sideOpts" />
+                <QSelect v-if="pen.type === 'expel'" id="rf-pp" v-model="pen.principalId" :label="t('follow.player')" :options="penPlayers" :placeholder="t('name.pick')" :error="shown('pen', vPen).principalId" />
+                <QTextField id="rf-px" v-model="pen.reason" :label="t('evm.reason')" :max-length="2000" :error="shown('pen', vPen).reason" />
+                <div><QButton type="submit" size="sm" variant="danger" :loading="busy">{{ t('room.penRecord') }}</QButton></div>
+              </form>
+              <div class="k-stack p-room-block">
+                <div><QButton size="sm" variant="ghost" icon="list" @click="loadHistory">{{ t('room.history') }}</QButton></div>
+                <ul v-if="history" class="p-room-list">
+                  <li v-for="h in history" :key="h._id">{{ t('res.version') }} {{ fa(h.version) }} · {{ h.data.final ? t('room.histFinal') : t('room.provisional') }}<template v-if="h.data.outcome"> · {{ winnerName(h.data.outcome) }}</template> · {{ formatJalali(h.createdAt) }}<template v-if="h.provenance.reason"> — <bdi>{{ h.provenance.reason }}</bdi></template></li>
+                  <li v-if="!history.length">{{ t('room.histNone') }}</li>
+                </ul>
+              </div>
+              <form class="p-room-grid k-fields p-room-block" novalidate @submit.prevent="guard('lobby', vLobby, () => esp04.setLobby(id, runForm.lobbyHost.trim(), runForm.lobbyPassword.trim()))">
                 <QTextField id="rf-lh" v-model="runForm.lobbyHost" :label="t('match.lobbyHost')" ltr :max-length="200" :error="shown('lobby', vLobby).host" />
                 <QTextField id="rf-lp" v-model="runForm.lobbyPassword" :label="t('match.lobbyPassword')" ltr :max-length="100" :error="shown('lobby', vLobby).password" />
                 <div><QButton type="submit" size="sm" variant="secondary" :loading="busy">{{ t('room.setLobby') }}</QButton></div>
@@ -314,7 +354,7 @@ const toggleLineup = (si: number, pid: string, on: boolean | null) => {
               <div class="p-room-lineup">
                 <div v-for="(s, i) in pub.sides" :key="i" class="k-stack">
                   <strong><bdi>{{ s.displayName }}</bdi> <QStatusBadge v-if="readySides.has(i)" state="ready" /></strong>
-                  <ul class="p-room-list"><li v-for="r in s.roster" :key="r.displayName"><bdi>{{ r.displayName }}</bdi> <span class="p-room-muted">{{ r.role }}</span></li></ul>
+                  <ul class="p-room-list"><li v-for="r in s.roster" :key="r.displayName"><bdi>{{ r.displayName }}</bdi> <span class="p-room-muted">{{ t(`role.${r.role}` as never) }}</span></li></ul>
                 </div>
               </div>
             </div>
@@ -362,6 +402,7 @@ const toggleLineup = (si: number, pid: string, on: boolean | null) => {
             </QCard>
             <QCard>
               <div class="k-stack">
+                <details class="p-room-more"><summary>{{ t('ir.title') }}</summary><IntegrityReport :event-id="pub.eventId" :match-id="id" evidence /></details>
                 <h2 class="h4 p-room-p">{{ t('room.chat') }} ({{ fa(messages.length) }})</h2>
                 <ul class="p-room-chat" aria-live="polite"><li v-for="m in messages" :key="m._id"><span class="p-room-muted">{{ formatJalali(m.at, 'time') }}</span> <bdi>{{ m.text }}</bdi></li></ul>
                 <form class="k-stack" novalidate @submit.prevent="guard('chat', vChat, async () => { await esp04.send(id, chat.text.trim(), chat.channel); chat.text = ''; }, '')">
@@ -383,6 +424,10 @@ const toggleLineup = (si: number, pid: string, on: boolean | null) => {
         </aside>
       </div>
     </div>
+    <QConfirmDialog
+      :open="surrendering" require-reason :min-reason-length="2" :reason-label="t('evm.reason')" :title="t('room.surrender')" :message="t('room.surrenderBody')"
+      :confirm-label="t('room.surrender')" :cancel-label="t('common.cancel')" @close="surrendering = false" @confirm="(r) => { surrendering = false; act(() => esp04.surrender(id, r.trim().slice(0, 300))); }"
+    />
   </QContainer>
 </template>
 
@@ -393,7 +438,7 @@ const toggleLineup = (si: number, pid: string, on: boolean | null) => {
 .p-room-h3 { margin: 0; font-size: var(--text-md); font-weight: 800; }
 .p-room-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
 .p-room-block { padding-block-start: var(--space-4); border-block-start: 1px solid var(--line); }
-.p-room-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: var(--space-3); align-items: end; }
+.p-room-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: var(--space-3); }
 .p-room-inline { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: end; }
 .p-room-inline > :first-child { flex: 1 1 200px; }
 .p-room-list { margin: 0; padding-inline-start: var(--space-5); display: grid; gap: var(--space-1); }
@@ -404,5 +449,6 @@ const toggleLineup = (si: number, pid: string, on: boolean | null) => {
 .p-room-set { margin: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); }
 .p-room-set legend { padding-inline: var(--space-2); font-weight: 800; }
 .p-room-lineup { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--space-4); }
+.p-room-more summary { cursor: pointer; font-weight: 800; margin-block-end: var(--space-3); }
 .p-room-chat { list-style: none; padding: 0; margin: 0; max-block-size: 16rem; overflow-y: auto; display: grid; gap: var(--space-1); }
 </style>

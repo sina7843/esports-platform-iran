@@ -45,7 +45,7 @@ const withdraw = () => act(() => academy.withdraw(id.value));
 
 <template>
   <QContainer>
-    <QDataState v-if="!course" v-bind="ds.props.value" skeleton="rows" @retry="load" />
+    <QDataState v-if="!course" page v-bind="ds.props.value" skeleton="rows" @retry="load" />
     <div v-else class="k-stack p-course">
       <QPageHeader :title="course.title" :breadcrumb="[{ label: t('acad.title'), href: '/academy' }, { label: course.title }]" :status="{ label: t(`acad.mode.${course.mode}`) }" :description="t('acad.teacher', { name: course.teacher.nickname ?? '—' })">
         <template v-if="course.canManage" #actions><QButton variant="secondary" icon="edit" :href="`/teach/${encodeURIComponent(course.id)}`">{{ t('acad.manage') }}</QButton></template>

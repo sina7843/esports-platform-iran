@@ -3,10 +3,10 @@ import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   QAlert, QButton, QCard, QCheckbox, QContainer, QDataState, QDisciplineCard, QEventHeader, QFileUpload, QSection, QSelect, QTextField,
-  EVENT_STATUS, fa, formatJalali, statusBadge, toman,
+  EVENT_STATUS, fa, formatJalali, num, statusBadge, toman,
 } from '@esp/ui';
 import type { ApiClientError } from '../api/client';
-import { esp02, type MyTeam } from '../api/esp02';
+import { esp02, type MyTeam, type TeamMember } from '../api/esp02';
 import { esp03, type PublicDiscipline } from '../api/esp03';
 import EventResultsPanel from '../components/EventResultsPanel.vue';
 import { toClientError } from '../errors';
@@ -36,8 +36,53 @@ watch(data, (d) => {
 });
 
 
-const teams = ref<MyTeam[]>([]);
+const teams = ref<MyTeam[] | null>(null); // null until loaded
 const form = reactive<{ open: string | null; teamId: string; entryCode: string; accept: boolean; answers: Record<string, string | number | boolean>; files: Record<string, string> }>({ open: null, teamId: '', entryCode: '', accept: false, answers: {}, files: {} });
+// REG-001/ROS-002: the team's staff picks who plays this event; every picked member confirms after registration
+type RosterRole = 'starter' | 'substitute' | 'coach' | 'manager';
+const DEFAULT_ROLE: Record<string, RosterRole> = { captain: 'starter', player: 'starter', substitute: 'substitute' };
+const members = ref<TeamMember[]>([]);
+const membersBusy = ref(false);
+const rosterRoles = reactive<Record<string, string>>({});
+watch(() => form.teamId, async (teamId) => {
+  members.value = [];
+  for (const k of Object.keys(rosterRoles)) delete rosterRoles[k];
+  membersBusy.value = !!teamId;
+  if (!teamId) return;
+  try {
+    const { items } = await esp02.teamMembers(teamId);
+    if (form.teamId !== teamId) return; // another team was chosen meanwhile
+    for (const m of items) rosterRoles[m.principalId] = DEFAULT_ROLE[m.role] ?? '';
+    members.value = items;
+  } catch (e) {
+    if (form.teamId === teamId) failure.value = toClientError(e);
+  } finally {
+    if (form.teamId === teamId) membersBusy.value = false;
+  }
+});
+const roster = computed(() => members.value.flatMap((m) => {
+  const role = rosterRoles[m.principalId];
+  return role ? [{ principalId: m.principalId, role: role as RosterRole }] : [];
+}));
+const rosterCount = (role: RosterRole) => roster.value.filter((m) => m.role === role).length;
+const rosterRoleOptions = computed(() => [
+  { value: '', label: t('ed.rosterOut') }, { value: 'starter', label: t('role.player') }, { value: 'substitute', label: t('role.substitute') },
+  { value: 'coach', label: t('role.coach') }, { value: 'manager', label: t('role.manager') },
+]);
+/** Limits come from the frozen rules; the server checks them again (REG-002). */
+function rosterError(d: PublicDiscipline): string | undefined {
+  const rule = (key: string, otherwise: number) => {
+    const v = d.rules?.clauses.find((c) => c.key === key)?.value;
+    return typeof v === 'number' ? v : otherwise;
+  };
+  const min = Math.max(1, rule('roster.min', 1));
+  const max = rule('roster.max', 30); // RegistrationCreateSchema: at most 30 people
+  const maxSubs = rule('roster.substitutes', 30);
+  if (rosterCount('starter') < min) return t('ed.rosterMin', { n: num(min) });
+  if (rosterCount('starter') > max) return t('ed.rosterMax', { n: num(max) });
+  if (rosterCount('substitute') > maxSubs) return t('ed.rosterSubs', { n: num(maxSubs) });
+  return undefined;
+}
 const uploading = ref('');
 // REG-001/008: documents are uploaded private to this event's scope, scanned, and readable only by authorized staff
 const DOC_TYPES = ['application/pdf', 'image/png', 'image/jpeg'];
@@ -60,6 +105,16 @@ async function uploadDocument(key: string, retentionClass: string, files: File[]
   }
 }
 const failure = ref<ApiClientError | null>(null);
+/** Why the server refused the entry, per person (REG-002); an unknown reason keeps the server's text. */
+const ISSUES = ['not_member', 'inactive_account', 'suspended', 'multi_registration', 'game_identity', 'region'];
+const issues = computed(() => {
+  const list = (failure.value?.details as { issues?: Array<{ code: string; message: string; needsReview?: boolean }> } | null | undefined)?.issues;
+  if (!Array.isArray(list)) return [];
+  return list.filter((i) => !i.needsReview).map((i) => {
+    const name = members.value.find((m) => i.message.startsWith(`${m.principalId} `))?.displayName ?? session.me?.principal.displayName ?? '';
+    return ISSUES.includes(i.code) ? t(`ed.issue.${i.code}` as MessageKey, { name }) : i.message;
+  });
+});
 const busy = ref(false);
 const done = ref<{ trackingCode: string; state: string; regId: string } | null>(null);
 
@@ -68,8 +123,10 @@ async function openForm(d: PublicDiscipline) {
   done.value = null;
   Object.assign(form, { open: d.id, teamId: '', entryCode: '', accept: false, files: {}, answers: Object.fromEntries(d.formFields.map((f) => [f.key, f.type === 'checkbox' ? false : ''])) });
   if (d.participantKind === 'team' && session.me) {
+    teams.value = null;
     try {
-      teams.value = (await esp02.myTeams()).items.filter((x) => ['owner', 'captain', 'manager'].includes(x.role));
+      // the server refuses a team of another game
+      teams.value = (await esp02.myTeams()).items.filter((x) => ['owner', 'captain', 'manager'].includes(x.role) && (!x.gameId || x.gameId === d.gameId || x.gameId === 'unassigned'));
     } catch (e) {
       failure.value = toClientError(e);
     }
@@ -91,7 +148,10 @@ const regErrs = (d: PublicDiscipline) => {
     else if (f.type === 'select') e[f.key] = (f.options ?? []).includes(s) ? undefined : t('fv.choose');
     else e[f.key] = textError(s, 0, 2000);
   }
-  if (d.participantKind === 'team' && !form.teamId) e['teamId'] = t('fv.choose');
+  if (d.participantKind === 'team') {
+    if (!form.teamId) e['teamId'] = t('fv.choose');
+    else e['roster'] = rosterError(d);
+  }
   e['entryCode'] = textError(form.entryCode, 0, 40);
   for (const doc of d.requiredDocuments) if (!form.files[doc.key]) e[`doc.${doc.key}`] = docErr[doc.key] ?? t('fv.required');
   if (!form.accept) e['accept'] = t('fv.required');
@@ -113,7 +173,7 @@ async function register(d: PublicDiscipline) {
   busy.value = true;
   failure.value = null;
   try {
-    const reg = await esp03.register(d.id, { teamId: d.participantKind === 'team' ? form.teamId || null : null, entryCode: form.entryCode.trim() || null, formAnswers: answersFor(d), documentFileIds: form.files, acceptRulesHash: d.rules.hash });
+    const reg = await esp03.register(d.id, { ...(d.participantKind === 'team' ? { teamId: form.teamId, roster: roster.value } : { teamId: null }), entryCode: form.entryCode.trim() || null, formAnswers: answersFor(d), documentFileIds: form.files, acceptRulesHash: d.rules.hash });
     done.value = { trackingCode: reg.trackingCode, state: reg.state, regId: reg.id };
     form.open = null;
     regTried.value = false;
@@ -178,7 +238,7 @@ function login() {
 
 <template>
   <QContainer>
-    <QDataState v-if="ds.state.value !== 'content' || !data" v-bind="ds.props.value" @retry="load" />
+    <QDataState v-if="ds.state.value !== 'content' || !data" page v-bind="ds.props.value" @retry="load" />
     <div v-else class="k-stack p-event">
       <QEventHeader
         :title="data.event.name" :cover="data.event.posterUrl ?? undefined" :status="(data.event.state === 'active' ? 'live' : data.event.state) as never" :status-label="status.label"
@@ -191,7 +251,10 @@ function login() {
         <QButton v-if="session.me && data.event.presence !== 'online'" variant="ghost" icon="qr" :href="`/events/${data.event.id}/my-qr`">{{ t('ed.pass') }}</QButton>
       </div>
 
-      <QAlert v-if="failure" tone="danger">{{ failure.message }}</QAlert>
+      <QAlert v-if="failure" tone="danger">
+        <template v-if="issues.length">{{ t('ed.notEligible') }}<ul class="p-event-issues"><li v-for="i in issues" :key="i" dir="auto">{{ i }}</li></ul></template>
+        <template v-else>{{ failure.message }}</template>
+      </QAlert>
       <QAlert v-if="done" tone="success" :title="t('ed.registered')" :actions="[{ label: t('reg.mine'), href: '/account/registrations' }]">
         {{ t('reg.created', { code: done.trackingCode }) }} — {{ t(`reg.next.${done.state}` as MessageKey) }}
       </QAlert>
@@ -217,8 +280,18 @@ function login() {
                 <form v-else class="p-event-form" novalidate @submit.prevent="register(d)">
                   <QSelect
                     v-if="d.participantKind === 'team'" :id="`rg-team-${d.id}`" v-model="form.teamId" :label="t('reg.team')" required :error="regErrs(d)['teamId']"
-                    :options="teams.map((tm) => ({ value: tm.teamId, label: `${tm.name} (${tm.tag})` }))"
+                    :options="(teams ?? []).map((tm) => ({ value: tm.teamId, label: `${tm.name} (${tm.tag})` }))" :hint="teams?.length === 0 ? t('ed.noTeam') : undefined"
                   />
+                  <fieldset v-if="d.participantKind === 'team' && form.teamId" class="p-event-roster" :aria-busy="membersBusy" :aria-describedby="`rg-roster-hint-${d.id}`">
+                    <legend>{{ t('ed.roster') }}</legend>
+                    <p :id="`rg-roster-hint-${d.id}`" class="p-event-muted">{{ t('ed.rosterHint') }}</p>
+                    <QSelect
+                      v-for="m in members" :id="`rg-roster-${d.id}-${m.principalId}`" :key="m.principalId" :label="m.displayName" :options="rosterRoleOptions"
+                      :model-value="rosterRoles[m.principalId] ?? ''" @update:model-value="(v) => (rosterRoles[m.principalId] = v ?? '')"
+                    />
+                    <p v-if="members.length" class="p-event-muted" role="status">{{ t('ed.rosterCount', { n: num(rosterCount('starter')), s: num(rosterCount('substitute')) }) }}</p>
+                    <p v-if="!membersBusy && regErrs(d)['roster']" class="q-form-field__error" role="alert">{{ regErrs(d)['roster'] }}</p>
+                  </fieldset>
                   <template v-for="f in d.formFields" :key="f.key">
                     <QSelect v-if="f.type === 'select'" :id="`rg-${d.id}-${f.key}`" v-model="answer(f.key).value" :label="f.label" :required="f.required" :options="(f.options ?? []).map((o) => ({ value: o, label: o }))" :error="regErrs(d)[f.key]" />
                     <template v-else-if="f.type === 'checkbox'">
@@ -238,7 +311,7 @@ function login() {
                   <div class="k-row">
                     <QButton
                       type="submit" variant="primary" :loading="busy"
-                      :disabled="!!uploading || !form.accept || (d.participantKind === 'team' && !form.teamId) || d.requiredDocuments.some((x) => !form.files[x.key])"
+                      :disabled="!!uploading || membersBusy || !form.accept || (d.participantKind === 'team' && !form.teamId) || d.requiredDocuments.some((x) => !form.files[x.key])"
                     >{{ d.feeRial > 0 ? t('reg.registerAndPay') : t('reg.register') }}</QButton>
                     <QButton variant="secondary" @click="form.open = null">{{ t('ed.cancel') }}</QButton>
                   </div>
@@ -314,6 +387,9 @@ function login() {
 .p-event-muted { margin: 0; font-size: var(--text-sm); line-height: 24px; color: var(--ink-muted); }
 .p-event-form { display: flex; flex-direction: column; gap: var(--space-4); inline-size: 100%; }
 .p-event-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-3); font-size: var(--text-sm); }
+.p-event-roster { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-sm); min-inline-size: 0; }
+.p-event-roster legend { padding-inline: var(--space-2); font-weight: 700; }
+.p-event-issues { margin: var(--space-2) 0 0; padding-inline-start: var(--space-5); }
 .p-event-list li { display: flex; flex-direction: column; gap: 2px; }
 .p-event-list small { color: var(--ink-subtle); }
 .p-event-bullets { padding-inline-start: var(--space-5); list-style: disc; gap: var(--space-1); color: var(--ink-muted); }

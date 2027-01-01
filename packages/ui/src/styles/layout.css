@@ -38,6 +38,10 @@
 @media (max-width: 640px) { .k-grid--4 { grid-template-columns: minmax(0, 1fr); } }
 .k-split { display: grid; gap: var(--grid-gutter); grid-template-columns: var(--col-8) minmax(0, 1fr); align-items: start; }
 @media (max-width: 960px) { .k-split { grid-template-columns: minmax(0, 1fr); } }
+/* a row of labelled fields: tops line up, and a button or checkbox sits beside the controls, below the 24 px label and its gap */
+.k-fields { align-items: start; }
+.k-fields > :is(.q-btn, .q-checkbox, div:has(> .q-btn)) { margin-block-start: calc(24px + var(--space-2)); }
+@media (max-width: 640px) { .k-fields > :is(.q-btn, .q-checkbox, div:has(> .q-btn)) { margin-block-start: 0; } }
 .k-stack { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .k-row { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
 

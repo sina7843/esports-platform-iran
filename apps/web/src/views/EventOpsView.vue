@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import MatchSelect from '../components/MatchSelect.vue';
+import EntrantSelect from '../components/EntrantSelect.vue';
 import {
   QAlert, QButton, QCard, QConfirmDialog, QContainer, QDataState, QDataTable, QOpsAlert, QPageHeader, QSection, QSelect, QStatTile, QStatusBadge, QTextField,
   formatJalali, num, useToast, type QDataTableColumn,
@@ -10,7 +12,7 @@ import { esp07 as esp07Api, type BulkItem, type BulkJob } from '../api/esp07';
 import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useLoad } from '../useLoad';
-import { clean, compact, intError, textError, toInt } from '../validators';
+import { compact, intError, textError, toInt } from '../validators';
 /**
  * ADM-005 event operations dashboard (registration, check-in, live and delayed matches, cases, resources, alerts)
  * refreshed every 30 s, ADM-006 bulk actions with a preview and a per-item result, and the sponsor export (ADM-011).
@@ -27,11 +29,14 @@ onBeforeUnmount(() => clearInterval(timer));
 
 const failure = ref<ApiClientError | null>(null);
 const job = ref<BulkJob | null>(null);
-const f = reactive({ kind: 'registration.approve', refs: '', minutes: 15, title: '', body: '', reason: '' });
+const f = reactive({ kind: 'registration.approve', refs: [] as string[], minutes: 15, title: '', body: '', reason: '' });
 const busy = ref(false);
 // client-side mirror of POST /admin/bulk/preview (1..500 refs) and the bulk service (shift: non-zero whole minutes ≤ 1440; notify: title ≥ 3)
 const tried = ref(false);
-const refList = () => [...new Set(clean(f.refs).split(/[\s,;]+/).filter(Boolean))];
+const refList = () => f.refs;
+const matchRefs = computed(() => f.kind === 'match.shift');
+watch(matchRefs, () => (f.refs = [])); // registrations and matches are different lists
+const setRefs = (v: string | string[]) => { f.refs = Array.isArray(v) ? v : []; };
 const errs = computed(() => {
   if (!tried.value) return {};
   const n = refList().length;
@@ -155,7 +160,8 @@ const bulkCols = computed<QDataTableColumn<BulkItem>[]>(() => [
                 <QTextField v-if="f.kind === 'registration.reject' || f.kind === 'match.shift'" id="bk-r" v-model="f.reason" :label="t('a7.reason')" :max-length="500" :error="errs.reason" />
               </div>
               <QTextField v-if="f.kind === 'notify'" id="bk-nb" v-model="f.body" :label="t('a7.bulk.notifBody')" multiline :rows="2" :max-length="2000" :error="errs.body" />
-              <QTextField id="bk-refs" v-model="f.refs" :label="t('a7.bulk.refs')" :hint="t('a7.bulk.refsHint')" multiline :rows="3" ltr :error="errs.refs" />
+              <MatchSelect v-if="matchRefs" id="bk-refs" :model-value="f.refs" multiple :event-id="eventId" :label="t('bulk.matches')" :error="errs.refs" @update:model-value="setRefs" />
+              <EntrantSelect v-else id="bk-refs" :model-value="f.refs" multiple :event-id="eventId" pick="registration" :label="t('bulk.regs')" :error="errs.refs" @update:model-value="setRefs" />
               <div><QButton type="submit" variant="secondary" icon="eye" :loading="busy">{{ t('a7.bulk.preview') }}</QButton></div>
             </form>
             <div v-if="job" class="k-stack" aria-live="polite">

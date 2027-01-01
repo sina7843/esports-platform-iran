@@ -9,6 +9,9 @@ import { toClientError } from '../errors';
 import { t } from '../i18n';
 import { useLoad } from '../useLoad';
 import { clean, cleanOrNull, compact, intError, isHttpsUrl, textError, toInt } from '../validators';
+import MatchSelect from '../components/MatchSelect.vue';
+import NameOf from '../components/NameOf.vue';
+import PersonField from '../components/PersonField.vue';
 /**
  * CAST-001..008 and COM-006 for one event: streams (primary/fallback, language, delay, status, next programme),
  * crew appointments, VOD/highlight/interview archive tied to matches, overlay tokens (shown once) and official
@@ -131,25 +134,25 @@ const opts = (keys: string[], prefix: string) => keys.map((k) => ({ value: k, la
                   size="sm" :aria-label="t('bc.label')" :model-value="s.status" :options="opts(['live', 'offline', 'ended'], 'bc.status')"
                   @update:model-value="(x) => x && x !== s.status && act(() => esp06.updateStream(s._id, { status: x, expectedVersion: s.version }))"
                 />
-                <div class="p-bc-form">
+                <div class="p-bc-form k-fields">
                   <QTextField :id="`nx-t-${s._id}`" v-model="nextOf(s._id, s.delaySeconds).title" :label="t('bc.nextTitle')" :max-length="120" :error="shown(`next-${s._id}`, vNext(s._id, s.delaySeconds)).title" />
                   <QDateField :id="`nx-a-${s._id}`" v-model="nextAt(s._id, s.delaySeconds).value" :label="t('bc.nextAt')" with-time :error="shown(`next-${s._id}`, vNext(s._id, s.delaySeconds)).at" />
                   <QButton size="sm" variant="secondary" :loading="busy" @click="guard(`next-${s._id}`, vNext(s._id, s.delaySeconds), () => esp06.updateStream(s._id, { nextProgramme: { title: nextOf(s._id, s.delaySeconds).title.trim(), at: zonedWallTimeToUtc(nextOf(s._id, s.delaySeconds).at) }, expectedVersion: s.version }))">{{ t('bc.setNext') }}</QButton>
                 </div>
-                <div class="p-bc-form">
+                <div class="p-bc-form k-fields">
                   <QTextField :id="`dl-${s._id}`" v-model="delayModel(s._id, s.delaySeconds).value" :label="t('bc.delay')" input-mode="numeric" ltr :error="shown(`delay-${s._id}`, vDelay(s._id, s.delaySeconds)).delay" />
                   <QButton size="sm" variant="secondary" :loading="busy" @click="guard(`delay-${s._id}`, vDelay(s._id, s.delaySeconds), () => esp06.updateStream(s._id, { delaySeconds: toInt(delayText[s._id] ?? s.delaySeconds, 0, 3600)!, expectedVersion: s.version }))">{{ t('bc.saveDelay') }}</QButton>
                 </div>
               </div>
             </QCard>
             <QCard>
-              <form class="p-bc-grid" novalidate @submit.prevent="guard('stream', vStream, () => esp06.addStream(eventId, { label: st.label.trim(), streamKey: st.streamKey.trim(), language: clean(st.language), role: st.role, delaySeconds: toInt(stDelay, 0, 3600)! }))">
+              <form class="p-bc-grid k-fields" novalidate @submit.prevent="guard('stream', vStream, () => esp06.addStream(eventId, { label: st.label.trim(), streamKey: st.streamKey.trim(), language: clean(st.language), role: st.role, delaySeconds: toInt(stDelay, 0, 3600)! }))">
                 <QTextField id="bs-l" v-model="st.label" :label="t('bc.label')" :max-length="80" :error="shown('stream', vStream).label" />
                 <QTextField id="bs-k" v-model="st.streamKey" :label="t('bc.key')" ltr :max-length="200" :error="shown('stream', vStream).streamKey" />
                 <QTextField id="bs-lg" v-model="st.language" :label="t('bc.language')" ltr :max-length="10" :error="shown('stream', vStream).language" />
                 <QSelect id="bs-r" v-model="st.role" :label="t('res.roleLabel')" :options="[{ value: 'primary', label: t('live.role.primary') }, { value: 'fallback', label: t('live.role.fallback') }]" />
                 <QTextField id="bs-d" v-model="stDelay" :label="t('bc.delay')" :hint="t('bc.delayHint')" input-mode="numeric" ltr :error="shown('stream', vStream).delay" />
-                <div class="p-bc-end"><QButton type="submit" variant="green" icon="plus" :loading="busy">{{ t('bc.addStream') }}</QButton></div>
+                <div><QButton type="submit" variant="green" icon="plus" :loading="busy">{{ t('bc.addStream') }}</QButton></div>
               </form>
             </QCard>
           </div>
@@ -159,13 +162,13 @@ const opts = (keys: string[], prefix: string) => keys.map((k) => ({ value: k, la
           <QCard>
             <div class="k-stack">
               <ul v-if="data.crew.length" class="p-bc-rows">
-                <li v-for="c in data.crew" :key="c._id"><span><bdi class="q-ltr">{{ c.principalId }}</bdi> — {{ t(`bc.crewRole.${c.role}` as never) }}<span v-if="c.matchId" class="q-ltr"> ({{ c.matchId }})</span></span><QButton size="sm" variant="secondary" @click="act(() => esp06.endCrew(c._id))">{{ t('res.remove') }}</QButton></li>
+                <li v-for="c in data.crew" :key="c._id"><span><NameOf :id="c.principalId" /> — {{ t(`bc.crewRole.${c.role}` as never) }}<span v-if="c.matchId"> (<NameOf :id="c.matchId" />)</span></span><QButton size="sm" variant="secondary" @click="act(() => esp06.endCrew(c._id))">{{ t('res.remove') }}</QButton></li>
               </ul>
-              <form class="p-bc-grid" novalidate @submit.prevent="guard('crew', vCrew, () => esp06.addCrew(eventId, { principalId: clean(crew.principalId), role: crew.role, matchId: cleanOrNull(crew.matchId), streamId: null }))">
-                <QTextField id="cr-p" v-model="crew.principalId" :label="t('res.principal')" ltr :max-length="64" :error="shown('crew', vCrew).principalId" />
+              <form class="p-bc-grid k-fields" novalidate @submit.prevent="guard('crew', vCrew, () => esp06.addCrew(eventId, { principalId: clean(crew.principalId), role: crew.role, matchId: cleanOrNull(crew.matchId), streamId: null }))">
+                <PersonField id="cr-p" v-model="crew.principalId" :label="t('res.principal')" :error="shown('crew', vCrew).principalId" />
                 <QSelect id="cr-r" v-model="crew.role" :label="t('res.roleLabel')" :options="opts(['commentator', 'analyst', 'observer', 'producer'], 'bc.crewRole')" />
-                <QTextField id="cr-m" v-model="crew.matchId" :label="t('case.match')" ltr :max-length="64" :error="shown('crew', vCrew).matchId" />
-                <div class="p-bc-end"><QButton type="submit" size="sm" variant="secondary" :loading="busy">{{ t('res.appoint') }}</QButton></div>
+                <MatchSelect id="cr-m" :event-id="eventId" v-model="crew.matchId" :label="t('case.match')" :error="shown('crew', vCrew).matchId" />
+                <div><QButton type="submit" size="sm" variant="secondary" :loading="busy">{{ t('res.appoint') }}</QButton></div>
               </form>
             </div>
           </QCard>
@@ -173,13 +176,13 @@ const opts = (keys: string[], prefix: string) => keys.map((k) => ({ value: k, la
 
         <QSection id="archive" small :title="t('bc.archive')">
           <QCard>
-            <form class="p-bc-grid" novalidate @submit.prevent="guard('video', vVideo, () => esp06.addMedia(eventId, { kind: vid.kind, title: vid.title.trim(), url: vid.url.trim(), fileId: null, matchId: cleanOrNull(vid.matchId), streamId: null, offsetSeconds: null, occurredAt: null, spoiler: vid.spoiler }))">
+            <form class="p-bc-grid k-fields" novalidate @submit.prevent="guard('video', vVideo, () => esp06.addMedia(eventId, { kind: vid.kind, title: vid.title.trim(), url: vid.url.trim(), fileId: null, matchId: cleanOrNull(vid.matchId), streamId: null, offsetSeconds: null, occurredAt: null, spoiler: vid.spoiler }))">
               <QSelect id="vd-k" v-model="vid.kind" :label="t('nr.kind')" :options="opts(['vod', 'highlight', 'interview'], 'live.vid')" />
               <QTextField id="vd-t" v-model="vid.title" :label="t('nr.title')" :max-length="200" :error="shown('video', vVideo).title" />
               <QTextField id="vd-u" v-model="vid.url" :label="t('bc.url')" :hint="t('bc.urlHint')" type="url" ltr :max-length="500" :error="shown('video', vVideo).url" />
-              <QTextField id="vd-m" v-model="vid.matchId" :label="t('case.match')" ltr :max-length="64" :error="shown('video', vVideo).matchId" />
+              <MatchSelect id="vd-m" :event-id="eventId" v-model="vid.matchId" :label="t('case.match')" :error="shown('video', vVideo).matchId" />
               <QCheckbox v-model="spoiler" :label="t('nr.spoiler')" />
-              <div class="p-bc-end"><QButton type="submit" variant="secondary" :loading="busy">{{ t('bc.addVideo') }}</QButton></div>
+              <div><QButton type="submit" variant="secondary" :loading="busy">{{ t('bc.addVideo') }}</QButton></div>
             </form>
           </QCard>
         </QSection>
@@ -195,7 +198,7 @@ const opts = (keys: string[], prefix: string) => keys.map((k) => ({ value: k, la
                 </li>
               </ul>
               <form class="k-stack" novalidate @submit.prevent="createOverlay">
-                <div class="p-bc-grid">
+                <div class="p-bc-grid k-fields">
                   <QSelect id="ov-m" v-model="ov.mode" :label="t('bc.mode')" :options="[{ value: 'synced', label: t('ovl.syncedShort') }, { value: 'latest', label: t('ovl.latest') }]" />
                   <QSelect v-if="ov.mode === 'synced'" id="ov-s" v-model="ov.streamId" :label="t('bc.stream')" :options="data.streams.map((s) => ({ value: s._id, label: s.label }))" :error="shown('overlay', vOverlay).streamId" />
                   <QTextField id="ov-l" v-model="ov.label" :label="t('bc.label')" :max-length="80" :error="shown('overlay', vOverlay).label" />
@@ -217,7 +220,7 @@ const opts = (keys: string[], prefix: string) => keys.map((k) => ({ value: k, la
           <QCard>
             <div class="k-stack">
               <form class="k-stack" novalidate @submit.prevent="guard('msg', vMsg, () => esp06.sendOfficial(eventId, { audience: msg.audience, title: msg.title.trim(), body: msg.body.trim(), requiresAck: msg.requiresAck }), t('bc.sent'))">
-                <div class="p-bc-grid">
+                <div class="p-bc-grid k-fields">
                   <QSelect id="om-a" v-model="msg.audience" :label="t('bc.audience')" :options="opts(['participants', 'captains', 'staff'], 'bc.aud')" />
                   <QTextField id="om-t" v-model="msg.title" :label="t('nr.title')" :max-length="200" :error="shown('msg', vMsg).title" />
                 </div>
@@ -246,9 +249,8 @@ const opts = (keys: string[], prefix: string) => keys.map((k) => ({ value: k, la
 .p-bc { gap: var(--space-7); }
 .p-bc-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); }
 .p-bc-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-caption); color: var(--ink-subtle); }
-.p-bc-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-3); align-items: end; }
-.p-bc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-4); align-items: end; }
-.p-bc-end { align-self: end; }
+.p-bc-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-3); }
+.p-bc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-4); }
 .p-bc-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
 .p-bc-rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding-block: var(--space-3); border-block-end: 1px solid var(--line); font-size: var(--text-sm); }
 .p-bc-set { margin: 0; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); }

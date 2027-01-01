@@ -16,6 +16,7 @@ import { t } from '../i18n';
 import { resetSession, session } from '../session';
 import { useDataState } from '../useDataState';
 import { useLoad } from '../useLoad';
+import NameOf from '../components/NameOf.vue';
 
 /** Spec docs/redesign/03-specs/account.md — identity summary, quick links, sessions and permissions. */
 const router = useRouter();
@@ -99,15 +100,13 @@ const grantCols = computed<QDataTableColumn<Grant>[]>(() => [
   { key: 'grantedAt', header: t('ac.from') },
   { key: 'expiresAt', header: t('ac.expires') },
 ]);
-const human = (s: string) => s.replace(/[_.]/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 const facts = computed(() => {
   const p = me.value?.principal;
   if (!p) return [];
   return [
     { label: t('ac.displayName'), value: p.displayName },
-    { label: t('ac.id'), value: p.id, ltr: true },
     { label: t('ac.localeTz'), value: `${p.locale === 'en' ? 'English' : 'فارسی'} · ${p.timeZone}` },
-    { label: t('ac.kind'), value: human(p.kind) },
+    { label: t('ac.kind'), value: t(p.kind === 'user' ? 'ac.kindUser' : 'ac.kindService') },
   ];
 });
 </script>
@@ -178,9 +177,8 @@ const facts = computed(() => {
       <QSection id="perms" small :title="t('ac.perms')" :description="t('ac.permsDesc')">
         <p v-if="!grants.length" class="p-account-note">{{ t('ac.noPerms') }}</p>
         <QDataTable v-else :caption="t('ac.perms')" caption-hidden row-key="id" row-header="role" :columns="grantCols" :rows="grants">
-          <template #cell-role="{ row }"><span class="p-account-role"><strong>{{ human(row.role) }}</strong><code class="q-ltr">{{ row.role }}</code></span></template>
-          <!-- OPEN-QUESTION(account): scope display labels need backlog 0.2 / account spec addition; the raw scope is shown. -->
-          <template #cell-scope="{ row }"><span class="p-account-scope q-ltr">{{ row.scope.type }}:{{ row.scope.id }}</span></template>
+          <template #cell-role="{ row }"><strong>{{ t(`acl.role.${row.role}` as never) }}</strong></template>
+          <template #cell-scope="{ row }"><template v-if="row.scope.type === 'site'">{{ t('name.system') }}</template><NameOf v-else :id="row.scope.id" /></template>
           <template #cell-grantedAt="{ row }">{{ formatJalali(row.grantedAt, 'date') }}</template>
           <template #cell-expiresAt="{ row }">
             <span v-if="row.expiresAt" class="p-account-expiring">{{ formatJalali(row.expiresAt, 'date') }}</span>
@@ -213,8 +211,6 @@ const facts = computed(() => {
 .p-account-device { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .p-account-device__name { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 800; }
 .p-account-device__ua { display: block; max-width: 30ch; font-size: var(--text-micro); color: var(--ink-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.p-account-role { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-.p-account-role code, .p-account-scope { font-family: var(--font-mono); font-size: var(--text-micro); color: var(--ink-subtle); }
 .p-account-note { margin: 0; font-size: var(--text-caption); color: var(--ink-subtle); }
 .p-account-muted { color: var(--ink-subtle); }
 .p-account-expiring { color: var(--warning-text); }

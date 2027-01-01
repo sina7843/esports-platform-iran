@@ -44,6 +44,7 @@ export interface Leaderboard {
 export interface Honor { id: string; kind: string; label: string; place: number | null; eventId: string; eventName: string; team: { teamId: string; nameAtTime: string } | null; recipients: Array<{ principalId: string; displayName: string }>; state: string; verifyCode: string; correctionOf: string | null; revokedReason: string | null; issuedAt: string }
 export interface Declared { id: string; title: string; eventName: string; year: number | null; state: string; label: string }
 export interface Certificate { id: string; kind: string; displayName: string; eventId: string; eventName: string; place: number | null; code: string; state: string; issuedAt: string }
+export interface MySanction { id: string; subject: { kind: string; ref: string; displayName: string }; scope: { kind: string; id: string }; type: string; points: number | null; until: string | null; reason: string; clause: string; citation: string; state: string; createdAt: string; appeal: { text: string; at: string; decision: 'upheld' | 'revoked' | null; decidedAt: string | null } | null }
 export interface Blockers { unfinishedStages: Array<{ id: string; name: string; state: string }>; openMatches: Array<{ id: string; slot: string | null; state: string }>; openCases: Array<{ id: string; state: string; category: string }>; corrections: Array<{ id: string; state: string }>; openObligationsRial: number; canFinish: boolean; canClose: boolean }
 
 export const esp05 = {
@@ -75,6 +76,10 @@ export const esp05 = {
   // sanctions and integrity
   issueSanction: (b: Obj) => request<Obj>('POST', '/sanctions', { body: b }),
   sanctions: (q: { eventId?: string; subjectRef?: string }) => request<{ items: Obj[] }>('GET', '/sanctions', { query: q }),
+  mySanctions: () => request<{ items: MySanction[] }>('GET', '/me/sanctions'),
+  appealSanction: (id: string, text: string) => request<Obj>('POST', `/sanctions/${enc(id)}/appeal`, { body: { text } }),
+  decideSanctionAppeal: (id: string, decision: 'upheld' | 'revoked') => request<Obj>('POST', `/sanctions/${enc(id)}/appeal-decision`, { body: { decision } }),
+  setIntegrity: (eventId: string, b: { requireDemo: boolean; antiCheat: boolean }) => request<Obj>('PUT', `/events/${enc(eventId)}/integrity-requirements`, { body: b }),
   revokeSanction: (id: string, reason: string) => request<Obj>('POST', `/sanctions/${enc(id)}/revoke`, { body: { reason } }),
   reportIntegrity: (b: { category: string; eventId: string | null; matchId: string | null; subjects: Array<{ kind: 'principal' | 'team'; ref: string }>; description: string; evidenceFileIds: string[] }) => request<{ id: string; state: string }>('POST', '/integrity-reports', { body: b }),
   integrityQueue: (eventId?: string) => request<{ items: Obj[] }>('GET', '/integrity-reports', { query: { eventId } }),
@@ -90,9 +95,11 @@ export const esp05 = {
   createSystem: (b: Obj) => request<RatingSystem>('POST', '/ratings/systems', { body: b }),
   publishSystem: (id: string) => request<RatingSystem>('POST', `/ratings/systems/${enc(id)}/publish`),
   approveSystem: (id: string, reference: string) => request<RatingSystem>('POST', `/ratings/systems/${enc(id)}/approve`, { body: { reference } }),
+  reviseSystem: (id: string, b: { params: Obj; eventWeights: Record<string, number> }) => request<RatingSystem>('POST', `/ratings/systems/${enc(id)}/revise`, { body: b }),
+  retireSystem: (id: string) => request<RatingSystem>('POST', `/ratings/systems/${enc(id)}/retire`),
   builds: (id: string) => request<{ items: Obj[] }>('GET', `/ratings/systems/${enc(id)}/builds`),
   leaderboard: (id: string, q: { province?: string; city?: string; from?: string; to?: string; offset?: number; limit?: number }) => request<Leaderboard>('GET', `/ratings/systems/${enc(id)}/leaderboard`, { query: q }),
-  records: (id: string) => request<{ peak: Obj | null; biggestGain: Obj | null; mostGames: Obj | null }>('GET', `/ratings/systems/${enc(id)}/records`),
+  records: (id: string) => request<{ peak: { name: string; rating: number } | null; biggestGain: { name: string; delta: number } | null; mostGames: { name: string; games: number } | null }>('GET', `/ratings/systems/${enc(id)}/records`),
   trend: (subjectId: string) => request<{ items: Array<{ system: RatingSystem; current: Obj | null; points: Array<{ at: string; rating: number; delta: number; matchId: string }> }> }>('GET', `/ratings/subjects/${enc(subjectId)}/trend`),
   headToHead: (kind: 'player' | 'team', a: string, b: string) => request<{ played: number; wins: number; losses: number; draws: number; items: Obj[] }>('GET', '/careers/head-to-head', { query: { kind, a, b } }),
   playerCareer: (id: string) => request<{ played: number; wins: number; losses: number; draws: number; items: Array<{ matchId: string; eventId: string; eventName: string; opponent: string; result: string; forfeit: boolean; at: string }> }>('GET', `/careers/players/${enc(id)}`),
@@ -103,6 +110,8 @@ export const esp05 = {
   verify: (code: string) => request<{ kind: 'honor' | 'certificate'; valid: boolean; honor?: Honor; certificate?: Certificate }>('GET', `/verify/${enc(code)}`),
   cardUrl: (honorId: string) => `${API_BASE}/honors/${enc(honorId)}/card.svg`,
   revokeHonor: (id: string, reason: string) => request<Honor>('POST', `/honors/${enc(id)}/revoke`, { body: { reason } }),
+  revokeCertificate: (id: string, reason: string) => request<Certificate>('POST', `/certificates/${enc(id)}/revoke`, { body: { reason } }),
+  correctCertificate: (id: string, b: { displayName: string; place: number | null; reason: string }) => request<Certificate>('POST', `/certificates/${enc(id)}/correct`, { body: b }),
   myCertificates: () => request<{ items: Certificate[] }>('GET', '/me/certificates'),
   specials: (eventId: string) => request<{ items: Obj[] }>('GET', `/events/${enc(eventId)}/special-awards`),
   proposeSpecial: (eventId: string, b: Obj) => request<Obj>('POST', `/events/${enc(eventId)}/special-awards`, { body: b }),

@@ -5,6 +5,7 @@ import EventOpsView from './views/EventOpsView.vue';
 import PrivacyView from './views/PrivacyView.vue';
 import AdminIntegrationsView from './views/AdminIntegrationsView.vue';
 import AdminUsersView from './views/AdminUsersView.vue';
+import { pick } from './pick.testutil';
 import { createAppRouter } from './router';
 import { resetSession, setMe } from './session';
 import { faEsp07, enEsp07 } from './locales/esp07';
@@ -53,7 +54,7 @@ describe('ESP-07 web', () => {
     const w = await at('/organizer/events/e1/ops', EventOpsView, 'organizer');
     expect(w.text()).toContain('1 open cases'); // alert from the dashboard
     expect(w.find('.q-ops-alert').exists()).toBe(true);
-    await w.find('#bk-refs').setValue('r1, r2');
+    await pick(w, '#bk-refs', ['r1', 'r2']);
     await w.find('form button[type="submit"]').trigger('submit');
     await flushPromises();
     expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/admin/bulk/preview'))).toBe(true);

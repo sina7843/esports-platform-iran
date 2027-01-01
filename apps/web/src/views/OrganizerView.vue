@@ -96,7 +96,7 @@ const score = computed({ get: () => String(rate.score), set: (v: string) => { ra
 
 <template>
   <QContainer>
-    <QDataState v-if="ds.state.value !== 'content' || !o" v-bind="ds.props.value" @retry="load" />
+    <QDataState v-if="ds.state.value !== 'content' || !o" page v-bind="ds.props.value" @retry="load" />
     <div v-else class="k-stack p-orgp">
       <QPageHeader :title="o.name" :breadcrumb="[{ label: t('shell.home'), href: '/' }, { label: t('shell.organizers'), href: '/organizers' }, { label: o.name }]">
         <template v-if="session.me && !edit.open" #actions><QButton variant="secondary" icon="edit" @click="openEdit">{{ t('adm.orgProfile') }}</QButton></template>
@@ -136,8 +136,7 @@ const score = computed({ get: () => String(rate.score), set: (v: string) => { ra
               <p v-if="o.ratingSummary.average !== null" class="p-orgp-score">{{ dec(o.ratingSummary.average, 1) }} / {{ fa(5) }} <span class="p-orgp-muted">({{ fa(o.ratingSummary.count) }})</span></p>
               <p v-else class="p-orgp-muted">{{ t('org.noRating') }}</p>
               <form v-if="session.me" class="k-stack" novalidate @submit.prevent="submitRating">
-                <!-- OPEN-QUESTION(organizer-page): eligible events for rating need an API listing; the event ID is entered -->
-                <QTextField id="r-ev" v-model="rate.eventId" :label="t('adm.eventId')" ltr required :max-length="64" :error="rateErrs.eventId" />
+                <QSelect id="r-ev" v-model="rate.eventId" :label="t('ar.event')" required :options="o.pastEvents.map((e) => ({ value: e.id, label: e.name }))" :placeholder="t('name.pick')" :hint="t('adm.rateWho')" :error="rateErrs.eventId" />
                 <QSelect id="r-sc" v-model="score" :label="t('adm.score')" :options="[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: fa(n) }))" />
                 <QTextField id="r-cm" v-model="rate.comment" :label="t('adm.comment')" :max-length="2000" :error="rateErrs.comment" />
                 <div><QButton type="submit" variant="green" icon="star" :loading="rating">{{ t('adm.rate') }}</QButton></div>

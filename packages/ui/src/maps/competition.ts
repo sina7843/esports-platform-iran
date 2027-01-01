@@ -35,6 +35,7 @@ export const MATCH_STATE: Record<string, StatusEntry> = {
   disputed: ['warning', 'در اختلاف', 'Disputed', 'alert'], final: ['neutral', 'نهایی', 'Final', 'check-circle'], cancelled: ['danger', 'لغوشده', 'Cancelled', 'x-circle'],
 };
 export const STAGE_STATUS: Record<string, StatusEntry> = {
+  planned: ['neutral', 'برنامه‌ریزی‌شده', 'Planned'], drawn: ['info', 'قرعه انجام شد', 'Drawn'],
   draft: ['neutral', 'پیش‌نویس', 'Draft'], scheduled: ['info', 'برنامه‌ریزی‌شده', 'Scheduled'], pending: ['info', 'برنامه‌ریزی‌شده', 'Scheduled'],
   draw: ['info', 'قرعه منتشرشده', 'Draw published'], active: ['live', 'در حال برگزاری', 'Live now'], live: ['live', 'در حال برگزاری', 'Live now'],
   paused: ['warning', 'متوقف', 'Paused'], finished: ['neutral', 'پایان‌یافته', 'Finished'], final: ['neutral', 'پایان‌یافته', 'Finished'], cancelled: ['danger', 'لغوشده', 'Cancelled'],

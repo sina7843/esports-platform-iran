@@ -38,6 +38,7 @@ export * from './profiles/profiles.js';
 export * from './social/social.js';
 export * from './teams/index.js';
 export * from './recruitment/index.js';
+export { DirectoryService, matchLabel, type NameRow, type ScopeRow } from './directory/directory.js';
 export * from './organizer/index.js';
 export * from './catalog/index.js';
 export * from './rules/index.js';

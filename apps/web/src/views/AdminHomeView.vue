@@ -1,18 +1,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { QButton, QCard, QDataState, QEmptyState, QFacts, QIcon, QOpsAlert, QPageHeader, QQueueItem, QSection, QServiceHealth, fa, formatJalali, useToast, type IconName } from '@esp/ui';
+import { QBadge, QButton, QCard, QDataState, QDataTable, QEmptyState, QFacts, QIcon, QOpsAlert, QPageHeader, QQueueItem, QSection, QServiceHealth, fa, formatJalali, useToast, type IconName, type QDataTableColumn } from '@esp/ui';
+import type { AuditEntry } from '@esp/contracts';
 import { api } from '../api/client';
 import { esp02 } from '../api/esp02';
 import { esp03 } from '../api/esp03';
 import { esp07 } from '../api/esp07';
-import { isOn } from '../features';
 import { t, type MessageKey } from '../i18n';
+import { labelOf } from '../names';
 import { useLoad } from '../useLoad';
+import NameOf from '../components/NameOf.vue';
 
 /**
  * Platform admin home: queues waiting for action (counts are only the items each first page returned — never
  * platform totals), what needs attention by SLA, service health and quick links.
- * OPEN-QUESTION: backlog 18.2 — no `GET /admin/audit` yet, so recent audit events show the `later` state.
  * OPEN-QUESTION: backlog 18.1 — `GET /admin/queue-summary` would replace the six requests below.
  * OPEN-QUESTION: alert acknowledgement has no API; «تأیید دریافت» is kept for this session only.
  */
@@ -22,10 +23,11 @@ const ids = useLoad(() => esp02.pendingGameIdentities());
 const apps = useLoad(() => esp02.organizerApplications());
 const affs = useLoad(() => esp03.pendingAffiliations());
 const tickets = useLoad(() => esp07.ticketQueue());
-const approvals = useLoad(() => api.approvals('site', 'site'));
+const approvals = useLoad(() => api.myApprovals());
 const dead = useLoad(() => esp07.deliveries('dead'));
 const health = useLoad(() => esp07.health());
-const loads = [reviews, ids, apps, affs, tickets, approvals, dead, health];
+const audit = useLoad(() => api.audit(20));
+const loads = [reviews, ids, apps, affs, tickets, approvals, dead, health, audit];
 const refreshing = ref(false);
 const lastAt = ref(new Date().toISOString());
 async function refresh(toast = true) {
@@ -45,9 +47,13 @@ onMounted(() => {
 });
 onBeforeUnmount(() => clearInterval(timer));
 
+const auditCols = computed<QDataTableColumn<AuditEntry>[]>(() => [
+  { key: 'action', header: t('fin.action') }, { key: 'actorPrincipalId', header: t('oa.person') }, { key: 'target', header: t('adminHome.target') },
+  { key: 'outcome', header: t('adminHome.outcome') }, { key: 'at', header: t('fin.colTime') },
+]);
 const len = <T,>(d: { items: T[] } | null | undefined, f: (x: T) => boolean = () => true) => (d?.items ?? []).filter(f).length;
 const openTickets = computed(() => (tickets.data.value?.items ?? []).filter((x) => x.state === 'open' || x.state === 'pending'));
-const pendingApprovals = computed(() => (approvals.data.value?.items ?? []).filter((a) => a.state === 'pending'));
+const pendingApprovals = computed(() => (approvals.data.value?.items ?? []).filter((a) => a.canDecide));
 const tiles = computed(() => [
   {
     key: 'reviews', href: '/admin/reviews', icon: 'shield' as IconName, label: t('adminHome.tile.reviews'),
@@ -138,7 +144,7 @@ const LINKS: Array<{ href: string; icon: IconName; title: MessageKey; line: Mess
               <li v-for="x in attention" :key="x._id">
                 <QQueueItem
                   :subject="x.subject" :category="t(`a7.cat.${x.category}` as never)" :priority="x.priority as never" :priority-label="t(`a7.prio.${x.priority}` as never)"
-                  :sla-minutes="slaMinutes(x.slaDueAt)" :assignee="x.assigneeId ? { name: x.assigneeId } : null" :reference="x._id" :href="`/admin/tickets?id=${x._id}`"
+                  :sla-minutes="slaMinutes(x.slaDueAt)" :assignee="x.assigneeId ? { name: labelOf(x.assigneeId) } : null" :reference="x._id" :href="`/admin/tickets?id=${x._id}`"
                 />
               </li>
             </ul>
@@ -148,7 +154,7 @@ const LINKS: Array<{ href: string; icon: IconName; title: MessageKey; line: Mess
           <div class="k-stack">
             <div class="p-ah-head"><h2 class="h4 p-ah-p">{{ t('a7.health.title') }}</h2><QButton variant="ghost" size="sm" href="/admin/ops">{{ t('adminHome.details') }}</QButton></div>
             <QDataState v-if="!health.data.value" :state="health.error.value ? 'error' : 'loading'" :error="health.error.value" skeleton="rows" @retry="health.load" />
-            <template v-else>
+            <div v-else class="p-ah-health">
               <QOpsAlert
                 v-for="a in health.data.value.alerts" :key="a.kind" :severity="a.level === 'critical' ? 'critical' : 'warning'"
                 :severity-label="a.level === 'critical' ? t('a7.ops.critical') : t('a7.ops.warn')" :title="a.kind" :detail="a.detail"
@@ -156,15 +162,22 @@ const LINKS: Array<{ href: string; icon: IconName; title: MessageKey; line: Mess
               />
               <QServiceHealth v-for="p in providers" :key="p.kind" :name="p.kind" :kind="p.adapter" :status="statusOf(p.status)" :detail="p.detail" />
               <QFacts variant="list" dense :items="healthFacts" />
-            </template>
+            </div>
           </div>
         </QCard>
       </div>
 
       <QSection id="audit" small :title="t('adminHome.audit')" :description="t('adminHome.auditNote')">
         <template #action><QButton variant="ghost" size="sm" icon="shield" href="/admin/ops">{{ t('adminHome.verifyChain') }}</QButton></template>
-        <!-- backlog 18.2: GET /admin/audit does not exist yet -->
-        <QDataState v-if="!isOn('18.2')" state="later" />
+        <QDataState v-if="!audit.data.value" :state="audit.error.value ? 'error' : 'loading'" :error="audit.error.value" skeleton="rows" @retry="audit.load" />
+        <QEmptyState v-else-if="!audit.data.value.items.length" compact icon="list" :title="t('adminHome.auditEmpty')" />
+        <QDataTable v-else :caption="t('adminHome.audit')" caption-hidden row-key="id" row-header="action" :columns="auditCols" :rows="audit.data.value.items">
+          <template #cell-action="{ row }"><code class="q-mono q-ltr">{{ row.action }}</code></template>
+          <template #cell-actorPrincipalId="{ row }"><NameOf :id="row.actorPrincipalId" /></template>
+          <template #cell-target="{ row }"><NameOf :id="row.target.id" /></template>
+          <template #cell-outcome="{ row }"><QBadge :tone="row.outcome === 'success' ? 'success' : 'danger'">{{ t(row.outcome === 'success' ? 'adminHome.ok' : 'adminHome.denied') }}</QBadge></template>
+          <template #cell-at="{ row }">{{ formatJalali(row.at) }}</template>
+        </QDataTable>
       </QSection>
 
       <QSection id="links" small :title="t('adminHome.quickLinks')">
@@ -197,8 +210,8 @@ const LINKS: Array<{ href: string; icon: IconName; title: MessageKey; line: Mess
 @media (max-width: 640px) { .p-ah-tile__count { font-size: var(--text-2xl); } }
 .p-ah-tile__lines { margin: 0; padding: 0; list-style: none; color: var(--ink-muted); font-size: var(--text-caption); display: grid; gap: var(--space-1); }
 .p-ah-tile__go { margin-block-start: auto; display: inline-flex; align-items: center; gap: var(--space-1); color: var(--green-text); font-weight: 800; font-size: var(--text-caption); }
-.p-ah-cols { display: grid; grid-template-columns: var(--col-7) minmax(0, 1fr); gap: var(--grid-gutter); align-items: start; }
-@media (max-width: 960px) { .p-ah-cols { grid-template-columns: 1fr; } }
+.p-ah-cols { display: grid; gap: var(--grid-gutter); }
+.p-ah-health { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: var(--space-4); }
 .p-ah-queue { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-3); }
 .p-ah-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--grid-gutter); }
 @media (max-width: 960px) { .p-ah-links { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
